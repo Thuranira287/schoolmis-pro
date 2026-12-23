@@ -1,0 +1,8 @@
+@media print {
+  .sidebar, .inline-form, .login-form, .login-wrapper, .login-footer, #toast-container, .modal-overlay {
+    display: none !important;
+  }
+  .app-content { padding: 0; }
+  body { background: white; }
+  .data-table { box-shadow: none; }
+}

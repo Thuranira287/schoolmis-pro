@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeRemoteRecord, shouldAcceptPostgresRemote, isPostgresUuid, assertPostgresCompatibleIds } from '../www/sync/postgres-records.js';
+import { generateId } from '../www/core/db.js';
+
+test('normalizes student database columns without losing school or sync identity', () => {
+  const record = normalizeRemoteRecord('students', {
+    id: 'student-1', school_id: 'SCHOOL-A', adm_no: 'A-1',
+    first_name: 'Ada', last_name: 'Lovelace', created_at: '2026-12-01T10:00:00.000Z',
+    synced_at: '2026-12-02T10:00:00.000Z'
+  });
+  assert.equal(record.schoolId, 'SCHOOL-A');
+  assert.equal(record.admNo, 'A-1');
+  assert.equal(record.firstName, 'Ada');
+  assert.equal(record.lastName, 'Lovelace');
+  assert.equal(record.createdAt, '2026-12-01T10:00:00.000Z');
+  assert.equal(record._syncedAt, '2026-12-02T10:00:00.000Z');
+  assert.equal('school_id' in record, false);
+  assert.equal('synced_at' in record, false);
+});
+
+test('normalizes payment metadata and strips server-only ciphertext', () => {
+  const record = normalizeRemoteRecord('payments', {
+    id: 'payment-1', school_id: 'SCHOOL-A', student_id: 'student-1',
+    paid_at: '2026-12-03T10:00:00.000Z', recorded_by: 'user-1',
+    amount: 1200, reference: 'MPESA123', amount_enc: 'server-cipher',
+    reference_enc: 'server-ref-cipher', synced_at: '2026-12-03T11:00:00.000Z'
+  });
+  assert.equal(record.studentId, 'student-1');
+  assert.equal(record.paidAt, '2026-12-03T10:00:00.000Z');
+  assert.equal(record.recordedBy, 'user-1');
+  assert.equal(record.amount, 1200);
+  assert.equal(record.reference, 'MPESA123');
+  assert.equal('amount_enc' in record, false);
+  assert.equal('reference_enc' in record, false);
+});
+
+test('accepts a remote record only when its server timestamp is newer than local edits', () => {
+  assert.equal(shouldAcceptPostgresRemote(null, { _syncedAt: '2026-12-03T10:00:00Z' }), true);
+  assert.equal(shouldAcceptPostgresRemote(
+    { updatedAt: '2026-12-03T10:00:00Z' },
+    { _syncedAt: '2026-12-03T10:00:00Z' }
+  ), false);
+  assert.equal(shouldAcceptPostgresRemote(
+    { updatedAt: '2026-12-03T10:00:00Z' },
+    { _syncedAt: '2026-12-03T10:00:01Z' }
+  ), true);
+  assert.equal(shouldAcceptPostgresRemote(
+    { updatedAt: '2026-12-03T10:00:02Z' },
+    { _syncedAt: '2026-12-03T10:00:01Z' }
+  ), false);
+});
+
+test('keeps all remote fields while converting teacher attendance names', () => {
+  const record = normalizeRemoteRecord('teacher_attendance', {
+    id: 'ta-1', school_id: 'SCHOOL-A', teacher_id: 'teacher-1',
+    time_in: '08:00', staff_name: 'Teacher One', synced_at: '2026-12-03T10:00:00Z'
+  });
+  assert.equal(record.teacherId, 'teacher-1');
+  assert.equal(record.timeIn, '08:00');
+  assert.equal(record.staffName, 'Teacher One');
+});
+
+
+test('new local IDs are PostgreSQL-compatible UUIDs', () => {
+  assert.equal(isPostgresUuid(generateId()), true);
+});
+
+test('preflight blocks legacy IDs without rewriting records', () => {
+  const legacy = { id: '1760000000000-ab12cd3', schoolId: 'SCHOOL-A' };
+  assert.throws(() => assertPostgresCompatibleIds('students', [legacy]), /legacy non-UUID ID/);
+  assert.equal(legacy.id, '1760000000000-ab12cd3');
+});
+
+test('preflight blocks non-UUID foreign keys before any sync starts', () => {
+  assert.throws(
+    () => assertPostgresCompatibleIds('payments', [{
+      id: '11111111-1111-4111-8111-111111111111',
+      studentId: '1760000000000-ab12cd3'
+    }]),
+    /legacy non-UUID reference/
+  );
+});

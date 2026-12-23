@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>School MIS Pro</title>
+<meta name="schoolmis-api-url" content="">
+<script src="runtime-config.js"></script>
+
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+<!-- Content Security Policy -->
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self';
+           script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://www.gstatic.com;
+           style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+           font-src https://fonts.gstatic.com;
+           connect-src 'self' http://localhost:* http://127.0.0.1:* https: http: https://*.firebaseio.com https://*.googleapis.com https://www.gstatic.com;
+           img-src 'self' data:;">
+
+<!-- PWA Manifest -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f3460">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+
+<!-- jsPDF (used by modules/reports.js) -->
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js"></script>
+
+<!-- QRCode (used by modules/qr-transfer.js) -->
+<script src="vendor/qrcode.min.js"></script>
+
+<!-- Chart.js (used by ui/charts.js for dashboard/analytics visualizations) -->
+<script src="vendor/chart.umd.min.js"></script>
+
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/print.css" media="print">
+</head>
+<body>
+
+<!-- Load App -->
+<div id="app-root"></div>
+
+<!-- Register Service Worker -->
+<script>
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('/sw.js')
+      .then(r => console.log('SW registered', r))
+      .catch(e => console.error('SW failed', e));
+  }
+</script>
+
+<script type="module" src="ui/app.js"></script>
+</body>
+</html>

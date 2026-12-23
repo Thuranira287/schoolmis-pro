@@ -1,0 +1,158 @@
+import { dbGet, dbBulkPut, dbGetAllForSchool } from '../core/db.js';
+import { getCurrentUser } from '../core/auth.js';
+import { decryptForSchool, encryptForSchool } from '../security/tenant-encryption.js';
+import { apiFetch, isConfigured } from './postgres-client.js';
+import { normalizeRemoteRecord, shouldAcceptPostgresRemote, assertPostgresCompatibleIds } from './postgres-records.js';
+
+export const SYNC_STORES = [
+  'guardians', 'students', 'archived_students', 'teachers', 'marks',
+  'attendance', 'teacher_attendance', 'payments'
+];
+
+const LAST_PULL_KEY_PREFIX = 'mis_pg_last_pull_';
+const MAX_SYNC_BATCH = 500;
+function lastPullKey(storeName) {
+  return `${LAST_PULL_KEY_PREFIX}${storeName}`;
+}
+
+function requireSchoolUser(user) {
+  if (!user?.id || user.role === 'super_admin' || !user.schoolId) {
+    throw new Error('PostgreSQL sync requires an authenticated account linked to one school.');
+  }
+  return user;
+}
+
+
+async function serializePaymentForPush(record, schoolId) {
+  if (record.schoolId !== schoolId) {
+    throw new Error('A payment from another school was blocked from cloud sync.');
+  }
+  const amount = record.amountEnc
+    ? Number(await decryptForSchool(schoolId, record.amountEnc))
+    : Number(record.amount);
+  const reference = record.referenceEnc
+    ? await decryptForSchool(schoolId, record.referenceEnc)
+    : String(record.reference || '');
+
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+    throw new Error('A locally stored payment has an invalid amount; sync was stopped.');
+  }
+  return {
+    id: record.id,
+    studentId: record.studentId,
+    amount,
+    reference,
+    method: record.method,
+    term: record.term,
+    paidAt: record.paidAt,
+    updatedAt: record.updatedAt || record._syncedAt || record.paidAt
+  };
+}
+
+async function prepareRemoteRecord(storeName, remote, schoolId) {
+  const normalized = normalizeRemoteRecord(storeName, remote);
+  if (normalized.schoolId !== schoolId) {
+    throw new Error('The cloud returned a record outside the authenticated school.');
+  }
+
+  if (storeName === 'payments') {
+    const amount = Number(remote.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('The cloud returned a payment with an invalid amount.');
+    }
+    normalized.amountEnc = await encryptForSchool(schoolId, String(amount));
+    normalized.referenceEnc = await encryptForSchool(schoolId, String(remote.reference || ''));
+    delete normalized.amount;
+    delete normalized.reference;
+  }
+  return normalized;
+}
+
+async function verifyCloudIdentity(localUser) {
+  const cloudUser = await apiFetch('/users/me');
+  const cloudSchoolId = cloudUser.school_id ?? cloudUser.schoolId ?? null;
+  if (
+    String(cloudUser.email || '').toLowerCase() !== String(localUser.email || '').toLowerCase() ||
+    cloudUser.role !== localUser.role ||
+    cloudSchoolId !== localUser.schoolId
+  ) {
+    throw new Error('The local session and PostgreSQL cloud account do not match. Sign out and reconnect.');
+  }
+  return cloudUser;
+}
+
+export async function pushToCloud(storeName, records, user = getCurrentUser()) {
+  requireSchoolUser(user);
+  if (!navigator.onLine || !isConfigured()) return { synced: 0 };
+  const scoped = records.filter(record => record?.schoolId === user.schoolId);
+  if (scoped.length !== records.length) {
+    throw new Error(`Unsafe ${storeName} sync was blocked: records without the active school ID were found.`);
+  }
+
+  let synced = 0;
+  for (let offset = 0; offset < scoped.length; offset += MAX_SYNC_BATCH) {
+    const batch = scoped.slice(offset, offset + MAX_SYNC_BATCH);
+    const payload = storeName === 'payments'
+      ? await Promise.all(batch.map(record => serializePaymentForPush(record, user.schoolId)))
+      : batch;
+    const result = await apiFetch(`/sync/push/${storeName}`, {
+      method: 'POST',
+      body: JSON.stringify({ records: payload })
+    });
+    synced += Number(result.synced) || 0;
+  }
+  return { synced };
+}
+
+export async function pullFromCloud(storeName, user = getCurrentUser()) {
+  requireSchoolUser(user);
+  if (!navigator.onLine || !isConfigured()) return [];
+
+  const since = localStorage.getItem(lastPullKey(storeName));
+  const remoteRecords = await apiFetch(
+    `/sync/pull/${storeName}${since ? `?since=${encodeURIComponent(since)}` : ''}`
+  );
+
+  let latestSyncedAt = since;
+  const accepted = [];
+  for (const remote of remoteRecords) {
+    const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
+    const local = await dbGet(storeName, normalized.id);
+    if (shouldAcceptPostgresRemote(local, normalized)) accepted.push(normalized);
+    const stamp = normalized._syncedAt;
+    if (stamp && (!latestSyncedAt || stamp > latestSyncedAt)) latestSyncedAt = stamp;
+  }
+
+  // dbBulkPut deliberately preserves server timestamps; dbPut would stamp
+  // updatedAt locally and make a downloaded record appear locally modified.
+  if (accepted.length) await dbBulkPut(storeName, accepted);
+  if (latestSyncedAt) localStorage.setItem(lastPullKey(storeName), latestSyncedAt);
+  return remoteRecords;
+}
+
+export async function fullSync() {
+  if (!navigator.onLine) return { status: 'offline' };
+  if (!isConfigured()) return { status: 'not_configured' };
+
+  const user = requireSchoolUser(getCurrentUser());
+  await verifyCloudIdentity(user);
+
+  // Preflight every store before the first network write. Older builds used
+  // timestamp-based local IDs while PostgreSQL requires UUID primary keys.
+  // Never partially sync a school's related records or rewrite legacy IDs
+  // automatically; stop safely and preserve the offline dataset instead.
+  const localByStore = {};
+  for (const store of SYNC_STORES) {
+    localByStore[store] = await dbGetAllForSchool(store, user.schoolId);
+    assertPostgresCompatibleIds(store, localByStore[store]);
+  }
+
+  let totalPushed = 0;
+  for (const store of SYNC_STORES) {
+    const local = localByStore[store];
+    const { synced } = await pushToCloud(store, local, user);
+    await pullFromCloud(store, user);
+    totalPushed += synced;
+  }
+  return { status: 'synced', pushed: totalPushed };
+}

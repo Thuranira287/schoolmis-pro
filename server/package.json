@@ -1,0 +1,27 @@
+{
+  "name": "school-mis-pro-server",
+  "version": "1.0.0",
+  "description": "Optional PostgreSQL cloud/SaaS backend for School MIS Pro. NOT required for the app to function - students, teachers, marks, attendance, and payments all work fully offline via IndexedDB (www/core/db.js). This server exists only for schools that want cloud sync/backup and for the SaaS onboarding flow (super_admin managing multiple schools' subscriptions centrally).",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "migrate": "node src/migrate.js",
+    "test": "node --import ./tests/set-test-env.js --test tests/encryption.test.js tests/licence.test.js tests/production-acceptance.test.js tests/subscription-access.test.js tests/subscription-security.test.js",
+    "test:unit": "node --import ./tests/set-test-env.js --test tests/encryption.test.js tests/licence.test.js tests/production-acceptance.test.js tests/subscription-access.test.js tests/subscription-security.test.js",
+    "test:integration": "node --import ./tests/set-test-env.js --test tests/api.test.js tests/geofence.test.js tests/rls.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.12.1",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.2.2"
+  }
+}
