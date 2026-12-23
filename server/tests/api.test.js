@@ -1,0 +1,427 @@
+import { test, describe, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import dotenv from 'dotenv';
+import request from 'supertest';
+import { resetTestEnvironment } from './setup.js';
+
+dotenv.config();
+
+const { default: app } = await import('../src/index.js');
+const { withSuperAdminContext, closePool } = await import('../src/db.js');
+
+const SUPER_EMAIL = 'super@api.test';
+const SUPER_PASSWORD = 'Sup3rSecret1';
+const SCHOOL_A = 'SCH-API-TEST-A';
+const SCHOOL_B = 'SCH-API-TEST-B';
+
+describe('School MIS Pro API — end-to-end', () => {
+  let superToken;
+  let adminAToken;
+  let adminBToken;
+  let accountantToken;
+  let studentAId;
+
+  // Fixtures are persistent because append-only subscription audit
+  // events reference their users and schools. Never delete them here.
+  before(async () => {
+    await resetTestEnvironment();
+  });
+
+  after(async () => {
+    await closePool();
+  });
+
+  test('bootstrap refuses to create another super_admin', async () => {
+    const res = await request(app)
+      .post('/auth/bootstrap')
+      .send({
+        email: 'someone-else@api.test',
+        password: 'Whatever1',
+        name: 'Nope'
+      });
+
+    assert.equal(res.status, 409);
+  });
+
+  test('existing super_admin logs in', async () => {
+    const res = await request(app)
+      .post('/auth/login')
+      .send({
+        email: SUPER_EMAIL,
+        password: SUPER_PASSWORD
+      });
+
+    assert.equal(res.status, 200);
+    assert.ok(res.body.token);
+    superToken = res.body.token;
+  });
+
+  test('both persistent test schools exist', async () => {
+    const { rows } = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT admin_key FROM schools
+         WHERE admin_key IN ($1, $2)
+         ORDER BY admin_key`,
+        [SCHOOL_A, SCHOOL_B]
+      )
+    );
+
+    assert.deepEqual(
+      rows.map(row => row.admin_key),
+      [SCHOOL_A, SCHOOL_B]
+    );
+  });
+
+  test('existing school admins can log in', async () => {
+    const loginA = await request(app)
+      .post('/auth/login')
+      .send({
+        email: 'admina@api.test',
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_A
+      });
+
+    const loginB = await request(app)
+      .post('/auth/login')
+      .send({
+        email: 'adminb@api.test',
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_B
+      });
+
+    assert.equal(loginA.status, 200);
+    assert.equal(loginB.status, 200);
+
+    adminAToken = loginA.body.token;
+    adminBToken = loginB.body.token;
+  });
+
+  test('a school admin cannot register another admin account', async () => {
+    const res = await request(app)
+      .post('/auth/register')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        email: 'sneaky@api.test',
+        password: 'Passw0rd1',
+        role: 'admin',
+        schoolId: SCHOOL_A,
+        name: 'Sneaky'
+      });
+
+    assert.equal(res.status, 403);
+  });
+
+  test('School A creates or reuses its test student', async () => {
+    const existing = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT id FROM students
+         WHERE school_id = $1 AND adm_no = $2`,
+        [SCHOOL_A, 'API-TEST-A1']
+      )
+    );
+
+    if (existing.rows.length) {
+      studentAId = existing.rows[0].id;
+    } else {
+      const res = await request(app)
+        .post('/students')
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({
+          admNo: 'API-TEST-A1',
+          firstName: 'Alice',
+          lastName: 'Anderson',
+          grade: 8,
+          class: '8 East'
+        });
+
+      assert.equal(res.status, 201);
+      studentAId = res.body.id;
+    }
+
+    assert.ok(studentAId);
+  });
+
+  test('School B cannot see School A student', async () => {
+    const list = await request(app)
+      .get('/students')
+      .set('Authorization', `Bearer ${adminBToken}`);
+
+    assert.equal(
+      list.body.results.filter(s => s.adm_no === 'API-TEST-A1').length,
+      0
+    );
+
+    const direct = await request(app)
+      .get(`/students/${studentAId}`)
+      .set('Authorization', `Bearer ${adminBToken}`);
+
+    assert.equal(direct.status, 404);
+  });
+
+  test('School A can see its own student', async () => {
+    const res = await request(app)
+      .get(`/students/${studentAId}`)
+      .set('Authorization', `Bearer ${adminAToken}`);
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.adm_no, 'API-TEST-A1');
+  });
+
+  test('a request without a token is rejected', async () => {
+    const res = await request(app).get('/students');
+    assert.equal(res.status, 401);
+  });
+
+  test('a request with a garbage token is rejected', async () => {
+    const res = await request(app)
+      .get('/students')
+      .set('Authorization', 'Bearer not-a-real-token');
+
+    assert.equal(res.status, 401);
+  });
+
+  test('School A accountant can log in for payment operations', async () => {
+    let login = await request(app)
+      .post('/auth/login')
+      .send({
+        email: 'accountant@api.test',
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_A
+      });
+
+    if (login.status !== 200) {
+      const created = await request(app)
+        .post('/auth/register')
+        .set('Authorization', `Bearer ${superToken}`)
+        .send({
+          email: 'accountant@api.test',
+          password: 'Passw0rd1',
+          role: 'accountant',
+          schoolId: SCHOOL_A,
+          name: 'API Test Accountant'
+        });
+
+      assert.equal(created.status, 201);
+
+      login = await request(app)
+        .post('/auth/login')
+        .send({
+          email: 'accountant@api.test',
+          password: 'Passw0rd1',
+          schoolId: SCHOOL_A
+        });
+    }
+
+    assert.equal(login.status, 200);
+    accountantToken = login.body.token;
+  });
+
+  test('payment amount round-trips through server-side encryption', async () => {
+    const created = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 15000,
+        method: 'mpesa',
+        reference: 'QRS789XYZ',
+        term: 'Term 2 2026'
+      });
+
+    assert.equal(created.status, 201);
+    assert.equal(created.body.amount, 15000);
+    assert.equal(created.body.reference, 'QRS789XYZ');
+
+    const list = await request(app)
+      .get(`/payments/student/${studentAId}`)
+      .set('Authorization', `Bearer ${accountantToken}`);
+
+    assert.equal(list.status, 200);
+    assert.equal(Number(list.body[0].amount), 15000);
+  });
+
+  test('super_admin changes School A subscription plan', async () => {
+    const res = await request(app)
+      .post(`/schools/${SCHOOL_A}/subscription-reset`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ plan: 'premium' });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.school.plan, 'premium');
+  });
+
+  test('a school admin cannot change its own school plan', async () => {
+    const res = await request(app)
+      .post(`/schools/${SCHOOL_A}/subscription-reset`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ plan: 'basic' });
+
+    assert.equal(res.status, 403);
+  });
+
+  test('suspension requires the super_admin password', async () => {
+    const wrongPw = await request(app)
+      .patch(`/schools/${SCHOOL_B}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        status: 'suspended',
+        confirmPassword: 'wrong-password'
+      });
+
+    assert.equal(wrongPw.status, 401);
+
+    const rightPw = await request(app)
+      .patch(`/schools/${SCHOOL_B}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        status: 'suspended',
+        confirmPassword: SUPER_PASSWORD
+      });
+
+    assert.equal(rightPw.status, 200);
+    assert.equal(rightPw.body.status, 'suspended');
+  });
+
+
+
+  test('failed status reauthentication is durably audited', async () => {
+    const response = await request(app)
+      .patch(`/schools/${SCHOOL_B}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        status: 'suspended',
+        confirmPassword: 'incorrect-password'
+      });
+
+    assert.equal(response.status, 401);
+
+    const actor = await withSuperAdminContext(client =>
+      client.query(
+        'SELECT id FROM users WHERE email = $1',
+        [SUPER_EMAIL]
+      )
+    );
+
+    assert.equal(actor.rows.length, 1);
+
+    const audit = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT action, meta
+         FROM audit_logs
+         WHERE school_id = $1
+           AND user_id = $2
+           AND action = 'school_status_reauth_failed'
+         ORDER BY timestamp DESC
+         LIMIT 1`,
+        [SCHOOL_B, actor.rows[0].id]
+      )
+    );
+
+    assert.equal(audit.rows.length, 1);
+    assert.equal(
+      audit.rows[0].action,
+      'school_status_reauth_failed'
+    );
+
+    const meta = typeof audit.rows[0].meta === 'string'
+      ? JSON.parse(audit.rows[0].meta)
+      : audit.rows[0].meta;
+
+    assert.equal(meta.attemptedStatus, 'suspended');
+  });
+
+  test('status changes keep active flag consistent', async () => {
+    const suspended = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT status, active
+         FROM schools
+         WHERE admin_key = $1`,
+        [SCHOOL_B]
+      )
+    );
+
+    assert.equal(suspended.rows[0].status, 'suspended');
+    assert.equal(suspended.rows[0].active, false);
+  });
+
+  test('paid school cannot be marked trial_expired', async () => {
+    const response = await request(app)
+      .patch(`/schools/${SCHOOL_A}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        status: 'trial_expired',
+        confirmPassword: SUPER_PASSWORD
+      });
+
+    assert.equal(response.status, 400);
+
+    const school = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT plan, status, active
+         FROM schools
+         WHERE admin_key = $1`,
+        [SCHOOL_A]
+      )
+    );
+
+    assert.equal(school.rows[0].plan, 'premium');
+    assert.equal(school.rows[0].status, 'active');
+    assert.equal(school.rows[0].active, true);
+  });
+
+  test('a user from a suspended school cannot log in', async () => {
+    const existing = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT id FROM users WHERE email = $1`,
+        ['teacherb@api.test']
+      )
+    );
+
+    if (!existing.rows.length) {
+      const created = await request(app)
+        .post('/auth/register')
+        .set('Authorization', `Bearer ${superToken}`)
+        .send({
+          email: 'teacherb@api.test',
+          password: 'Passw0rd1',
+          role: 'teacher',
+          schoolId: SCHOOL_B,
+          name: 'Teacher B'
+        });
+
+      assert.equal(created.status, 201);
+    }
+
+    const login = await request(app)
+      .post('/auth/login')
+      .send({
+        email: 'teacherb@api.test',
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_B
+      });
+
+    assert.equal(login.status, 403);
+  });
+
+  test('reactivating School B restores user login', async () => {
+    const reactivate = await request(app)
+      .patch(`/schools/${SCHOOL_B}/status`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        status: 'active',
+        confirmPassword: SUPER_PASSWORD
+      });
+
+    assert.equal(reactivate.status, 200);
+
+    const login = await request(app)
+      .post('/auth/login')
+      .send({
+        email: 'teacherb@api.test',
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_B
+      });
+
+    assert.equal(login.status, 200);
+  });
+});

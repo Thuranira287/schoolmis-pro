@@ -1,0 +1,216 @@
+import { getStudent } from '../../modules/students.js';
+import { getPaymentsForStudent } from '../../modules/payments.js';
+import { getMarksForStudent } from '../../modules/marks.js';
+import { getAttendanceForStudent } from '../../modules/attendance.js';
+import { generateReportCardPDF } from '../../modules/reports.js';
+import { getSchoolConfig } from '../../modules/settings.js';
+import { feeFieldsForReport } from '../../modules/report-fees.js';
+import { positionInClass } from '../../modules/analytics.js';
+import { classLabel } from '../../core/curriculum.js';
+import { showToast, renderTable } from '../components.js';
+import { sanitize } from '../../security/sanitize.js';
+
+async function resolveMyStudent(user) {
+  if (!user?.studentId) {
+    throw new Error(
+      'Your login is not linked to a learner record. Contact your school administrator.'
+    );
+  }
+
+  const student = await getStudent(user, user.studentId);
+
+  if (!student || student.id !== user.studentId) {
+    throw new Error('Your linked learner record could not be verified.');
+  }
+
+  return student;
+}
+
+export async function renderStudentPortalPage(user) {
+  const page = document.createElement('div');
+  page.className = 'page';
+  page.innerHTML = '<h2>My Progress</h2><p class="hint">Your marks, attendance summary and report card.</p>';
+
+  let student;
+  try {
+    student = await resolveMyStudent(user);
+  } catch (err) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = err.message;
+    page.appendChild(p);
+    return page;
+  }
+  if (!student) {
+    const miss = document.createElement('p');
+    miss.className = 'hint';
+    miss.textContent = 'Your login is not linked to a learner record. Complete Student portal verification again or ask an admin to link your account.';
+    page.appendChild(miss);
+    return page;
+  }
+
+  const head = document.createElement('div');
+  head.className = 'card';
+  head.innerHTML = `<p><strong>${sanitize(student.firstName)} ${sanitize(student.lastName)}</strong></p>
+    <p>Admission: ${sanitize(student.admNo || '—')} · ${sanitize(classLabel(student))}</p>`;
+  page.appendChild(head);
+
+  let marks = [];
+  let attendance = [];
+  try { marks = await getMarksForStudent(user, student.id); } catch (e) { showToast(e.message, 'danger'); }
+  try { attendance = await getAttendanceForStudent(user, student.id); } catch { attendance = []; }
+  const present = attendance.filter(a => a.status === 'present').length;
+  const pct = attendance.length ? Math.round((present / attendance.length) * 100) : null;
+
+  const summary = document.createElement('div');
+  summary.className = 'stats-row';
+  summary.innerHTML = `
+    <div class="stat-card"><div class="stat-value">${marks.length}</div><div class="stat-label">Marks</div></div>
+    <div class="stat-card"><div class="stat-value">${pct != null ? pct + '%' : '—'}</div><div class="stat-label">Attendance</div></div>`;
+  page.appendChild(summary);
+
+
+  // My fee payments
+  const feeSection = document.createElement('section');
+  feeSection.className = 'card';
+
+  feeSection.innerHTML = `
+    <h3>My Fee Payments</h3>
+    <p class="hint">Payments recorded by your school for your learner account.</p>
+  `;
+
+  try {
+    const payments = await getPaymentsForStudent(user, student.id);
+
+    const orderedPayments = [...payments].sort(
+      (a, b) => new Date(b.paidAt || 0) - new Date(a.paidAt || 0)
+    );
+
+    const totalPaid = orderedPayments.reduce(
+      (total, payment) => total + (
+        Number.isFinite(Number(payment.amount))
+          ? Number(payment.amount)
+          : 0
+      ),
+      0
+    );
+
+    const formatter = new Intl.NumberFormat('en-KE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+    const total = document.createElement('div');
+    total.className = 'stat-card';
+    total.innerHTML = `
+      <div class="stat-value">KES ${formatter.format(totalPaid)}</div>
+      <div class="stat-label">Total Payments Recorded</div>
+    `;
+    feeSection.appendChild(total);
+
+    feeSection.appendChild(
+      Object.assign(document.createElement('h4'), {
+        textContent: 'Payment History'
+      })
+    );
+
+    if (orderedPayments.length) {
+      feeSection.appendChild(renderTable([
+        {
+          label: 'Date',
+          render: payment => {
+            if (!payment.paidAt) return '—';
+
+            const date = new Date(payment.paidAt);
+            return Number.isNaN(date.getTime())
+              ? '—'
+              : date.toLocaleDateString('en-KE');
+          }
+        },
+        {
+          label: 'Amount (KES)',
+          render: payment =>
+            formatter.format(Number(payment.amount) || 0)
+        },
+        {
+          key: 'method',
+          label: 'Method'
+        },
+        {
+          key: 'reference',
+          label: 'Reference'
+        },
+        {
+          key: 'term',
+          label: 'Term'
+        }
+      ], orderedPayments));
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No fee payments have been recorded for your account yet.';
+      feeSection.appendChild(empty);
+    }
+  } catch (error) {
+    const message = document.createElement('p');
+    message.className = 'hint';
+    message.textContent =
+      'Your fee payment history could not be loaded. Please try again later.';
+    feeSection.appendChild(message);
+  }
+
+  page.appendChild(feeSection);
+
+
+  page.appendChild(Object.assign(document.createElement('h3'), { textContent: 'My marks' }));
+  page.appendChild(renderTable([
+    { key: 'subject', label: 'Subject' },
+    { key: 'score', label: 'Score' },
+    { key: 'grade', label: 'Grade' },
+    { key: 'term', label: 'Term' }
+  ], marks));
+
+  const termForm = document.createElement('form');
+  termForm.className = 'inline-form';
+  termForm.innerHTML = `
+    <label><span class="field-label">Term for report</span>
+      <input name="term" required placeholder="e.g. Term 2 2025"></label>
+    <button type="submit">Download my report card</button>`;
+  termForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const term = new FormData(termForm).get('term');
+    const termMarks = marks.filter(m => String(m.term || '').toLowerCase() === String(term).toLowerCase());
+    if (!termMarks.length) return showToast('No marks for that term yet.', 'danger');
+    try {
+      const config = await getSchoolConfig(user);
+      const fees = await feeFieldsForReport(user, student, term, config);
+      let rank = null, totalStudents = null;
+      try {
+        const pos = await positionInClass(user, student);
+        rank = pos.rank;
+        totalStudents = pos.totalStudents;
+      } catch { /* optional */ }
+      await generateReportCardPDF(student, termMarks, {
+        schoolInfo: {
+          name: config.schoolName || config.name || '',
+          address: config.address || '',
+          phone: config.phone || '',
+          email: config.email || ''
+        },
+        term,
+        rank,
+        totalStudents,
+        attendancePercent: pct,
+        feeBalance: fees.feeBalance,
+        nextTermFee: fees.nextTermFee,
+        nextTermName: fees.nextTermName,
+        nextTermBegins: fees.nextTermBegins,
+        nextTermEnds: fees.nextTermEnds,
+        preview: false
+      });
+      showToast('Report downloaded', 'success');
+    } catch (err) { showToast(err.message, 'danger'); }
+  };
+  page.appendChild(termForm);
+  return page;
+}

@@ -1,0 +1,97 @@
+-- Correct overly broad default privileges for the application role.
+-- Portable across environments: discovers the application role from
+-- the migration owner's existing public-schema default ACLs.
+-- Does not revoke privileges on unrelated existing tables or sequences.
+
+DO $migration$
+DECLARE
+  app_roles TEXT[];
+  app_role TEXT;
+  table_owner OID;
+  function_owner OID;
+BEGIN
+  -- Require the expected reservation objects.
+  SELECT c.relowner
+    INTO table_owner
+  FROM pg_class c
+  WHERE c.oid = to_regclass('public.admission_number_reservations')
+    AND c.relkind IN ('r', 'p');
+
+  IF table_owner IS NULL THEN
+    RAISE EXCEPTION
+      'Required table public.admission_number_reservations is missing.';
+  END IF;
+
+  SELECT p.proowner
+    INTO function_owner
+  FROM pg_proc p
+  WHERE p.oid =
+    to_regprocedure('public.reserve_school_admission_number()');
+
+  IF function_owner IS NULL THEN
+    RAISE EXCEPTION
+      'Required function public.reserve_school_admission_number() is missing.';
+  END IF;
+
+  IF table_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+     OR function_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+  THEN
+    RAISE EXCEPTION
+      'Migration role must own the reservation table and trigger function.';
+  END IF;
+
+  -- Discover non-owner, non-PUBLIC recipients of the migration owner's
+  -- public-schema table/function default privileges.
+  SELECT array_agg(DISTINCT recipient.rolname ORDER BY recipient.rolname)
+    INTO app_roles
+  FROM pg_default_acl d
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+  JOIN pg_roles recipient ON recipient.oid = acl.grantee
+  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+    AND d.defaclnamespace = 'public'::regnamespace
+    AND d.defaclobjtype IN ('r', 'f')
+    AND acl.grantee <> 0
+    AND acl.grantee <> d.defaclrole;
+
+  IF COALESCE(array_length(app_roles, 1), 0) <> 1 THEN
+    RAISE EXCEPTION
+      'Expected exactly one non-owner application role in public table/function default ACLs; found: %.',
+      COALESCE(app_roles::TEXT, 'none');
+  END IF;
+
+  app_role := app_roles[1];
+
+  -- Remove broad defaults for future objects created by this migration role.
+  EXECUTE format(
+    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public
+     REVOKE ALL PRIVILEGES ON TABLES FROM %I',
+    current_user,
+    app_role
+  );
+
+  EXECUTE format(
+    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public
+     REVOKE ALL PRIVILEGES ON FUNCTIONS FROM %I',
+    current_user,
+    app_role
+  );
+
+  -- The reservation registry is managed exclusively by its SECURITY DEFINER
+  -- trigger function, subject to its RLS policy.
+  EXECUTE format(
+    'REVOKE ALL PRIVILEGES ON TABLE
+     public.admission_number_reservations FROM %I',
+    app_role
+  );
+
+  EXECUTE format(
+    'REVOKE ALL PRIVILEGES ON FUNCTION
+     public.reserve_school_admission_number() FROM %I, PUBLIC',
+    app_role
+  );
+
+  RAISE NOTICE
+    'Removed reservation registry access and broad table/function defaults for application role %.',
+    app_role;
+END
+$migration$;

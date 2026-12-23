@@ -1,0 +1,40 @@
+name: Server CI
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'www/core/**']
+  pull_request:
+    paths: ['server/**', 'www/core/**']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mispro
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: school_mis_pro_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
+      JWT_SECRET: ci-test-secret-not-for-production
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+      - name: Apply schema
+        working-directory: server
+        run: npm run migrate
+      - name: Run server tests (RLS + API, against a real Postgres)
+        working-directory: server
+        run: npm test

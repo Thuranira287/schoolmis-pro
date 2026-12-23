@@ -1,0 +1,86 @@
+import '../tests/setup.js';
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  dbPut, dbGet, dbGetAll, dbBulkPut, dbDelete,
+  dbQueryByIndex, dbGetAllForSchool, dbCount, dbClear,
+  exportAllData, importAllData
+} from '../www/core/db.js';
+
+describe('core/db.js — CRUD layer', () => {
+  test('dbPut auto-generates an id and createdAt/updatedAt timestamps', async () => {
+    const saved = await dbPut('students', { admNo: 'DB-T-001', firstName: 'Test', lastName: 'One', schoolId: 'SCH-X' });
+    assert.ok(saved.id, 'expected an auto-generated id');
+    assert.ok(saved.createdAt);
+    assert.ok(saved.updatedAt);
+  });
+
+  test('dbGet retrieves exactly what was saved', async () => {
+    const saved = await dbPut('teachers', { firstName: 'Jane', lastName: 'Doe', email: 'jane.db.test@example.com', schoolId: 'SCH-X' });
+    const fetched = await dbGet('teachers', saved.id);
+    assert.equal(fetched.email, 'jane.db.test@example.com');
+  });
+
+  test('dbGet on a missing id returns null, not an error', async () => {
+    const result = await dbGet('students', 'does-not-exist');
+    assert.equal(result, null);
+  });
+
+  test('dbQueryByIndex finds records by a secondary index', async () => {
+    const saved = await dbPut('students', { admNo: 'DB-T-IDX-01', firstName: 'Idx', lastName: 'Test', schoolId: 'SCH-X' });
+    const matches = await dbQueryByIndex('students', 'schoolId_admNo', ['SCH-X', 'DB-T-IDX-01']);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].id, saved.id);
+  });
+
+  test('dbGetAllForSchool only returns records for that schoolId', async () => {
+    await dbPut('students', { admNo: 'DB-T-SCH-A1', firstName: 'A', lastName: 'One', schoolId: 'SCH-A-DBTEST' });
+    await dbPut('students', { admNo: 'DB-T-SCH-A2', firstName: 'A', lastName: 'Two', schoolId: 'SCH-A-DBTEST' });
+    await dbPut('students', { admNo: 'DB-T-SCH-B1', firstName: 'B', lastName: 'One', schoolId: 'SCH-B-DBTEST' });
+
+    const schoolA = await dbGetAllForSchool('students', 'SCH-A-DBTEST');
+    const schoolB = await dbGetAllForSchool('students', 'SCH-B-DBTEST');
+
+    assert.equal(schoolA.length, 2);
+    assert.equal(schoolB.length, 1);
+    assert.ok(schoolA.every(s => s.schoolId === 'SCH-A-DBTEST'));
+  });
+
+  test('dbBulkPut inserts many records in one transaction', async () => {
+    const count = await dbBulkPut('marks', [
+      { id: 'bulk-1', studentId: 'x', subject: 'Math', score: 80, schoolId: 'SCH-X' },
+      { id: 'bulk-2', studentId: 'x', subject: 'English', score: 70, schoolId: 'SCH-X' }
+    ]);
+    assert.equal(count, 2);
+    assert.ok(await dbGet('marks', 'bulk-1'));
+    assert.ok(await dbGet('marks', 'bulk-2'));
+  });
+
+  test('dbDelete removes a record', async () => {
+    const saved = await dbPut('payments', { studentId: 'x', schoolId: 'SCH-X', amount: 100 });
+    await dbDelete('payments', saved.id);
+    assert.equal(await dbGet('payments', saved.id), null);
+  });
+
+  test('dbCount reflects the number of records in a store', async () => {
+    await dbClear('audit_logs');
+    await dbPut('audit_logs', { userId: 'u1', action: 'test' });
+    await dbPut('audit_logs', { userId: 'u2', action: 'test' });
+    assert.equal(await dbCount('audit_logs'), 2);
+  });
+
+  test('dbPut rejects an unknown store name', async () => {
+    await assert.rejects(() => dbPut('not_a_real_store', {}));
+  });
+
+  test('exportAllData / importAllData round-trip a record', async () => {
+    await dbClear('settings');
+    await dbPut('settings', { key: 'roundtrip-test', value: { a: 1 } });
+    const dump = await exportAllData();
+    await dbClear('settings');
+    assert.equal((await dbGetAll('settings')).length, 0);
+    await importAllData(dump);
+    const restored = await dbGet('settings', 'roundtrip-test');
+    assert.deepEqual(restored.value, { a: 1 });
+  });
+});

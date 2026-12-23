@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mispro
+      POSTGRES_PASSWORD: change_me_in_real_use
+      POSTGRES_DB: school_mis_pro
+    ports:
+      - "5432:5432"
+    volumes:
+      - mispro_pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mispro"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://mispro:change_me_in_real_use@postgres:5432/school_mis_pro
+      JWT_SECRET: change_me_to_a_long_random_value
+      PORT: 4000
+      ALLOWED_ORIGIN: "*"
+    ports:
+      - "4000:4000"
+
+volumes:
+  mispro_pgdata:

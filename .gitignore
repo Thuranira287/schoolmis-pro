@@ -1,28 +1,46 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# Dependencies
+node_modules/
+server/node_modules/
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-.config/
-!.env
+# Environment files and secrets
 .env
+.env.*
+!.env.example
+
+# Local archives and private audit material
+/local-archive/
+/backend-security-audit-context.txt
+
+# Build outputs
+dist/
+dist-electron/
+coverage/
+build/
+
+# Android generated files
+android/.gradle/
+android/build/
+android/app/build/
+
+# Electron inspection artifacts
+asar-inspect/
+asar-inspect-clean/
+*.asar
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Local diagnostic files
+main-source-check.txt
+
+# Local project archives
+/server.zip
+/www.zip

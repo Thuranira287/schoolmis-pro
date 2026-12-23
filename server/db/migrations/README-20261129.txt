@@ -1,0 +1,15 @@
+20261129_www_parity_guardians_notices_roles.sql
+
+Run from server/:
+  node src/migrate.js
+
+Requires DATABASE_URL in .env.
+
+Adds / aligns with www:
+- users.role: deputy_principal, student (CHECK constraint)
+- users: avatar_url, student_id, first_name, last_name, theme_preference
+- students: optional class/stream, guardian_* columns
+- guardians table (RLS)
+- staff_notices table (RLS)
+- API: POST/GET /guardians, GET/POST/DELETE /staff-notices
+- Sync mappings for guardian fields + guardians + staff_notices

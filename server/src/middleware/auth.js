@@ -1,0 +1,112 @@
+
+import dotenv from 'dotenv';
+import jwt from 'jsonwebtoken';
+import { withSuperAdminContext } from '../db.js';
+
+// Load environment variables before capturing JWT_SECRET.
+// db.js also loads dotenv, but this makes the dependency explicit here.
+dotenv.config();
+
+const JWT_SECRET = process.env.JWT_SECRET;
+const TEST_JWT_SECRET = 'test-secret-do-not-use-in-production';
+
+if (!JWT_SECRET && process.env.NODE_ENV !== 'test') {
+  throw new Error(
+    'JWT_SECRET environment variable is required — see server/.env.example.'
+  );
+}
+
+const ACTIVE_JWT_SECRET = JWT_SECRET || TEST_JWT_SECRET;
+
+function unauthorized(res) {
+  return res.status(401).json({
+    error: 'Invalid or expired token.'
+  });
+}
+
+function sameNullableValue(tokenValue, databaseValue) {
+  return (tokenValue ?? null) === (databaseValue ?? null);
+}
+
+export function signToken(payload) {
+  return jwt.sign(payload, ACTIVE_JWT_SECRET, {
+    expiresIn: '12h',
+    algorithm: 'HS256'
+  });
+}
+
+
+export async function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ')
+    ? header.slice(7).trim()
+    : null;
+
+  if (!token) {
+    return res.status(401).json({
+      error: 'Missing bearer token.'
+    });
+  }
+
+  let decoded;
+
+  try {
+    decoded = jwt.verify(token, ACTIVE_JWT_SECRET, {
+      algorithms: ['HS256']
+    });
+
+    if (!decoded || typeof decoded !== 'object' || !decoded.id) {
+      return unauthorized(res);
+    }
+  } catch {
+    return unauthorized(res);
+  }
+
+  let user;
+
+  try {
+    user = await withSuperAdminContext(async (client) => {
+      const { rows } = await client.query(
+        `SELECT id, email, role, school_id, student_id, name, active
+         FROM users
+         WHERE id = $1
+         LIMIT 1`,
+        [decoded.id]
+      );
+
+      return rows[0] || null;
+    });
+  } catch (error) {
+    console.error('Authentication identity validation failed:', error);
+
+    return res.status(503).json({
+      error: 'Authentication service temporarily unavailable.'
+    });
+  }
+
+  if (!user || user.active !== true) {
+    return unauthorized(res);
+  }
+
+  if (
+    decoded.role !== user.role ||
+    !sameNullableValue(decoded.schoolId, user.school_id) ||
+    !sameNullableValue(decoded.studentId, user.student_id)
+  ) {
+    return unauthorized(res);
+  }
+
+  req.user = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    schoolId: user.school_id,
+    studentId: user.student_id,
+    student_id: user.student_id,
+    name: user.name,
+    active: user.active
+  };
+
+  return next();
+}
+

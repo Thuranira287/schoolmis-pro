@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Privacy Policy — School MIS Pro</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none';">
+<link rel="stylesheet" href="../ui/theme.css">
+<style>
+  .legal-page { max-width: 760px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  .legal-page h1 { color: var(--primary); margin-bottom: 0.25rem; }
+  .legal-page .updated { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 2rem; }
+  .legal-page h2 { margin-top: 2rem; font-size: 1.1rem; color: var(--primary); }
+  .legal-page table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  .legal-page th, .legal-page td { border: 1px solid var(--border); padding: 0.5rem; text-align: left; font-size: 0.9rem; }
+  .legal-page .placeholder { background: var(--gold-dim, #fef3c7); padding: 1px 4px; border-radius: 4px; }
+  .back-link { display: inline-block; margin-bottom: 1.5rem; color: var(--primary); text-decoration: none; font-size: 0.9rem; }
+  .legal-nav { display: flex; gap: 1rem; font-size: 0.85rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  .legal-nav a { color: var(--text-muted); }
+</style>
+</head>
+<body style="background: var(--bg);">
+<div class="legal-page">
+  <a class="back-link" href="../index.html">&larr; Back to School MIS Pro</a>
+  <h1>Privacy Policy</h1>
+  <p class="updated">Last updated: <span class="placeholder">[DATE THIS POLICY IS PUBLISHED]</span></p>
+
+  <p><strong>School MIS Pro</strong> is developed and provided by
+  <strong>Almark Tech Solutions</strong>
+  (<a href="https://almarktechsolutions.co.ke" target="_blank" rel="noopener">almarktechsolutions.co.ke</a>).
+  This policy explains what data School MIS Pro handles, how it's protected, and who is responsible for it.</p>
+
+  <h2>1. Who controls this data</h2>
+  <p>School MIS Pro is offline-first by design: student records, marks, attendance, and payment data are
+  stored locally on the device your school uses, and never leave it unless your school explicitly
+  enables cloud sync (Settings &rarr; Cloud Sync Provider).</p>
+  <ul>
+    <li><strong>Your school is the Data Controller</strong> for all student, staff, and financial data
+    entered into the system, consistent with the Kenya Data Protection Act, 2019 ("the Act").</li>
+    <li><strong>Almark Tech Solutions is a Data Processor</strong> for the Service itself, and for cloud
+    sync when your school enables it. Which entity actually operates the cloud infrastructure your
+    school's data reaches depends on how cloud sync is set up:
+      <ul>
+        <li><strong>Almark-hosted cloud sync (the standard SaaS option):</strong> Almark Tech Solutions
+        operates a single, shared, multi-tenant PostgreSQL database that many customer schools'
+        cloud-synced data lives in side by side — this is the intended architecture, not a workaround: it's
+        how the Service scales to serve many schools. <strong>Almark Tech Solutions is the Data Processor
+        for this infrastructure.</strong> Tenant isolation between schools is enforced by the database
+        itself, not only application code — Row-Level Security policies mean a query made on behalf of
+        one school can never return another school's rows, even though the data resides in the same
+        physical database.</li>
+        <li><strong>Self-hosted PostgreSQL backend:</strong> if your school (or your own IT provider)
+        deploys and runs its own separate instance of the optional backend instead of using Almark Tech
+        Solutions' hosted service, your school (or whoever operates that instance) is the Data Processor
+        for that infrastructure instead — Almark Tech Solutions has no access to a self-hosted instance we
+        don't operate.</li>
+      </ul>
+    Either way, offline mode (the default) means nothing leaves your device at all — cloud sync of any
+    kind is opt-in.</li>
+  </ul>
+
+  <h2>2. What data the system handles</h2>
+  <ul>
+    <li><strong>Student records:</strong> name, admission number, gender, grade/class, guardian contact,
+    pathway/electives (Senior School)</li>
+    <li><strong>Academic records:</strong> marks, grades, attendance</li>
+    <li><strong>Staff records:</strong> name, email, role, subjects taught, clock-in/out times and (only
+    if your school enables geofencing) location coordinates at the moment of clocking in/out</li>
+    <li><strong>Financial records:</strong> fee payments — amounts and references are encrypted at rest
+    (AES-256-GCM, keyed per school)</li>
+    <li><strong>Account credentials:</strong> email and a salted, hashed password (PBKDF2) — never stored
+    in plain text</li>
+    <li><strong>Audit logs:</strong> a record of who did what and when</li>
+  </ul>
+
+  <h2>3. Children's data</h2>
+  <p>Most students using School MIS Pro are minors. Their data is entered and controlled by their school,
+  under whatever legal basis your school relies on under the Act and Ministry of Education requirements.
+  Almark Tech Solutions does not independently collect data from students and has no direct relationship
+  with them.</p>
+
+  <h2>4. How data is protected</h2>
+  <p>These are real, implemented protections, not aspirational claims:</p>
+  <ul>
+    <li>Financial data is encrypted at rest, keyed separately per school</li>
+    <li>Passwords are hashed with PBKDF2 (100,000 iterations)</li>
+    <li>Login attempts are rate-limited with escalating lockouts</li>
+    <li>If your school uses the optional cloud backend, PostgreSQL Row-Level Security enforces that one
+    school's data is never returned in a query made on behalf of another school</li>
+    <li>High-risk actions (deleting a payment record, deactivating a school) require re-entering your
+    password, even mid-session</li>
+  </ul>
+  <p>No system is perfectly secure — the offline app's checks run on the same device the user controls,
+  so a technically sophisticated user with access to their own device has more room to bypass app-layer
+  checks than they would with a server enforcing everything. The optional cloud backend closes much of
+  that gap for schools that use it.</p>
+
+  <h2>5. Where data is stored</h2>
+  <ul>
+    <li><strong>Offline mode (default):</strong> entirely on your device — nothing is transmitted anywhere</li>
+    <li><strong>Optional cloud sync:</strong> transmitted to whichever provider your school configures —
+    Almark Tech Solutions' shared multi-tenant PostgreSQL service, a self-hosted PostgreSQL instance your
+    school operates, or Firebase — over an encrypted connection</li>
+  </ul>
+  <p>Regardless of which applies, Almark Tech Solutions does not use, sell, or repurpose school data for
+  anything beyond providing and supporting the Service. Data belonging to a school on Almark Tech
+  Solutions' hosted service is never visible to, or accessible by, any other school — enforced by the
+  database itself, not only by application code.</p>
+
+  <h2>6. Your rights</h2>
+  <p>Under the Act, individuals whose data is processed have the right to request access, correction, or
+  deletion of their data, object to processing, and lodge a complaint with the Office of the Data
+  Protection Commissioner. These requests should go to <strong>your school</strong> first, as the Data
+  Controller.</p>
+
+  <h2>7. Contact</h2>
+  <p><strong>Almark Tech Solutions</strong><br>
+  Website: <a href="https://almarktechsolutions.co.ke" target="_blank" rel="noopener">almarktechsolutions.co.ke</a><br>
+  Email: <span class="placeholder">support@almarktechsolutions.co.ke</span><br>
+  Phone: <span class="placeholder">+254716227616</span><br>
+  Address: <span class="placeholder">Private Bag, Meru</span></p>
+
+  <h2>8. Changes to this policy</h2>
+  <p>We'll update the "Last updated" date above when this policy changes, and notify customers of
+  material changes through the app or by email.</p>
+
+  <nav class="legal-nav">
+    <a href="terms-of-service.html">Terms of Service</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+  </nav>
+</div>
+</body>
+</html>
