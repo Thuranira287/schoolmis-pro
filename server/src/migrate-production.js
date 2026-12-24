@@ -208,6 +208,7 @@ async function applyMigration(client, file, version) {
 
 async function migrateProduction() {
   const config = resolveProductionConfig();
+  const dryRun = process.env.PRODUCTION_MIGRATION_DRY_RUN === 'true';
   const client = new pg.Client({
     connectionString: config.connectionString,
     connectionTimeoutMillis: 15000,
@@ -293,6 +294,43 @@ async function migrateProduction() {
 
     await assertApplicationRole(client, config, aclMigrationPending);
 
+    const { rows: schoolsRows } = await client.query(
+      "SELECT to_regclass('public.schools') AS schools"
+    );
+
+    if (dryRun) {
+      const { rows: existingTables } = await client.query(`
+        SELECT tablename
+        FROM pg_catalog.pg_tables
+        WHERE schemaname = 'public'
+          AND tablename <> 'schema_migrations'
+        LIMIT 1
+      `);
+
+      if (!hasBaseline && (schoolsRows[0].schools || existingTables.length)) {
+        throw new Error(
+          'Dry run blocked: application tables exist without the 000_initial_schema baseline.'
+        );
+      }
+      if (hasBaseline && !schoolsRows[0].schools) {
+        throw new Error(
+          'Dry run blocked: the migration baseline exists but public.schools is missing.'
+        );
+      }
+
+      if (!hasBaseline) console.log('DRY RUN: would apply server/db/schema.sql');
+      const pending = files.filter(file =>
+        !appliedVersions.includes(file.replace(/\\.sql$/i, ''))
+      );
+      if (pending.length) {
+        for (const file of pending) console.log(`DRY RUN: would apply ${file}`);
+      } else {
+        console.log('DRY RUN: no pending numbered migrations.');
+      }
+      console.log('DRY RUN complete. No schema or migration-history changes were made.');
+      return;
+    }
+
     if (!historyExists) {
       await client.query(`
         CREATE TABLE public.schema_migrations (
@@ -309,10 +347,6 @@ async function migrateProduction() {
     await client.query(
       'REVOKE ALL PRIVILEGES ON TABLE public.schema_migrations FROM ' +
       '"' + config.expectedApplicationRole.replace(/"/g, '""') + '"'
-    );
-
-    const { rows: schoolsRows } = await client.query(
-      "SELECT to_regclass('public.schools') AS schools"
     );
 
     if (!hasBaseline) {
