@@ -516,7 +516,7 @@ async function migrateProduction() {
       );
     }
 
-    console.log('Verified application CRUD privileges and forced RLS on core tenant tables.');
+    console.log('Verified application table/sequence privileges, protected-object access, and forced RLS on core tenant tables.');
     console.log('Production database migrations completed successfully.');
   } finally {
     if (connected) {
