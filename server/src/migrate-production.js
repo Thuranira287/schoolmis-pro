@@ -113,6 +113,28 @@ function normalizeMigrationSql(sql, filename) {
   return sql.replace(beginPattern, '').replace(commitPattern, '');
 }
 
+async function assertNoGlobalApplicationDefaults(client, config) {
+  const { rows } = await client.query(
+    `SELECT DISTINCT d.defaclobjtype, acl.privilege_type
+     FROM pg_default_acl d
+     CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+     WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+       AND d.defaclnamespace = 0
+       AND d.defaclobjtype IN ('r', 'f')
+       AND acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = $1)`,
+    [config.expectedApplicationRole]
+  );
+
+  if (rows.length) {
+    const objectTypes = [...new Set(rows.map(row =>
+      row.defaclobjtype === 'r' ? 'tables' : 'functions'
+    ))];
+    throw new Error(
+      `Unexpected global default privileges grant the application role access to future ${objectTypes.join(' and ')}. Remove those global defaults and use the documented public-schema defaults only.`
+    );
+  }
+}
+
 async function assertApplicationRole(client, config, aclMigrationPending) {
   const { rows } = await client.query(
     `SELECT
@@ -299,6 +321,7 @@ async function migrateProduction() {
       !appliedVersions.includes(ACL_HARDENING_VERSION);
 
     await assertApplicationRole(client, config, aclMigrationPending);
+    await assertNoGlobalApplicationDefaults(client, config);
 
     const { rows: schoolsRows } = await client.query(
       "SELECT to_regclass('public.schools') AS schools"
@@ -401,23 +424,80 @@ async function migrateProduction() {
       await applyMigration(client, file, version);
     }
 
-    const coreAccess = await client.query(
+    const tableAccess = await client.query(
       `SELECT
-         table_name,
-         has_table_privilege($1, 'public.' || quote_ident(table_name), 'SELECT') AS can_select,
-         has_table_privilege($1, 'public.' || quote_ident(table_name), 'INSERT') AS can_insert,
-         has_table_privilege($1, 'public.' || quote_ident(table_name), 'UPDATE') AS can_update,
-         has_table_privilege($1, 'public.' || quote_ident(table_name), 'DELETE') AS can_delete
-       FROM unnest($2::text[]) AS required_table(table_name)`,
-      [config.expectedApplicationRole, ['schools', 'users', 'students', 'audit_logs']]
+         c.relname AS table_name,
+         has_table_privilege($1, c.oid, 'SELECT') AS can_select,
+         has_table_privilege($1, c.oid, 'INSERT') AS can_insert,
+         has_table_privilege($1, c.oid, 'UPDATE') AS can_update,
+         has_table_privilege($1, c.oid, 'DELETE') AS can_delete
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind IN ('r', 'p')
+         AND c.relname NOT IN (
+           'schema_migrations',
+           'admission_number_reservations'
+         )`,
+      [config.expectedApplicationRole]
     );
 
-    const missingAccess = coreAccess.rows.filter(row =>
+    const missingAccess = tableAccess.rows.filter(row =>
       !row.can_select || !row.can_insert || !row.can_update || !row.can_delete
     );
     if (missingAccess.length) {
       throw new Error(
         `Application role is missing required CRUD privileges on: ${missingAccess.map(row => row.table_name).join(', ')}.`
+      );
+    }
+
+    const sequenceAccess = await client.query(
+      `SELECT
+         c.relname AS sequence_name,
+         has_sequence_privilege($1, c.oid, 'USAGE') AS can_use,
+         has_sequence_privilege($1, c.oid, 'SELECT') AS can_select
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind = 'S'`,
+      [config.expectedApplicationRole]
+    );
+    const missingSequenceAccess = sequenceAccess.rows.filter(row =>
+      !row.can_use || !row.can_select
+    );
+    if (missingSequenceAccess.length) {
+      throw new Error(
+        `Application role is missing USAGE/SELECT privileges on sequences: ${missingSequenceAccess.map(row => row.sequence_name).join(', ')}.`
+      );
+    }
+
+    const protectedAccess = await client.query(
+      `SELECT
+         has_table_privilege($1, 'public.admission_number_reservations', 'SELECT')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'INSERT')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'UPDATE')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'DELETE')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'TRUNCATE')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'REFERENCES')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'TRIGGER')
+           AS can_access_reservation_registry,
+         has_function_privilege($1, 'public.reserve_school_admission_number()', 'EXECUTE')
+           AS can_execute_reservation_function,
+         has_table_privilege($1, 'public.schema_migrations', 'SELECT')
+           OR has_table_privilege($1, 'public.schema_migrations', 'INSERT')
+           OR has_table_privilege($1, 'public.schema_migrations', 'UPDATE')
+           OR has_table_privilege($1, 'public.schema_migrations', 'DELETE')
+           AS can_access_migration_history`,
+      [config.expectedApplicationRole]
+    );
+    const protectedPrivileges = protectedAccess.rows[0];
+    if (
+      protectedPrivileges.can_access_reservation_registry ||
+      protectedPrivileges.can_execute_reservation_function ||
+      protectedPrivileges.can_access_migration_history
+    ) {
+      throw new Error(
+        'Application role has unexpected access to the admission reservation registry, its trigger function, or migration history.'
       );
     }
 
