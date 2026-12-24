@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "migrate": "node src/migrate.js",
-    "test": "node --import ./tests/set-test-env.js --test tests/encryption.test.js tests/licence.test.js tests/production-acceptance.test.js tests/subscription-access.test.js tests/subscription-security.test.js",
+    "test": "node --import ./tests/set-test-env.js --test tests/encryption.test.js tests/licence.test.js tests/production-acceptance.test.js tests/subscription-access.test.js tests/subscription-security.test.js tests/production-migration-guardrails.test.js",
     "test:unit": "node --import ./tests/set-test-env.js --test tests/encryption.test.js tests/licence.test.js tests/production-acceptance.test.js tests/subscription-access.test.js tests/subscription-security.test.js",
     "test:integration": "node --import ./tests/set-test-env.js --test tests/api.test.js tests/geofence.test.js tests/rls.test.js",
     "migrate:production": "node src/migrate-production.js"
