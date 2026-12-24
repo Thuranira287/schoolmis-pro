@@ -193,6 +193,7 @@ CREATE INDEX idx_payments_student ON payments(student_id);
 CREATE TABLE audit_logs (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id   TEXT REFERENCES schools(admin_key),
+  user_id     UUID REFERENCES users(id) ON DELETE SET NULL,
   action      TEXT NOT NULL,
   meta        JSONB,
   timestamp   TIMESTAMPTZ NOT NULL DEFAULT now()
