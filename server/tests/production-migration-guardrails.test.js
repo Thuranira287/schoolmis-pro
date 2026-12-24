@@ -34,6 +34,14 @@ test('production migration protects reservation objects and migration history', 
   assert.match(aclMigration, /REVOKE ALL PRIVILEGES ON FUNCTION/);
 });
 
+test('production and local migration connection settings remain isolated', () => {
+  assert.match(runner, /PRODUCTION_MIGRATION_DATABASE_URL/);
+  assert.doesNotMatch(runner, /process\.env\.DATABASE_URL/);
+  const localRunner = read('../src/migrate.js');
+  assert.match(localRunner, /MIGRATION_DATABASE_URL/);
+  assert.match(localRunner, /127\.0\.0\.1/);
+});
+
 test('admission reservation migration retains forced tenant RLS and scoped policies', () => {
   assert.match(reservationMigration, /ALTER TABLE admission_number_reservations ENABLE ROW LEVEL SECURITY/);
   assert.match(reservationMigration, /ALTER TABLE admission_number_reservations FORCE ROW LEVEL SECURITY/);
