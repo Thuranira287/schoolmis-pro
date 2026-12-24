@@ -320,7 +320,7 @@ async function migrateProduction() {
 
       if (!hasBaseline) console.log('DRY RUN: would apply server/db/schema.sql');
       const pending = files.filter(file =>
-        !appliedVersions.includes(file.replace(/\\.sql$/i, ''))
+        !appliedVersions.includes(file.replace(/\.sql$/i, ''))
       );
       if (pending.length) {
         for (const file of pending) console.log(`DRY RUN: would apply ${file}`);
