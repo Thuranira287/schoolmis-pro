@@ -395,6 +395,42 @@ async function migrateProduction() {
       await applyMigration(client, file, version);
     }
 
+    const coreAccess = await client.query(
+      `SELECT
+         table_name,
+         has_table_privilege($1, 'public.' || quote_ident(table_name), 'SELECT') AS can_select,
+         has_table_privilege($1, 'public.' || quote_ident(table_name), 'INSERT') AS can_insert,
+         has_table_privilege($1, 'public.' || quote_ident(table_name), 'UPDATE') AS can_update,
+         has_table_privilege($1, 'public.' || quote_ident(table_name), 'DELETE') AS can_delete
+       FROM unnest($2::text[]) AS table_name`,
+      [config.expectedApplicationRole, ['schools', 'users', 'students', 'audit_logs']]
+    );
+
+    const missingAccess = coreAccess.rows.filter(row =>
+      !row.can_select || !row.can_insert || !row.can_update || !row.can_delete
+    );
+    if (missingAccess.length) {
+      throw new Error(
+        `Application role is missing required CRUD privileges on: ${missingAccess.map(row => row.table_name).join(', ')}.`
+      );
+    }
+
+    const rls = await client.query(
+      `SELECT relname, relrowsecurity, relforcerowsecurity
+       FROM pg_class
+       WHERE oid = ANY($1::regclass[])`,
+      [['public.schools', 'public.users', 'public.students', 'public.audit_logs']]
+    );
+    const insecureTables = rls.rows.filter(row =>
+      !row.relrowsecurity || !row.relforcerowsecurity
+    );
+    if (insecureTables.length) {
+      throw new Error(
+        `Row-level security is not both enabled and forced on: ${insecureTables.map(row => row.relname).join(', ')}.`
+      );
+    }
+
+    console.log('Verified application CRUD privileges and forced RLS on core tenant tables.');
     console.log('Production database migrations completed successfully.');
   } finally {
     if (connected) {
