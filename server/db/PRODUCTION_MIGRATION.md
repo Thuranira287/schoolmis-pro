@@ -56,7 +56,15 @@ Run from the repository root using the new branch. Set these variables only in a
 | `EXPECTED_APPLICATION_ROLE` | `schoolmis_app` |
 | `CONFIRM_PRODUCTION_MIGRATIONS` | `schoolmis-pro-neon` |
 
-Then execute:
+First perform a non-mutating preflight. It connects, verifies the database and roles, checks the migration history, and prints the planned schema/migrations without changing database objects:
+
+```powershell
+$env:PRODUCTION_MIGRATION_DRY_RUN = "true"
+pnpm --dir server migrate:production
+Remove-Item Env:PRODUCTION_MIGRATION_DRY_RUN
+```
+
+Review the output. Only after the dry run succeeds and you explicitly intend to apply the schema, run:
 
 ```powershell
 pnpm --dir server migrate:production
