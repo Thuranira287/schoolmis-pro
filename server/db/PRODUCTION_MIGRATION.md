@@ -8,7 +8,7 @@ This procedure is intentionally separate from `src/migrate.js`. The existing `pn
 - Run the API with a separate, least-privileged login role (recommended name: `schoolmis_app`).
 - The application role must not be a superuser, have `BYPASSRLS`, create databases/roles, replicate, or belong to another role.
 - The migration runner verifies the Neon hostname, TLS mode, database name, migration role, application role, explicit confirmation value, and database identity after connecting.
-- It takes a PostgreSQL advisory lock, records each applied migration, wraps each migration in a transaction, and refuses ambiguous existing schemas or unknown migration history.
+- It requires a direct (non-pooler) Neon connection so its session-level PostgreSQL advisory lock is reliable. It records each applied migration, wraps each migration in a transaction, and refuses ambiguous existing schemas or unknown migration history.
 - The runner never uses `DATABASE_URL`. It requires `PRODUCTION_MIGRATION_DATABASE_URL`.
 - Do not run this against a database containing application tables without a valid `000_initial_schema` history record.
 
@@ -50,7 +50,7 @@ Run from the repository root using the new branch. Set these variables only in a
 
 | Variable | Expected value |
 | --- | --- |
-| `PRODUCTION_MIGRATION_DATABASE_URL` | Neon connection URL for `neondb_owner`, with `sslmode=require` |
+| `PRODUCTION_MIGRATION_DATABASE_URL` | Direct (non-pooled) Neon connection URL for `neondb_owner`, with `sslmode=require` |
 | `EXPECTED_PRODUCTION_DATABASE` | `neondb` |
 | `EXPECTED_PRODUCTION_ROLE` | `neondb_owner` |
 | `EXPECTED_APPLICATION_ROLE` | `schoolmis_app` |
