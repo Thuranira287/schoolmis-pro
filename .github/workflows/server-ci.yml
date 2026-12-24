@@ -15,15 +15,15 @@ jobs:
           POSTGRES_USER: mispro
           POSTGRES_PASSWORD: ci_test_password
           POSTGRES_DB: school_mis_pro_test
-        ports: ['5432:5432']
+        ports: ['55432:5432']
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
-      MIGRATION_DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
+      DATABASE_URL: postgres://mispro:ci_test_password@127.0.0.1:55432/school_mis_pro_test
+      MIGRATION_DATABASE_URL: postgres://mispro:ci_test_password@127.0.0.1:55432/school_mis_pro_test
       JWT_SECRET: ci-test-secret-not-for-production
       NODE_ENV: test
     steps:
