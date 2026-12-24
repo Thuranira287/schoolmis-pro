@@ -23,6 +23,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
+      MIGRATION_DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
       JWT_SECRET: ci-test-secret-not-for-production
       NODE_ENV: test
     steps:
