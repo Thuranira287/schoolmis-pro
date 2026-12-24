@@ -64,7 +64,7 @@ function renderLogin() {
   form.innerHTML = `
     <div class="login-brand">
       <img class="login-logo" src="icons/icon-192.png" alt="" width="42" height="42" onerror="this.style.display='none'; this.nextElementSibling.style.display='grid'">
-      <div class="login-mark" style="display:none">S</div>
+      <img class="login-logo login-logo-fallback" src="assets/logo.png" alt="School MIS Pro logo" width="42" height="42" style="display:none" onerror="this.style.display='none'">
       <span>SchoolMIS <strong>Pro</strong></span>
     </div>
     <p class="login-eyebrow">SCHOOL MANAGEMENT PLATFORM</p>
