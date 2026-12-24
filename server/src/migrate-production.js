@@ -111,6 +111,7 @@ async function assertApplicationRole(client, config, aclMigrationPending) {
   const { rows } = await client.query(
     `SELECT
        r.rolname,
+       r.rolcanlogin,
        r.rolsuper,
        r.rolcreatedb,
        r.rolcreaterole,
@@ -132,6 +133,7 @@ async function assertApplicationRole(client, config, aclMigrationPending) {
   }
 
   if (
+    !role.rolcanlogin ||
     role.rolsuper ||
     role.rolcreatedb ||
     role.rolcreaterole ||
@@ -280,6 +282,12 @@ async function migrateProduction() {
     }
 
     const hasBaseline = appliedVersions.includes(BASELINE_VERSION);
+    if (!hasBaseline && appliedVersions.length > 0) {
+      throw new Error(
+        'Migration history contains applied migrations but no 000_initial_schema baseline. Refusing to infer or repair this state automatically.'
+      );
+    }
+
     const aclMigrationPending = migrationVersions.includes(ACL_HARDENING_VERSION) &&
       !appliedVersions.includes(ACL_HARDENING_VERSION);
 
