@@ -402,7 +402,7 @@ async function migrateProduction() {
          has_table_privilege($1, 'public.' || quote_ident(table_name), 'INSERT') AS can_insert,
          has_table_privilege($1, 'public.' || quote_ident(table_name), 'UPDATE') AS can_update,
          has_table_privilege($1, 'public.' || quote_ident(table_name), 'DELETE') AS can_delete
-       FROM unnest($2::text[]) AS table_name`,
+       FROM unnest($2::text[]) AS required_table(table_name)`,
       [config.expectedApplicationRole, ['schools', 'users', 'students', 'audit_logs']]
     );
 
