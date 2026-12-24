@@ -62,8 +62,14 @@ function resolveProductionConfig() {
     throw new Error('Only PostgreSQL connection URLs are accepted.');
   }
 
-  if (!parsed.hostname.toLowerCase().endsWith('.neon.tech')) {
+  const hostname = parsed.hostname.toLowerCase();
+  if (!hostname.endsWith('.neon.tech')) {
     throw new Error('Production migration blocked: the host must be a Neon endpoint.');
+  }
+  if (hostname.includes('-pooler')) {
+    throw new Error(
+      'Production migrations require a direct, non-pooled Neon connection so the session advisory lock remains reliable.'
+    );
   }
 
   const sslMode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
