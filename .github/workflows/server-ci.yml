@@ -47,3 +47,6 @@ jobs:
       - name: Run server tests (RLS + API, against a real Postgres)
         working-directory: server
         run: npm test
+      - name: Run admission reservation migration integration tests
+        working-directory: server
+        run: npm run test:reservation-migration
