@@ -23,18 +23,18 @@ const appRole = 'schoolmis_dev_app';
 
 function databaseUrl(database) {
   const url = new URL(process.env.MIGRATION_DATABASE_URL);
-  url.pathname = \`/\${database}\`;
+  url.pathname = '/' + database;
   return url.toString();
 }
 
 async function withDisposableDatabase(run) {
   assert.ok(process.env.MIGRATION_DATABASE_URL, 'MIGRATION_DATABASE_URL is required');
-  const database = \`schoolmis_reservation_test_\${randomUUID().replaceAll('-', '')}\`;
+  const database = 'schoolmis_reservation_test_' + randomUUID().replaceAll('-', '');
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
 
   try {
-    await admin.query(\`CREATE DATABASE "\${database}"\`);
+    await admin.query('CREATE DATABASE "' + database + '"');
     const client = new Client({ connectionString: databaseUrl(database) });
     await client.connect();
 
@@ -42,20 +42,18 @@ async function withDisposableDatabase(run) {
       const identity = await client.query('SELECT current_user AS role_name');
       assert.equal(identity.rows[0].role_name, ownerRole);
 
+      await client.query('GRANT CONNECT ON DATABASE "' + database + '" TO ' + appRole);
       await client.query(
-        \`GRANT CONNECT ON DATABASE "\${database}" TO \${appRole}\`
+        `ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public
+         GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO schoolmis_dev_app`
       );
       await client.query(
-        \`ALTER DEFAULT PRIVILEGES FOR ROLE \${ownerRole} IN SCHEMA public
-         GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \${appRole}\`
+        `ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public
+         GRANT USAGE, SELECT ON SEQUENCES TO schoolmis_dev_app`
       );
       await client.query(
-        \`ALTER DEFAULT PRIVILEGES FOR ROLE \${ownerRole} IN SCHEMA public
-         GRANT USAGE, SELECT ON SEQUENCES TO \${appRole}\`
-      );
-      await client.query(
-        \`ALTER DEFAULT PRIVILEGES FOR ROLE \${ownerRole} IN SCHEMA public
-         GRANT EXECUTE ON FUNCTIONS TO \${appRole}\`
+        `ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public
+         GRANT EXECUTE ON FUNCTIONS TO schoolmis_dev_app`
       );
       await client.query(schemaSql);
       await run(client);
@@ -63,7 +61,7 @@ async function withDisposableDatabase(run) {
       await client.end();
     }
   } finally {
-    await admin.query(\`DROP DATABASE IF EXISTS "\${database}" WITH (FORCE)\`);
+    await admin.query('DROP DATABASE IF EXISTS "' + database + '" WITH (FORCE)');
     await admin.end();
   }
 }
@@ -77,9 +75,9 @@ async function seedSchools(client) {
 
 async function insertStudent(client, { id = randomUUID(), school = 'school-a', admNo }) {
   await client.query(
-    \`INSERT INTO students
+    `INSERT INTO students
        (id, school_id, adm_no, first_name, last_name, grade, level)
-     VALUES ($1, $2, $3, 'Test', 'Learner', 5, 'junior')\`,
+     VALUES ($1, $2, $3, 'Test', 'Learner', 5, 'junior')`,
     [id, school, admNo]
   );
   return id;
@@ -87,8 +85,8 @@ async function insertStudent(client, { id = randomUUID(), school = 'school-a', a
 
 async function insertArchived(client, { id = randomUUID(), school = 'school-a', admNo }) {
   await client.query(
-    \`INSERT INTO archived_students (id, school_id, adm_no)
-     VALUES ($1, $2, $3)\`,
+    `INSERT INTO archived_students (id, school_id, adm_no)
+     VALUES ($1, $2, $3)`,
     [id, school, admNo]
   );
   return id;
@@ -116,31 +114,35 @@ test('admission reservation migration backfills history, enforces triggers, and 
       school: 'school-b',
       admNo: 'STU001'
     });
+    await insertStudent(client, {
+      school: 'school-a',
+      admNo: 'CROSS 999'
+    });
 
     await client.query(reservationSql);
     await client.query(aclSql);
 
     const backfill = await client.query(
-      \`SELECT school_id, normalized_adm_no, student_id
+      `SELECT school_id, normalized_adm_no, student_id
          FROM admission_number_reservations
-        ORDER BY school_id\`
+        ORDER BY school_id, normalized_adm_no`
     );
-    assert.equal(backfill.rowCount, 2);
+    assert.equal(backfill.rowCount, 3);
     assert.deepEqual(
       backfill.rows.map(row => [row.school_id, row.normalized_adm_no]),
-      [['school-a', 'STU001'], ['school-b', 'STU001']]
+      [['school-a', 'CROSS999'], ['school-a', 'STU001'], ['school-b', 'STU001']]
     );
-    assert.equal(backfill.rows[0].student_id, sameLearnerId);
+    assert.equal(backfill.rows[1].student_id, sameLearnerId);
 
     const rlsState = await client.query(
-      \`SELECT relname, relrowsecurity, relforcerowsecurity
+      `SELECT relname, relrowsecurity, relforcerowsecurity
          FROM pg_class
         WHERE oid = ANY(ARRAY[
           'public.schools'::regclass,
           'public.students'::regclass,
           'public.archived_students'::regclass,
           'public.admission_number_reservations'::regclass
-        ])\`
+        ])`
     );
     assert.equal(rlsState.rowCount, 4);
     assert.ok(rlsState.rows.every(row => row.relrowsecurity && row.relforcerowsecurity));
@@ -168,8 +170,12 @@ test('admission reservation migration backfills history, enforces triggers, and 
       error => error.code === '23505'
     );
 
-    // Same normalized number in a different school remains valid.
-    await insertStudent(client, { school: 'school-b', admNo: 'OTHER TENANT 003' });
+    // The same admission number can be reserved by another school through its own tenant context.
+    await client.query("SELECT set_config('app.current_school_id', 'school-b', false)");
+    await insertStudent(client, { school: 'school-b', admNo: 'cross999' });
+    const schoolBStudents = await client.query('SELECT school_id FROM students');
+    assert.ok(schoolBStudents.rows.length > 0);
+    assert.ok(schoolBStudents.rows.every(row => row.school_id === 'school-b'));
 
     await assert.rejects(
       client.query('SELECT * FROM admission_number_reservations'),
