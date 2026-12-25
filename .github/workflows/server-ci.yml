@@ -33,6 +33,11 @@ jobs:
       - name: Install server dependencies
         working-directory: server
         run: npm ci
+      - name: Prepare isolated application role
+        run: |
+          PGPASSWORD=ci_test_password psql "postgres://schoolmis_dev_owner:ci_test_password@127.0.0.1:55432/schoolmis_dev" \
+            -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE schoolmis_dev_app LOGIN NOINHERIT"
       - name: Apply schema
         working-directory: server
         run: npm run migrate
