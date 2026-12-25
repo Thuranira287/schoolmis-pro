@@ -85,8 +85,8 @@ async function insertStudent(client, { id = randomUUID(), school = 'school-a', a
 
 async function insertArchived(client, { id = randomUUID(), school = 'school-a', admNo }) {
   await client.query(
-    `INSERT INTO archived_students (id, school_id, adm_no)
-     VALUES ($1, $2, $3)`,
+    `INSERT INTO archived_students (id, school_id, adm_no, first_name, last_name)
+     VALUES ($1, $2, $3, 'Test', 'Learner')`,
     [id, school, admNo]
   );
   return id;
