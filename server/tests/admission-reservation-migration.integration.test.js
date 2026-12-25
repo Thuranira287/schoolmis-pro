@@ -198,6 +198,8 @@ test('admission reservation migration backfills history, enforces triggers, and 
       /duplicate admission number DUP100 across active\/archived learners/
     );
 
+    await client.query('ROLLBACK');
+
     const registry = await client.query(
       "SELECT to_regclass('public.admission_number_reservations') AS registry"
     );
