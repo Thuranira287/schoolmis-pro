@@ -9,6 +9,7 @@ DECLARE
   app_role TEXT;
   table_owner OID;
   function_owner OID;
+  global_privileges TEXT[];
 BEGIN
   -- Require the expected reservation objects.
   SELECT c.relowner
@@ -60,6 +61,32 @@ BEGIN
   END IF;
 
   app_role := app_roles[1];
+
+  -- Global defaults are additive to schema-specific defaults. A schema-level
+  -- REVOKE cannot cancel a grant inherited from the global default ACL.
+  SELECT array_agg(DISTINCT
+           CASE d.defaclobjtype
+             WHEN 'r' THEN 'tables:' || acl.privilege_type
+             WHEN 'f' THEN 'functions:' || acl.privilege_type
+           END
+         ORDER BY
+           CASE d.defaclobjtype
+             WHEN 'r' THEN 'tables:' || acl.privilege_type
+             WHEN 'f' THEN 'functions:' || acl.privilege_type
+           END)
+    INTO global_privileges
+  FROM pg_default_acl d
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+    AND d.defaclnamespace = 0
+    AND d.defaclobjtype IN ('r', 'f')
+    AND acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = app_role);
+
+  IF COALESCE(array_length(global_privileges, 1), 0) > 0 THEN
+    RAISE EXCEPTION
+      'Unexpected global default privileges grant the application role access to future objects: %. Remove global grants and configure only public-schema defaults.',
+      global_privileges;
+  END IF;
 
   -- Remove broad defaults for future objects created by this migration role.
   EXECUTE format(

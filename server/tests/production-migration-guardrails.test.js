@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = path => readFileSync(join(here, path), 'utf8');
+
+const runner = read('../src/migrate-production.js');
+const aclMigration = read('../db/migrations/20261219_reservation_acl_hardening.sql');
+const reservationMigration = read('../db/migrations/20261216_admission_number_reservations.sql');
+
+test('production migration rejects global application-role table/function defaults', () => {
+  assert.match(runner, /async function assertNoGlobalApplicationDefaults/);
+  assert.match(runner, /d\.defaclnamespace = 0/);
+  assert.match(runner, /await assertNoGlobalApplicationDefaults\(client, config\)/);
+  assert.match(aclMigration, /Global defaults are additive/);
+  assert.match(aclMigration, /d\.defaclnamespace = 0/);
+});
+
+test('production migration verifies application table and sequence privileges', () => {
+  assert.match(runner, /has_table_privilege\(\$1, c\.oid, 'SELECT'\)/);
+  assert.match(runner, /has_table_privilege\(\$1, c\.oid, 'DELETE'\)/);
+  assert.match(runner, /has_sequence_privilege\(\$1, c\.oid, 'USAGE'\)/);
+  assert.match(runner, /has_sequence_privilege\(\$1, c\.oid, 'SELECT'\)/);
+});
+
+test('production migration protects reservation objects and migration history', () => {
+  assert.match(runner, /can_access_reservation_registry/);
+  assert.match(runner, /can_execute_reservation_function/);
+  assert.match(runner, /can_access_migration_history/);
+  assert.match(aclMigration, /REVOKE ALL PRIVILEGES ON TABLE/);
+  assert.match(aclMigration, /REVOKE ALL PRIVILEGES ON FUNCTION/);
+});
+
+test('production and local migration connection settings remain isolated', () => {
+  assert.match(runner, /PRODUCTION_MIGRATION_DATABASE_URL/);
+  assert.doesNotMatch(runner, /process\.env\.DATABASE_URL/);
+  const localRunner = read('../src/migrate.js');
+  assert.match(localRunner, /MIGRATION_DATABASE_URL/);
+  assert.match(localRunner, /127\.0\.0\.1/);
+});
+
+test('admission reservation migration retains forced tenant RLS and scoped policies', () => {
+  assert.match(reservationMigration, /ALTER TABLE admission_number_reservations ENABLE ROW LEVEL SECURITY/);
+  assert.match(reservationMigration, /ALTER TABLE admission_number_reservations FORCE ROW LEVEL SECURITY/);
+  assert.match(reservationMigration, /CREATE POLICY admission_number_reservations_tenant_isolation/);
+  assert.match(reservationMigration, /current_setting\('app\.current_school_id'/);
+});
