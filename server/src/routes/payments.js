@@ -26,17 +26,16 @@ async function withReversalSummary(client, payments) {
   if (!payments.length) return payments;
   const paymentIds = payments.map(payment => payment.id);
   const { rows: reversalRows } = await client.query(
-    `SELECT id, payment_id, amount_enc, reversal_type, reason_code, created_at
+    `SELECT id, school_id, payment_id, amount_enc, reversal_type, reason_code, created_at
        FROM payment_reversals
-      WHERE school_id = $1
-        AND payment_id = ANY($2::uuid[])
+      WHERE payment_id = ANY($1::uuid[])
       ORDER BY created_at ASC, id ASC`,
-    [payments[0].school_id, paymentIds]
+    [paymentIds]
   );
 
   const byPayment = new Map();
   for (const row of reversalRows) {
-    const amount = Number(decryptForSchool(payments[0].school_id, row.amount_enc));
+    const amount = Number(decryptForSchool(row.school_id, row.amount_enc));
     const entry = {
       id: row.id,
       payment_id: row.payment_id,
