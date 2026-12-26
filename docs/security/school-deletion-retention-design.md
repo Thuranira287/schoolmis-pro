@@ -37,6 +37,17 @@ The current schema contains these material dependencies:
 
 The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard. A read-only starting-point inventory is now available at `server/db/diagnostics/school-deletion-catalog-audit.sql`; it reports relevant FK edges, tenant-owned columns, RLS state/policies, and triggers on the immutable subscription audit table. It is diagnostic only, does not inspect row contents, and is not yet wired into a purge guard. Run it first against a non-production database using a read-only role.
 
+## Recovery-window timing correction
+
+The one-year recovery deadline must be measured from the successful encrypted archive creation timestamp, not from the earlier Super Admin initiation timestamp. The three-day access notice and the one-year recovery period are separate clocks.
+
+- Initiating deletion records the three-day access-block deadline and leaves the recovery deadline unset.
+- The archive transaction creates the encrypted snapshot, then sets both `school_deletion_requests.recovery_expires_at` and `schools.deletion_recovery_expires_at` to `school_deletion_archives.created_at + interval '1 year'`.
+- Re-running the archive endpoint derives the same deadline from the existing archive timestamp; it does not extend the recovery window.
+- If archive creation is delayed, the recovery year still starts only when the archive exists. This prevents worker delays from shortening the promised recovery period.
+- A test deliberately seeds an already-expired provisional deadline before the archive worker runs, then verifies that both persisted deadlines equal exactly one year after archive creation.
+- No anonymisation, purge, or archive-disposal worker is included in this change.
+
 ## Required retention model
 
 1. **Recovery window:** Retain the encrypted archive and its decryption key/version for the full one-year recovery period. Never purge while recovery is available.
