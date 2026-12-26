@@ -455,6 +455,18 @@ describe('School MIS Pro API — end-to-end', () => {
       decryptForSchool(SCHOOL_A, actorLedger.rows[0].actor_user_id_enc),
       accountantActor.rows[0].id
     );
+    const reversalAudit = await withSuperAdminContext(client => client.query(
+      `SELECT user_id, meta FROM audit_logs
+        WHERE school_id=$1 AND action='payment_reversed'
+          AND meta->>'reversalId'=$2 LIMIT 1`,
+      [SCHOOL_A, first.body.reversal.id]
+    ));
+    assert.equal(reversalAudit.rows.length, 1);
+    assert.equal(reversalAudit.rows[0].user_id, null);
+    const reversalAuditMeta = typeof reversalAudit.rows[0].meta === 'string'
+      ? JSON.parse(reversalAudit.rows[0].meta)
+      : reversalAudit.rows[0].meta;
+    assert.equal(reversalAuditMeta.actorRef, actorLedger.rows[0].actor_ref);
 
     const replay = await request(app)
       .post(`/payments/${created.body.id}/reversals`)
