@@ -25,5 +25,7 @@ jobs:
           cache: npm
       - name: Install project dependencies
         run: npm ci
+      - name: Check offline payment module syntax
+        run: node --check www/modules/payments.js && node --check www/ui/pages/payments.js
       - name: Test offline payment retention
         run: node --test tests/payments-retention.test.js
