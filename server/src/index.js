@@ -24,6 +24,7 @@ import syncRoutes from './routes/sync.js';
 import onboardingRoutes from './routes/onboarding.js';
 import subscriptionsRoutes, { callbackRouter as darajaCallbackRoutes } from './routes/subscriptions.js';
 import { closePool } from './db.js';
+import { processDueSchoolArchives } from './workers/schoolDeletionArchive.js';
 
 dotenv.config();
 
@@ -141,9 +142,19 @@ const isMainModule =
 if (isMainModule) {
   const server = app.listen(PORT, () => console.log(`School MIS Pro API listening on port ${PORT}`));
 
+  // Poll for elapsed deletion notices. PostgreSQL advisory locking ensures only
+  // one application instance processes a batch at a time.
+  const runArchiveWorker = () => processDueSchoolArchives().catch(error => {
+    console.error('School deletion archive worker failed:', error);
+  });
+  void runArchiveWorker();
+  const archiveWorkerTimer = setInterval(runArchiveWorker, 60_000);
+  archiveWorkerTimer.unref();
+
   // Graceful shutdown
   const shutdown = (signal) => {
     console.log(`${signal} received, shutting down gracefully...`);
+    clearInterval(archiveWorkerTimer);
     server.close(async () => {
       await closePool();
       process.exit(0);
