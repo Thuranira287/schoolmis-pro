@@ -64,7 +64,7 @@ export const PERMISSIONS = {
     teachers: [],
     marks: [],
     attendance: [],
-    payments: ['view', 'create', 'edit', 'delete', 'export'],
+    payments: ['view', 'create', 'edit', 'delete', 'export', 'reverse'],
     reports: ['view', 'create', 'export'],
     settings: [],
     users: [],
