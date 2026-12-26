@@ -129,3 +129,16 @@ The browser's IndexedDB payment data remains a device-local cache, not the canon
 - Fee-report unit tests verify balances use net paid amounts and preserve legacy records.
 - CI must run against an isolated PostgreSQL test database with the restricted application role.
 - No production migration, purge, archive disposal, or deployment is part of this implementation.
+
+### Atomic corrected-receipt workflow
+
+The correction path now creates the replacement receipt and its full remaining-balance correction reversal inside the same tenant-scoped PostgreSQL transaction.
+
+- A correction request must include a replacement amount, method, term, and optional reference. The replacement remains linked to the same learner as the original receipt; the workflow does not silently transfer a receipt to another learner.
+- The original payment row is locked before balance calculation. The replacement receipt is inserted first with an immutable `corrects_payment_id` link, then the append-only reversal is inserted with the matching `replacement_payment_id`. A database trigger verifies that both links point to one another.
+- The migration adds restrictive same-school foreign keys and a unique replacement-per-source constraint. Deleting either linked receipt is prevented by the restrictive references; the source link cannot be retargeted.
+- Both inserts and the audit event commit or roll back together. A failure cannot leave only the replacement or only the correction reversal.
+- Idempotent retries verify the replacement receipt's amount, method, term, and decrypted reference, then return the original replacement ID without creating another receipt.
+- The UI captures corrected receipt details and caches the new server-authoritative receipt locally after success. The local cache remains non-canonical; the server ledger remains authoritative.
+- Anonymised or unlinked retained payments cannot be corrected into learner-linked receipts. Refund and void remain available where permitted; an anonymised correction requires a separately designed non-identifying replacement workflow.
+- This remains a candidate migration and draft PR change. It has not been applied to production.
