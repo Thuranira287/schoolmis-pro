@@ -879,14 +879,14 @@ describe('School MIS Pro API — end-to-end', () => {
     await withSuperAdminContext(client => client.query(
       `UPDATE schools SET deletion_status='notice_period',
          deletion_blocked_at=now()-interval '1 second',
-         deletion_recovery_expires_at=now()+interval '365 days'
+         deletion_recovery_expires_at=now()-interval '30 days'
        WHERE admin_key=$1`,
       [SCHOOL_A]
     ));
     await withSuperAdminContext(client => client.query(
       `UPDATE school_deletion_requests SET status='notice_period',
          access_blocked_at=now()-interval '1 second',
-         recovery_expires_at=now()+interval '365 days'
+         recovery_expires_at=now()-interval '30 days'
        WHERE id=$1`,
       [requestId]
     ));
@@ -901,6 +901,25 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
+
+    const recoveryWindow = await withSuperAdminContext(client => client.query(
+      `SELECT a.created_at, r.recovery_expires_at,
+              s.deletion_recovery_expires_at,
+              (r.recovery_expires_at = a.created_at + interval '1 year') AS full_year_from_archive,
+              (s.deletion_recovery_expires_at = r.recovery_expires_at) AS school_deadline_matches
+         FROM school_deletion_archives a
+         JOIN school_deletion_requests r ON r.id = a.request_id
+         JOIN schools s ON s.admin_key = r.school_id
+        WHERE r.id = $1`,
+      [requestId]
+    ));
+    assert.equal(recoveryWindow.rows.length, 1);
+    assert.equal(recoveryWindow.rows[0].full_year_from_archive, true);
+    assert.equal(recoveryWindow.rows[0].school_deadline_matches, true);
+    assert.ok(
+      new Date(recoveryWindow.rows[0].recovery_expires_at) >
+      new Date(recoveryWindow.rows[0].created_at)
+    );
 
     const blocked = await request(app)
       .get('/schools')
