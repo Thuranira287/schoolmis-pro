@@ -416,7 +416,7 @@ router.post(
       if (!payment) throw httpError('Payment not found.', 404);
 
       const { rows: priorRequests } = await client.query(
-        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, replacement_payment_id, created_at
+        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, actor_ref, replacement_payment_id, created_at
            FROM payment_reversals
           WHERE school_id = $1 AND idempotency_key = $2
           LIMIT 1`,
@@ -441,7 +441,20 @@ router.post(
             savedReplacement.term === replacement.term &&
             (savedReplacement.reference_enc ? decryptForSchool(schoolId, savedReplacement.reference_enc) : '') === replacement.reference;
         }
-        if (String(prior.actor_user_id) !== String(req.user.id) || prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
+        let priorActorId = prior.actor_user_id;
+        if (prior.actor_ref) {
+          const { rows: identityRows } = await client.query(
+            `SELECT actor_user_id_enc
+               FROM payment_reversal_actor_identity
+              WHERE school_id = $1 AND actor_ref = $2
+              LIMIT 1`,
+            [schoolId, prior.actor_ref]
+          );
+          priorActorId = identityRows[0]
+            ? decryptForSchool(schoolId, identityRows[0].actor_user_id_enc)
+            : null;
+        }
+        if (String(priorActorId) !== String(req.user.id) || prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
             prior.reversal_type !== reversalType || prior.reason_code !== reasonCode || !replacementMatches) {
           throw httpError('This idempotency key was already used for a different reversal request.', 409);
         }
@@ -520,17 +533,23 @@ router.post(
 
       const { rows } = await client.query(
         `INSERT INTO payment_reversals
-          (school_id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, idempotency_key, replacement_payment_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id, payment_id, amount_enc, reversal_type, reason_code, replacement_payment_id, created_at`,
+          (school_id, payment_id, amount_enc, reversal_type, reason_code, actor_ref, actor_user_id, idempotency_key, replacement_payment_id)
+         VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), NULL, $6, $7)
+         RETURNING id, payment_id, amount_enc, reversal_type, reason_code, actor_ref, replacement_payment_id, created_at`,
         [
           schoolId, payment.id,
           encryptForSchool(schoolId, (amountCents / 100).toFixed(2)),
-          reversalType, reasonCode, req.user.id, idempotencyKey,
+          reversalType, reasonCode, idempotencyKey,
           replacementReceipt?.id || null
         ]
       );
       const reversal = rows[0];
+      await client.query(
+        `INSERT INTO payment_reversal_actor_identity
+          (school_id, actor_ref, actor_user_id_enc)
+         VALUES ($1, $2, $3)`,
+        [schoolId, reversal.actor_ref, encryptForSchool(schoolId, req.user.id)]
+      );
       await client.query(
         `INSERT INTO audit_logs (school_id, user_id, action, meta)
          VALUES ($1, $2, 'payment_reversed', $3)`,
