@@ -447,8 +447,18 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(initiated.body.request.status, 'notice_period');
 
     await withSuperAdminContext(client => client.query(
-      "UPDATE schools SET deletion_blocked_at=now()-interval '1 second' WHERE admin_key=$1",
+      `UPDATE schools SET deletion_status='blocked',
+         deletion_blocked_at=now()-interval '1 second',
+         deletion_recovery_expires_at=now()+interval '365 days'
+       WHERE admin_key=$1`,
       [SCHOOL_A]
+    ));
+    await withSuperAdminContext(client => client.query(
+      `UPDATE school_deletion_requests SET status='blocked',
+         access_blocked_at=now()-interval '1 second',
+         recovery_expires_at=now()+interval '365 days'
+       WHERE id=$1`,
+      [requestId]
     ));
 
     const blocked = await request(app)
@@ -457,12 +467,39 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(blocked.status, 403);
     assert.equal(blocked.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
 
+    const forbiddenArchive = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({});
+    assert.equal(forbiddenArchive.status, 403);
+
+    const archived = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(archived.status, 201);
+    assert.ok(archived.body.archive.id);
+    assert.ok(archived.body.archive.recordCounts.students >= 1);
+
+    const archiveRecord = await withSuperAdminContext(client => client.query(
+      `SELECT octet_length(iv) AS iv_length, octet_length(auth_tag) AS tag_length,
+              octet_length(ciphertext) AS ciphertext_length, record_counts
+       FROM school_deletion_archives WHERE request_id=$1`,
+      [requestId]
+    ));
+    assert.equal(Number(archiveRecord.rows[0].iv_length), 12);
+    assert.equal(Number(archiveRecord.rows[0].tag_length), 16);
+    assert.ok(Number(archiveRecord.rows[0].ciphertext_length) > 32);
+    assert.ok(Number(archiveRecord.rows[0].record_counts.students) >= 1);
+
     const restored = await request(app)
       .post(`/school-deletion/requests/${requestId}/restore`)
       .set('Authorization', `Bearer ${superToken}`)
       .send({});
     assert.equal(restored.status, 200);
     assert.equal(restored.body.status, 'restored');
+    assert.ok(restored.body.recovery.archiveId);
+    assert.equal(restored.body.recovery.restoredRows, 0);
 
     const login = await request(app)
       .post('/auth/login')
