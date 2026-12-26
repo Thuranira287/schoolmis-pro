@@ -10,7 +10,8 @@ const TABLES = [
 ];
 
 function archiveKey() {
-  const master = process.env.DATA_ENCRYPTION_KEY;
+  const master = process.env.SCHOOL_ARCHIVE_ENCRYPTION_KEY_V1 ||
+    (process.env.NODE_ENV === 'test' ? process.env.DATA_ENCRYPTION_KEY : null);
   if (!master || Buffer.byteLength(master) < 32) {
     const error = new Error('DATA_ENCRYPTION_KEY must contain at least 32 bytes for school archives.');
     error.code = 'ARCHIVE_KEY_MISSING';
@@ -88,6 +89,7 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
   if(archive.recovery_expires_at&&new Date(archive.recovery_expires_at).getTime()<=Date.now()){
     const e=new Error('Archive recovery period has expired.');e.statusCode=410;throw e;
   }
+  if (archive.key_version !== 'archive-v1') throw new Error('Unsupported archive key version.');
   const snapshot=decryptSnapshot(archive);
   if(snapshot.schoolId!==archive.school_id||snapshot.requestId!==requestId||snapshot.formatVersion!==1)
     throw new Error('Archive identity or format validation failed.');
