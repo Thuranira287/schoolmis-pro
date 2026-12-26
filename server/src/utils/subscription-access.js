@@ -1,6 +1,10 @@
 export function isBillingRoute(baseUrl, path, method = 'GET') {
   const verb = String(method).toUpperCase();
   if (baseUrl === '/auth' && verb === 'POST' && path === '/change-password') return true;
+  if (baseUrl === '/school-deletion') {
+    if (verb === 'POST' && path === '/request') return true;
+    if (verb === 'GET' && ['/request', '/notifications'].includes(path)) return true;
+  }
   if (baseUrl !== '/subscriptions') return false;
   if (verb === 'GET' && ['/me', '/plans', '/dashboard', '/events', '/payments/pending', '/licence', '/plan-features'].includes(path)) return true;
   if (verb === 'POST' && path === '/payments') return true;
