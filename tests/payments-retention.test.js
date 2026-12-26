@@ -5,7 +5,7 @@ import { resetTestEnvironment } from './setup.js';
 import { dbPut, dbGet, dbGetAll } from '../www/core/db.js';
 import { hashPassword, generateSalt } from '../www/core/auth.js';
 import { encryptForSchool } from '../www/security/tenant-encryption.js';
-import { deletePayment, getPaymentsForSchool } from '../www/modules/payments.js';
+import { deletePayment, getPaymentsForSchool, getPaymentsForStudent, updatePayment } from '../www/modules/payments.js';
 
 test('offline payment deletion is blocked and anonymised payments remain in the school ledger', async () => {
   await resetTestEnvironment();
@@ -21,7 +21,7 @@ test('offline payment deletion is blocked and anonymised payments remain in the 
     active: true
   });
 
-  const linkedPayment = await dbPut('payments', {
+  await dbPut('students', { id: 'student-1', schoolId, firstName: 'Test', lastName: 'Learner' });\n\n  const linkedPayment = await dbPut('payments', {
     id: 'offline-linked-payment',
     schoolId,
     studentId: 'student-1',
@@ -56,7 +56,7 @@ test('offline payment deletion is blocked and anonymised payments remain in the 
     anonymizationVersion: 1
   });
 
-  const register = await getPaymentsForSchool(user);
+  await assert.rejects(\n    () => updatePayment(user, 'offline-anonymised-payment', { amount: 9999 }),\n    /Anonymised financial ledger entries are immutable/\n  );\n\n  const studentStatement = await getPaymentsForStudent(user, 'student-1');\n  assert.ok(studentStatement.every(payment => payment.id !== 'offline-anonymised-payment'));\n\n  const register = await getPaymentsForSchool(user);
   const retained = register.find(payment => payment.id === 'offline-anonymised-payment');
   assert.ok(retained);
   assert.equal(retained.amount, 8750);
