@@ -424,4 +424,50 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(login.status, 200);
   });
+  test('school deletion request is notified, scheduled, enforced, and restorable', async () => {
+    const submitted = await request(app)
+      .post('/school-deletion/request')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ reason: 'API integration test deletion request.' });
+    assert.equal(submitted.status, 201);
+    assert.equal(submitted.body.request.status, 'requested');
+    const requestId = submitted.body.request.id;
+
+    const queue = await request(app)
+      .get('/school-deletion/requests')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(queue.status, 200);
+    assert.ok(queue.body.some(item => item.id === requestId));
+
+    const initiated = await request(app)
+      .post(`/school-deletion/requests/${requestId}/initiate`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(initiated.status, 200);
+    assert.equal(initiated.body.request.status, 'notice_period');
+
+    await withSuperAdminContext(client => client.query(
+      "UPDATE schools SET deletion_blocked_at=now()-interval '1 second' WHERE admin_key=$1",
+      [SCHOOL_A]
+    ));
+
+    const blocked = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
+
+    const restored = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.status, 'restored');
+
+    const login = await request(app)
+      .post('/auth/login')
+      .send({ email: 'admina@api.test', password: 'Passw0rd1', schoolId: SCHOOL_A });
+    assert.equal(login.status, 200);
+  });
+
 });
