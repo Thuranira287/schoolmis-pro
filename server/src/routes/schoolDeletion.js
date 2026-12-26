@@ -33,9 +33,13 @@ router.get('/request', asyncHandler(async (req, res) => {
 router.post('/request', asyncHandler(async (req, res) => {
   requireSchoolAdmin(req);
   const reason = String(req.body?.reason || '').trim().slice(0, 2000);
-  const result = await withTenantContext(req.tenant, async client => {
+  // The school-admin identity and tenant are verified by requireAuth/applyTenant.
+  // Use one narrowly scoped, server-authorized transaction for the request and
+  // platform-side records. The school ID is taken only from the authenticated
+  // principal; no tenant identifier is accepted from the request body.
+  const result = await withSuperAdminContext(async client => {
     const { rows: schoolRows } = await client.query(
-      'SELECT admin_key, name, deletion_status FROM schools WHERE admin_key=$1 FOR UPDATE',
+      'SELECT admin_key, deletion_status FROM schools WHERE admin_key=$1 FOR UPDATE',
       [req.user.schoolId]
     );
     const school = schoolRows[0];
@@ -47,7 +51,10 @@ router.post('/request', asyncHandler(async (req, res) => {
       'INSERT INTO school_deletion_requests(school_id, requested_by, reason) VALUES($1,$2,$3) RETURNING *',
       [school.admin_key, req.user.id, reason]
     );
-    await client.query("UPDATE schools SET deletion_status='requested', updated_at=now() WHERE admin_key=$1", [school.admin_key]);
+    await client.query(
+      "UPDATE schools SET deletion_status='requested', updated_at=now() WHERE admin_key=$1",
+      [school.admin_key]
+    );
     await client.query(
       "INSERT INTO platform_notifications(school_id,recipient_scope,notification_type,title,message,reference_id) VALUES($1,'super_admin','school_deletion_requested',$2,$3,$4)",
       [school.admin_key, 'School deletion requested', 'A school administrator submitted a deletion request. Review the request in Platform Command Center.', rows[0].id]
