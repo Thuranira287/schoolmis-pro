@@ -1,7 +1,6 @@
 import {
   dbPut,
   dbGet,
-  dbDelete,
   dbQueryByIndex,
   dbGetAllForSchool,
   dbGetAll
@@ -54,17 +53,21 @@ async function sealPayment(schoolId, { amount, reference, ...rest }) {
 }
 
 async function unsealPayment(record) {
-  const [amount, reference] = await Promise.all([
-    decryptForSchool(record.schoolId, record.amountEnc),
-    decryptForSchool(record.schoolId, record.referenceEnc)
-  ]);
+  const isAnonymized = Boolean(record.anonymizedAt || record.anonymized_at || record.is_anonymized);
+  const [amount, reference] = isAnonymized
+    ? [await decryptForSchool(record.schoolId, record.amountEnc), '']
+    : await Promise.all([
+        decryptForSchool(record.schoolId, record.amountEnc),
+        decryptForSchool(record.schoolId, record.referenceEnc)
+      ]);
 
   const { amountEnc, referenceEnc, ...rest } = record;
 
   return {
     ...rest,
     amount: Number(amount),
-    reference
+    reference,
+    isAnonymized
   };
 }
 
@@ -311,11 +314,12 @@ export async function deletePayment(user, id, confirmPassword) {
 
   assertSameSchool(existing, user);
 
-  await dbDelete('payments', id);
-
-  await writeAuditLog(user.id, 'payment_deleted', {
-    paymentId: id
+  await writeAuditLog(user.id, 'payment_delete_blocked', {
+    paymentId: id,
+    reason: 'financial_retention'
   });
 
-  return true;
+  throw new Error(
+    'Payment deletion is disabled to preserve the school financial ledger. Use an authorised correction or reversal process instead.'
+  );
 }
