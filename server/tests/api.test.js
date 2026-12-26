@@ -218,6 +218,18 @@ describe('School MIS Pro API — end-to-end', () => {
     accountantToken = login.body.token;
   });
 
+  test('cloud session identity endpoint exposes only the active account identity', async () => {
+    const response = await request(app)
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.user.role, 'accountant');
+    assert.equal(response.body.user.schoolId, SCHOOL_A);
+    assert.ok(response.body.user.id);
+    assert.equal(Object.hasOwn(response.body.user, 'password_hash'), false);
+    assert.equal(Object.hasOwn(response.body.user, 'password_salt'), false);
+  });
+
   test('payment amount round-trips through server-side encryption', async () => {
     const created = await request(app)
       .post('/payments')
@@ -426,6 +438,18 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(replay.status, 200);
     assert.equal(replay.body.idempotentReplay, true);
     assert.equal(replay.body.reversal.id, first.body.reversal.id);
+
+    const conflictingReplay = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1499,
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(conflictingReplay.status, 409);
 
     const second = await request(app)
       .post(`/payments/${created.body.id}/reversals`)
