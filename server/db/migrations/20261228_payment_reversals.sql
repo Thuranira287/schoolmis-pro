@@ -19,7 +19,7 @@ CREATE TABLE payment_reversals (
       'data_entry_error',
       'other'
     )),
-  actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  actor_user_id UUID, -- opaque actor ID; no FK so immutable history survives account anonymisation/deletion
   idempotency_key UUID NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT payment_reversals_payment_school_fkey
