@@ -13,7 +13,7 @@ function archiveKey() {
   const master = process.env.SCHOOL_ARCHIVE_ENCRYPTION_KEY_V1 ||
     (process.env.NODE_ENV === 'test' ? process.env.DATA_ENCRYPTION_KEY : null);
   if (!master || Buffer.byteLength(master) < 32) {
-    const error = new Error('DATA_ENCRYPTION_KEY must contain at least 32 bytes for school archives.');
+    const error = new Error('SCHOOL_ARCHIVE_ENCRYPTION_KEY_V1 must contain at least 32 bytes for school archives.');
     error.code = 'ARCHIVE_KEY_MISSING';
     throw error;
   }
