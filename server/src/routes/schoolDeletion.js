@@ -3,6 +3,7 @@ import { withTenantContext, withSuperAdminContext } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { applyTenant } from '../middleware/tenant.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { createSchoolArchive, restoreSchoolArchive } from '../services/schoolArchive.js';
 
 const router = Router();
 router.use(requireAuth, applyTenant);
@@ -107,22 +108,59 @@ router.post('/requests/:id/initiate', asyncHandler(async (req, res) => {
   res.json({ request: result, message: 'Three-day access notice has started.' });
 }));
 
+router.post('/requests/:id/archive', asyncHandler(async (req, res) => {
+  requireSuperAdmin(req);
+  const result = await withSuperAdminContext(client =>
+    createSchoolArchive(client, req.params.id)
+  );
+  res.status(result.alreadyArchived ? 200 : 201).json({
+    archive: result,
+    message: 'Encrypted archive created. Source records remain intact until a separately approved purge process.'
+  });
+}));
+
 router.post('/requests/:id/restore', asyncHandler(async (req, res) => {
   requireSuperAdmin(req);
   const result = await withSuperAdminContext(async client => {
-    const { rows } = await client.query('SELECT * FROM school_deletion_requests WHERE id=$1 FOR UPDATE', [req.params.id]);
-    const request = rows[0];
-    if (!request) throw fail('Deletion request not found.', 404);
-    if (!['notice_period','blocked'].includes(request.status)) throw fail('This deletion request cannot be restored.', 409);
-    if (request.recovery_expires_at && new Date(request.recovery_expires_at).getTime() <= Date.now()) throw fail('The recovery period has expired.', 410);
-    await client.query("UPDATE school_deletion_requests SET status='restored', restored_by=$1, restored_at=now(), updated_at=now() WHERE id=$2", [req.user.id, request.id]);
-    await client.query("UPDATE schools SET deletion_status='restored', deletion_blocked_at=NULL, deletion_recovery_expires_at=NULL, updated_at=now() WHERE admin_key=$1", [request.school_id]);
+    const { rows } = await client.query(
+      'SELECT * FROM school_deletion_requests WHERE id=$1 FOR UPDATE',
+      [req.params.id]
+    );
+    const deletionRequest = rows[0];
+    if (!deletionRequest) throw fail('Deletion request not found.', 404);
+    if (!['notice_period','blocked'].includes(deletionRequest.status)) {
+      throw fail('This deletion request cannot be restored.', 409);
+    }
+    if (deletionRequest.recovery_expires_at &&
+        new Date(deletionRequest.recovery_expires_at).getTime() <= Date.now()) {
+      throw fail('The recovery period has expired.', 410);
+    }
+
+    const archive = await client.query(
+      'SELECT id FROM school_deletion_archives WHERE request_id=$1',
+      [deletionRequest.id]
+    );
+    const recovery = archive.rows.length
+      ? await restoreSchoolArchive(client, deletionRequest.id, req.user.id)
+      : { archiveId: null, restoredRows: 0, archiveNotCreated: true };
+
+    await client.query(
+      "UPDATE school_deletion_requests SET status='restored', restored_by=$1, restored_at=now(), updated_at=now() WHERE id=$2",
+      [req.user.id, deletionRequest.id]
+    );
+    await client.query(
+      "UPDATE schools SET deletion_status='restored', deletion_blocked_at=NULL, deletion_recovery_expires_at=NULL, updated_at=now() WHERE admin_key=$1",
+      [deletionRequest.school_id]
+    );
     await client.query(
       "INSERT INTO platform_notifications(school_id,recipient_scope,notification_type,title,message,reference_id) VALUES($1,'school_admin','school_deletion_restored',$2,$3,$4)",
-      [request.school_id, 'School deletion cancelled', 'The platform administrator has restored your school account. Subscription eligibility still applies.', request.id]
+      [deletionRequest.school_id, 'School deletion cancelled', 'The platform administrator has restored your school account. Subscription eligibility still applies.', deletionRequest.id]
     );
-    await client.query("INSERT INTO school_deletion_audit(school_id,request_id,actor_user_id,event_type) VALUES($1,$2,$3,'deletion_restored')", [request.school_id, request.id, req.user.id]);
-    return { id: request.id, schoolId: request.school_id, status: 'restored' };
+    await client.query(
+      "INSERT INTO school_deletion_audit(school_id,request_id,actor_user_id,event_type,event_data) VALUES($1,$2,$3,'deletion_restored',$4::jsonb)",
+      [deletionRequest.school_id, deletionRequest.id, req.user.id, JSON.stringify(recovery)]
+    );
+    return { id: deletionRequest.id, schoolId: deletionRequest.school_id, status: 'restored', recovery };
   });
   res.json(result);
 }));
