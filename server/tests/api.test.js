@@ -444,6 +444,59 @@ describe('School MIS Pro API — end-to-end', () => {
     ));
   });
 
+  test('payment reversal permission is limited to principal and accountant roles', async () => {
+    const denied = await request(app)
+      .post('/payments/00000000-0000-4000-8000-000000000001/reversals')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        amount: 1,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey: '66666666-6666-4666-8666-666666666666',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(denied.status, 403);
+  });
+
+  test('concurrent reversals cannot exceed the original receipt amount', async () => {
+    const created = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 5000,
+        method: 'bank',
+        reference: 'CONCURRENT-REVERSAL-TEST',
+        term: 'Term 2 2027'
+      });
+    assert.equal(created.status, 201);
+
+    const submit = (amount, idempotencyKey) => request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey,
+        confirmPassword: 'Passw0rd1'
+      });
+
+    const results = await Promise.all([
+      submit(4000, '77777777-7777-4777-8777-777777777777'),
+      submit(2000, '88888888-8888-4888-8888-888888888888')
+    ]);
+    assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+
+    const ledger = await request(app)
+      .get('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    const row = ledger.body.find(payment => payment.id === created.body.id);
+    assert.equal(row.amount, 5000);
+    assert.equal(row.reversed_amount, 4000);
+    assert.equal(row.net_amount, 1000);
+  });
+
   test('super_admin changes School A subscription plan', async () => {
     const res = await request(app)
       .post(`/schools/${SCHOOL_A}/subscription-reset`)
