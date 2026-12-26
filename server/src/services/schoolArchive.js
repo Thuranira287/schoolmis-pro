@@ -69,12 +69,14 @@ export async function createSchoolArchive(client, requestId) {
   if (existing.rows[0]) {
     const archive = existing.rows[0];
     const deadline = await client.query(
-      `UPDATE school_deletion_requests
-          SET recovery_expires_at = $2::timestamptz + interval '1 year',
+      `UPDATE school_deletion_requests r
+          SET recovery_expires_at = a.created_at + interval '1 year',
               updated_at = now()
-        WHERE id = $1
-        RETURNING recovery_expires_at`,
-      [requestId, archive.created_at]
+         FROM school_deletion_archives a
+        WHERE r.id = $1
+          AND a.request_id = r.id
+        RETURNING r.recovery_expires_at`,
+      [requestId]
     );
     await client.query(
       `UPDATE schools SET deletion_recovery_expires_at = $2
@@ -104,12 +106,14 @@ export async function createSchoolArchive(client, requestId) {
     [requestId,request.school_id,encrypted.iv,encrypted.authTag,encrypted.ciphertext,JSON.stringify(counts)]
   );
   const deadline = await client.query(
-    `UPDATE school_deletion_requests
-        SET recovery_expires_at = $2::timestamptz + interval '1 year',
+    `UPDATE school_deletion_requests r
+        SET recovery_expires_at = a.created_at + interval '1 year',
             updated_at = now()
-      WHERE id = $1
-      RETURNING recovery_expires_at`,
-    [requestId, inserted.rows[0].created_at]
+       FROM school_deletion_archives a
+      WHERE r.id = $1
+        AND a.request_id = r.id
+      RETURNING r.recovery_expires_at`,
+    [requestId]
   );
   await client.query(
     `UPDATE schools SET deletion_recovery_expires_at = $2
