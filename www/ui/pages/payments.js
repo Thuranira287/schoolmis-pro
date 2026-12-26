@@ -112,27 +112,30 @@ export async function renderPaymentsPage(user) {
     ));
     if (remaining <= 0) return showToast('This receipt has no remaining balance to reverse.', 'danger');
 
+    const pending = payment.pendingReversalRequest || null;
+    const initialAmount = pending ? Number(pending.amount) : remaining;
     const body = document.createElement('div');
     const form = document.createElement('form');
     form.className = 'inline-form';
     form.innerHTML = `
       <p class="hint">Original receipt: KES ${Number(payment.amount || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Remaining unreversed amount: KES ${remaining.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.</p>
+      ${pending ? '<p class="hint">An earlier attempt may have reached the server. Retry the same request so its idempotency key prevents a duplicate reversal.</p>' : ''}
       <label><span class="field-label">Reversal amount (KES)</span>
-        <input name="amount" type="number" min="0.01" max="${remaining.toFixed(2)}" step="0.01" value="${remaining.toFixed(2)}" required></label>
+        <input name="amount" type="number" min="0.01" max="${remaining.toFixed(2)}" step="0.01" value="${initialAmount.toFixed(2)}" required></label>
       <label><span class="field-label">Reversal type</span>
         <select name="reversalType" required>
-          <option value="refund">Refund (partial or full)</option>
-          <option value="void">Void receipt (full remaining balance)</option>
-          <option value="correction">Correct data entry (full remaining balance)</option>
+          <option value="refund" ${!pending || pending.reversalType === 'refund' ? 'selected' : ''}>Refund (partial or full)</option>
+          <option value="void" ${pending?.reversalType === 'void' ? 'selected' : ''}>Void receipt (full remaining balance)</option>
+          <option value="correction" ${pending?.reversalType === 'correction' ? 'selected' : ''}>Correct data entry (full remaining balance)</option>
         </select></label>
       <label><span class="field-label">Reason</span>
         <select name="reasonCode" required>
-          <option value="duplicate_receipt">Duplicate receipt</option>
-          <option value="incorrect_amount">Incorrect amount</option>
-          <option value="overpayment">Overpayment</option>
-          <option value="service_cancelled">Service cancelled</option>
-          <option value="data_entry_error">Data-entry error</option>
-          <option value="other">Other</option>
+          <option value="duplicate_receipt" ${pending?.reasonCode === 'duplicate_receipt' ? 'selected' : ''}>Duplicate receipt</option>
+          <option value="incorrect_amount" ${pending?.reasonCode === 'incorrect_amount' ? 'selected' : ''}>Incorrect amount</option>
+          <option value="overpayment" ${!pending || pending.reasonCode === 'overpayment' ? 'selected' : ''}>Overpayment</option>
+          <option value="service_cancelled" ${pending?.reasonCode === 'service_cancelled' ? 'selected' : ''}>Service cancelled</option>
+          <option value="data_entry_error" ${pending?.reasonCode === 'data_entry_error' ? 'selected' : ''}>Data-entry error</option>
+          <option value="other" ${pending?.reasonCode === 'other' ? 'selected' : ''}>Other</option>
         </select></label>
       <label><span class="field-label">Confirm your password</span>
         <input name="confirmPassword" type="password" autocomplete="current-password" required></label>
@@ -141,6 +144,12 @@ export async function renderPaymentsPage(user) {
     `;
     const amountInput = form.querySelector('[name="amount"]');
     const typeSelect = form.querySelector('[name="reversalType"]');
+    const reasonSelect = form.querySelector('[name="reasonCode"]');
+    if (pending) {
+      amountInput.readOnly = true;
+      typeSelect.disabled = true;
+      reasonSelect.disabled = true;
+    }
     typeSelect.addEventListener('change', () => {
       const fullOnly = typeSelect.value !== 'refund';
       if (fullOnly) amountInput.value = remaining.toFixed(2);
@@ -148,18 +157,21 @@ export async function renderPaymentsPage(user) {
     });
     body.appendChild(form);
     const overlay = openModal({ title: 'Reverse fee payment', bodyEl: body });
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = pending?.idempotencyKey || crypto.randomUUID();
 
     form.onsubmit = async event => {
       event.preventDefault();
       const submit = form.querySelector('button[type="submit"]');
       submit.disabled = true;
       const fd = new FormData(form);
+      amountInput.readOnly = true;
+      typeSelect.disabled = true;
+      reasonSelect.disabled = true;
       try {
         const result = await reversePayment(user, payment.id, {
-          amount: Number(fd.get('amount')),
-          reversalType: fd.get('reversalType'),
-          reasonCode: fd.get('reasonCode'),
+          amount: pending?.amount ?? Number(fd.get('amount')),
+          reversalType: pending?.reversalType ?? fd.get('reversalType'),
+          reasonCode: pending?.reasonCode ?? fd.get('reasonCode'),
           confirmPassword: fd.get('confirmPassword'),
           idempotencyKey
         });
@@ -169,6 +181,11 @@ export async function renderPaymentsPage(user) {
       } catch (err) {
         showToast(err.message, 'danger');
         submit.disabled = false;
+        if (Number.isInteger(err.status) && err.status < 500) {
+          amountInput.readOnly = false;
+          typeSelect.disabled = false;
+          reasonSelect.disabled = false;
+        }
       }
     };
   }
