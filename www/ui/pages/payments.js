@@ -135,10 +135,9 @@ export async function renderPaymentsPage(user) {
           if (canDelete) {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.innerHTML = `${iconHTML('trash', 14)}<span>Delete</span>`;
-            btn.onclick = async () => {
-              showToast('Payment deletion is disabled. Financial ledger entries must be retained; use a correction or reversal process.', 'warning');
-            };
+            btn.textContent = 'Deletion disabled';
+            btn.disabled = true;
+            btn.title = 'Financial ledger entries are retained. Use a correction or reversal process.';
             wrap.appendChild(btn);
           }
           return wrap;
