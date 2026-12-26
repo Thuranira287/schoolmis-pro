@@ -78,7 +78,15 @@ Candidate PostgreSQL tests cover the nullable FK and RESTRICT action, anonymisat
 
 The archive allowlist now includes `payment_reversals`, and restore inserts those rows after their referenced `payments` rows. This is necessary because reversal entries are part of the retained accounting history and reference their original payment through a restrictive same-school foreign key. Archive metadata records the reversal row count.
 
-One anonymisation issue remains open: `payment_reversals.actor_user_id` currently stores a staff user UUID directly, while reversal rows are intentionally immutable. The future post-recovery anonymisation design must not promise removal of every staff identity link until this attribution is addressed. A safe design should separate the immutable reversal facts from a separately protected, erasable actor-identity mapping (or otherwise prove an approved non-identifying attribution model), then test that removing the mapping cannot alter the reversal ledger or weaken tenant isolation. Do not update or delete reversal rows to work around the immutability trigger.
+### Payment reversal actor attribution
+
+New reversal rows use a random `actor_ref` and leave `actor_user_id` null. The corresponding staff UUID is encrypted with the existing school-scoped payment encryption helper in `payment_reversal_actor_identity`. The mapping is tenant-scoped, included in encrypted school archives, and restored after the immutable reversal ledger. The mapping can be erased independently without changing reversal facts.
+
+The additive migration `20261230_payment_reversal_actor_identity.sql` preserves legacy rows as-is. Historical rows with `actor_user_id` populated and `actor_ref` null remain an explicit legacy exception: they cannot be anonymised without an independently approved, versioned ledger-reconstruction decision. Do not update or delete immutable reversal rows.
+
+The server creates the reversal and encrypted mapping in the same transaction. Idempotent retries resolve the actor through the mapping; missing mappings fail closed rather than being silently recreated. The one-year recovery archive retains mappings so attribution remains recoverable throughout the recovery period.
+
+Mapping erasure is not yet scheduled or exposed through an endpoint. It remains a separately authorised post-recovery operation requiring expiry checks, archive authentication, dry-run counts, tenant ownership validation, legal-hold checks, and second Super Admin confirmation.
 
 ## Mandatory pre-purge checks
 
