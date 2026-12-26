@@ -7,7 +7,8 @@ import { resetTestEnvironment } from './setup.js';
 dotenv.config();
 
 const { default: app } = await import('../src/index.js');
-const { withSuperAdminContext, closePool } = await import('../src/db.js');
+const { withSuperAdminContext, withTenantContext, closePool } = await import('../src/db.js');
+const { processDueSchoolArchives } = await import('../src/workers/schoolDeletionArchive.js');
 
 const SUPER_EMAIL = 'super@api.test';
 const SUPER_PASSWORD = 'Sup3rSecret1';
@@ -424,4 +425,178 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(login.status, 200);
   });
+  test('school deletion request is notified, scheduled, enforced, and restorable', async () => {
+    const submitted = await request(app)
+      .post('/school-deletion/request')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ reason: 'API integration test deletion request.' });
+    assert.equal(submitted.status, 201);
+    assert.equal(submitted.body.request.status, 'requested');
+    const requestId = submitted.body.request.id;
+
+    const queue = await request(app)
+      .get('/school-deletion/requests')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(queue.status, 200);
+    assert.ok(queue.body.some(item => item.id === requestId));
+
+    const initiated = await request(app)
+      .post(`/school-deletion/requests/${requestId}/initiate`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(initiated.status, 200);
+    assert.equal(initiated.body.request.status, 'notice_period');
+
+    const adminNotifications = await request(app)
+      .get('/school-deletion/notifications')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(adminNotifications.status, 200);
+    const notice = adminNotifications.body.find(item =>
+      item.notification_type === 'school_deletion_notice' &&
+      item.reference_id === requestId
+    );
+    assert.ok(notice);
+
+    const accountantNotifications = await request(app)
+      .get('/school-deletion/notifications')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    assert.equal(accountantNotifications.status, 403);
+
+    const accountantMarkRead = await request(app)
+      .patch(`/school-deletion/notifications/${notice.id}/read`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({});
+    assert.equal(accountantMarkRead.status, 403);
+
+    await withSuperAdminContext(client => client.query(
+      `UPDATE schools SET deletion_status='notice_period',
+         deletion_blocked_at=now()-interval '1 second',
+         deletion_recovery_expires_at=now()-interval '30 days'
+       WHERE admin_key=$1`,
+      [SCHOOL_A]
+    ));
+    await withSuperAdminContext(client => client.query(
+      `UPDATE school_deletion_requests SET status='notice_period',
+         access_blocked_at=now()-interval '1 second',
+         recovery_expires_at=now()-interval '30 days'
+       WHERE id=$1`,
+      [requestId]
+    ));
+
+    const archiveGuardian = await withSuperAdminContext(client => client.query(
+      `INSERT INTO guardians(school_id,name,phone,email,relation)
+       VALUES($1,'Archive Recovery Fixture','+254700009991','archive-fixture@api.test','Parent')
+       RETURNING id`,
+      [SCHOOL_A]
+    ));
+    const guardianId = archiveGuardian.rows[0].id;
+
+    const workerResult = await processDueSchoolArchives();
+    assert.equal(workerResult.archived, 1);
+
+    const recoveryWindow = await withSuperAdminContext(client => client.query(
+      `SELECT a.created_at, r.recovery_expires_at,
+              s.deletion_recovery_expires_at,
+              (r.recovery_expires_at = a.created_at + interval '1 year') AS full_year_from_archive,
+              (s.deletion_recovery_expires_at = r.recovery_expires_at) AS school_deadline_matches
+         FROM school_deletion_archives a
+         JOIN school_deletion_requests r ON r.id = a.request_id
+         JOIN schools s ON s.admin_key = r.school_id
+        WHERE r.id = $1`,
+      [requestId]
+    ));
+    assert.equal(recoveryWindow.rows.length, 1);
+    assert.equal(recoveryWindow.rows[0].full_year_from_archive, true);
+    assert.equal(recoveryWindow.rows[0].school_deadline_matches, true);
+
+    const blocked = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
+
+    const forbiddenArchive = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({});
+    assert.equal(forbiddenArchive.status, 403);
+
+    const tenantArchiveVisibility = await withTenantContext(
+      { schoolId: SCHOOL_A, isSuperAdmin: false },
+      client => client.query('SELECT id FROM school_deletion_archives WHERE request_id=$1',[requestId])
+    );
+    assert.equal(tenantArchiveVisibility.rows.length, 0);
+
+    const archived = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(archived.status, 200);
+    assert.equal(archived.body.archive.alreadyArchived, true);
+    assert.ok(archived.body.archive.id);
+    assert.ok(archived.body.archive.recordCounts.students >= 1);
+
+    const duplicateArchive = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(duplicateArchive.status, 200);
+    assert.equal(duplicateArchive.body.archive.alreadyArchived, true);
+
+    const archiveRecord = await withSuperAdminContext(client => client.query(
+      `SELECT iv,auth_tag,ciphertext,record_counts
+       FROM school_deletion_archives WHERE request_id=$1`,
+      [requestId]
+    ));
+    const originalCiphertext = Buffer.from(archiveRecord.rows[0].ciphertext);
+    const tamperedCiphertext = Buffer.from(originalCiphertext);
+    tamperedCiphertext[0] ^= 1;
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET ciphertext=$1 WHERE request_id=$2',
+      [tamperedCiphertext,requestId]
+    ));
+    const tamperedRestore = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(tamperedRestore.status, 500);
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET ciphertext=$1 WHERE request_id=$2',
+      [originalCiphertext,requestId]
+    ));
+
+    const archiveMetadata = await withSuperAdminContext(client => client.query(
+      `SELECT octet_length(iv) AS iv_length, octet_length(auth_tag) AS tag_length,
+              octet_length(ciphertext) AS ciphertext_length, record_counts
+       FROM school_deletion_archives WHERE request_id=$1`,
+      [requestId]
+    ));
+    assert.equal(Number(archiveMetadata.rows[0].iv_length),12);
+    assert.equal(Number(archiveMetadata.rows[0].tag_length),16);
+    assert.ok(Number(archiveMetadata.rows[0].ciphertext_length)>32);
+    assert.ok(Number(archiveMetadata.rows[0].record_counts.students)>=1);
+    await withSuperAdminContext(client => client.query(
+      'DELETE FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
+    ));
+
+    const restored = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.status, 'restored');
+    assert.ok(restored.body.recovery.archiveId);
+    assert.ok(restored.body.recovery.restoredRows >= 1);
+    const recoveredGuardian = await withSuperAdminContext(client => client.query(
+      'SELECT name,phone FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
+    ));
+    assert.equal(recoveredGuardian.rows[0].name,'Archive Recovery Fixture');
+    assert.equal(recoveredGuardian.rows[0].phone,'+254700009991');
+
+    const login = await request(app)
+      .post('/auth/login')
+      .send({ email: 'admina@api.test', password: 'Passw0rd1', schoolId: SCHOOL_A });
+    assert.equal(login.status, 200);
+  });
+
 });

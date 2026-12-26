@@ -69,7 +69,33 @@ router.post('/login', asyncHandler(async (req, res) => {
   let billingOnly = false;
   if (user.role !== 'super_admin') {
     const school = await withSuperAdminContext((client) =>
-      client.query('SELECT status, plan, trial_ends_at, subscription_expires_at FROM schools WHERE admin_key = $1', [user.school_id]).then(r => r.rows[0]));
+      client.query('SELECT status, plan, trial_ends_at, subscription_expires_at, deletion_status, deletion_blocked_at FROM schools WHERE admin_key = $1', [user.school_id]).then(r => r.rows[0]));
+    if (!school) {
+      recordFailedLogin(normalizedEmail);
+      return res.status(403).json({ error: 'This school account is unavailable. Contact Almark Tech Solutions support.' });
+    }
+    if (
+      school.deletion_status === 'notice_period' &&
+      school.deletion_blocked_at &&
+      new Date(school.deletion_blocked_at).getTime() <= Date.now()
+    ) {
+      await withSuperAdminContext(async client => {
+        await client.query("UPDATE schools SET deletion_status='blocked', updated_at=now() WHERE admin_key=$1 AND deletion_status='notice_period'", [user.school_id]);
+        await client.query("UPDATE school_deletion_requests SET status='blocked', access_blocked_at=COALESCE(access_blocked_at,now()), updated_at=now() WHERE school_id=$1 AND status='notice_period'", [user.school_id]);
+      });
+      recordFailedLogin(normalizedEmail);
+      return res.status(403).json({
+        error: 'Access to this school has been disabled under an approved data deletion request. Contact Almark Tech Solutions support.',
+        code: 'SCHOOL_DELETION_ACCESS_BLOCKED'
+      });
+    }
+    if (['blocked','purged'].includes(school.deletion_status)) {
+      recordFailedLogin(normalizedEmail);
+      return res.status(403).json({
+        error: 'Access to this school has been disabled under an approved data deletion request. Contact Almark Tech Solutions support.',
+        code: 'SCHOOL_DELETION_ACCESS_BLOCKED'
+      });
+    }
     if (!school || school.status === 'suspended') {
       recordFailedLogin(normalizedEmail);
       return res.status(403).json({ error: 'This school account is suspended. Contact the platform administrator.' });

@@ -21,86 +21,53 @@ const SCHOOL_KEYS = [SCHOOL_A, SCHOOL_B];
 const STUDENT_KEYS = [STUDENT_A, STUDENT_B, SNEAKY_STUDENT];
 
 describe('PostgreSQL Row-Level Security — real database-level tenant isolation', () => {
-  let fixturesCreated = false;
-
   before(async () => {
     await resetTestEnvironment();
 
     await withSuperAdminContext(async (client) => {
-      // Never delete or overwrite records belonging to another run.
-      const existingSchools = await client.query(
-        `SELECT admin_key
-         FROM schools
-         WHERE admin_key = ANY($1::text[])`,
-        [SCHOOL_KEYS]
-      );
+      // Reuse deterministic fixtures without invoking admission-number
+      // reservation triggers for rows that already exist.
+      for (const [schoolId, name] of [
+        [SCHOOL_A, 'RLS Test School A'],
+        [SCHOOL_B, 'RLS Test School B']
+      ]) {
+        const existing = await client.query(
+          'SELECT 1 FROM schools WHERE admin_key = $1',
+          [schoolId]
+        );
+        if (existing.rowCount === 0) {
+          await client.query(
+            'INSERT INTO schools (admin_key, name) VALUES ($1, $2)',
+            [schoolId, name]
+          );
+        }
+      }
 
-      const existingStudents = await client.query(
-        `SELECT adm_no
-         FROM students
-         WHERE adm_no = ANY($1::text[])`,
-        [STUDENT_KEYS]
-      );
-
-      assert.equal(
-        existingSchools.rowCount,
-        0,
-        'RLS test school fixtures already exist; refusing to overwrite them'
-      );
-
-      assert.equal(
-        existingStudents.rowCount,
-        0,
-        'RLS test student fixtures already exist; refusing to overwrite them'
-      );
-
-      // withSuperAdminContext uses a transaction. Both schools and
-      // both learners are committed together.
-      await client.query(
-        `INSERT INTO schools (admin_key, name)
-         VALUES ($1, $2), ($3, $4)`,
-        [
-          SCHOOL_A, 'RLS Test School A',
-          SCHOOL_B, 'RLS Test School B'
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO students
-          (school_id, adm_no, first_name, last_name, grade, level, class)
-         VALUES
-          ($1, $2, 'Alice', 'Anderson', 8, 'junior', '8 East'),
-          ($3, $4, 'Bob', 'Brown', 8, 'junior', '8 East')`,
-        [SCHOOL_A, STUDENT_A, SCHOOL_B, STUDENT_B]
-      );
+      for (const [schoolId, admissionNumber, firstName, lastName] of [
+        [SCHOOL_A, STUDENT_A, 'Alice', 'Anderson'],
+        [SCHOOL_B, STUDENT_B, 'Bob', 'Brown']
+      ]) {
+        const existing = await client.query(
+          'SELECT 1 FROM students WHERE school_id = $1 AND adm_no = $2',
+          [schoolId, admissionNumber]
+        );
+        if (existing.rowCount === 0) {
+          await client.query(
+            `INSERT INTO students
+              (school_id, adm_no, first_name, last_name, grade, level, class)
+             VALUES ($1, $2, $3, $4, 8, 'junior', '8 East')`,
+            [schoolId, admissionNumber, firstName, lastName]
+          );
+        }
+      }
     });
 
-    // Set only after successful transaction completion.
-    fixturesCreated = true;
   });
 
   after(async () => {
-    try {
-      if (fixturesCreated) {
-        await withSuperAdminContext(async (client) => {
-          // Delete only the exact records created by this test.
-          await client.query(
-            `DELETE FROM students
-             WHERE adm_no = ANY($1::text[])
-               AND school_id = ANY($2::text[])`,
-            [STUDENT_KEYS, SCHOOL_KEYS]
-          );
-
-          await client.query(
-            `DELETE FROM schools
-             WHERE admin_key = ANY($1::text[])`,
-            [SCHOOL_KEYS]
-          );
-        });
-      }
-    } finally {
-      await closePool();
-    }
+    // Persistent deterministic fixtures avoid deleting school rows that
+    // are referenced by the restricted admission-reservation registry.
+    await closePool();
   });
 
   test('School A context sees ONLY its own student', async () => {

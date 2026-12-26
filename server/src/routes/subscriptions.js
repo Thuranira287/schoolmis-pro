@@ -74,7 +74,7 @@ async function activatePayment(client, payment, actorId, eventType, reviewNote =
     reviewed_at = now(), activated_at = now() WHERE id = $3`, [actorId || null, reviewNote, payment.id]);
   await client.query(`INSERT INTO subscription_audit_events(school_id,payment_id,actor_user_id,event_type,event_data)
     VALUES($1,$2,$3,$4,$5)`, [payment.school_id, payment.id, actorId || null, eventType,
-      JSON.stringify({ plan: payment.plan, amountKes: payment.expected_amount_kes, previousExpiry: currentExpiry, reviewNote })]);
+      JSON.stringify({ plan: payment.plan, amountKes: payment.expected_amount_kes, previousExpiry: currentExpiry })]);
 }
 
 router.use(requireAuth, applyTenant);
@@ -302,7 +302,7 @@ router.patch('/payments/:id/review', requireSuper, asyncHandler(async (req, res)
     } else {
       await client.query(`UPDATE subscription_payments SET status='rejected',reviewed_by=$1,reviewed_at=now(),review_note=$2 WHERE id=$3`, [req.user.id, note, payment.id]);
       await client.query(`INSERT INTO subscription_audit_events(school_id,payment_id,actor_user_id,event_type,event_data)
-        VALUES($1,$2,$3,'payment_rejected',$4)`, [payment.school_id, payment.id, req.user.id, JSON.stringify({ note })]);
+        VALUES($1,$2,$3,'payment_rejected',$4)`, [payment.school_id, payment.id, req.user.id, JSON.stringify({ decision: 'rejected' })]);
     }
     return { id: payment.id, status: decision === 'approve' ? 'verified' : 'rejected' };
   });

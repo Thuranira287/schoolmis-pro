@@ -1,0 +1,83 @@
+# School deletion: retention and purge design review
+
+**Status:** Design review only. This document does not authorize or implement permanent deletion.
+**Reviewed against:** `feature/school-data-deletion-workflow` at the encrypted-archive implementation.
+**Scope:** Preserve the existing tenant-isolation model and the append-only subscription audit trail.
+
+## Decision
+
+Do not implement the permanent purge yet. The current encrypted archive and restore flow is a recoverable snapshot; it does not remove source rows. A future purge must be a separate, explicitly approved operation after the recovery deadline, with a dry-run report, a dependency-safe transaction plan, and PostgreSQL integration tests.
+
+The current immutable `subscription_audit_events` table is a hard constraint. Do not disable its triggers, alter its RLS policy, update/delete its rows, truncate it, or cascade-delete it indirectly.
+
+## Foreign-key dependency findings
+
+The current schema contains these material dependencies:
+
+| Referencing table/column | Referenced row | Consequence for a purge |
+|---|---|---|
+| `marks.student_id` | `students.id` (`ON DELETE CASCADE`) | Marks are dependent operational records. |
+| `attendance.student_id` | `students.id` (`ON DELETE CASCADE`) | Attendance is dependent operational data. |
+| `payments.student_id` | `students.id` (`ON DELETE CASCADE`) | Student-linked payment records cascade with students; financial-retention requirements must be checked before relying on this. |
+| `quiz_attempts.quiz_id` | `quizzes.id` (`ON DELETE CASCADE`) | Attempts are dependent operational records. |
+| `audit_logs.user_id` | `users.id` (`ON DELETE SET NULL`) | Deleting a user changes audit-log actor attribution. |
+| `staff_notices.author_id` | `users.id` (`ON DELETE SET NULL`) | Author attribution is nulled on user deletion. |
+| `revision_materials.uploaded_by` | `users.id` (`ON DELETE SET NULL`) | Uploader attribution is nulled on user deletion. |
+| `quizzes.created_by` | `users.id` (`ON DELETE SET NULL`) | Creator attribution is nulled on user deletion. |
+| `quiz_attempts.user_id` | `users.id` (`ON DELETE SET NULL`) | User attribution is nulled on user deletion. |
+| `subscription_payments.school_id` | `schools.admin_key` | Billing rows prevent deleting the school while retained. |
+| `subscription_audit_events.school_id` | `schools.admin_key` | Immutable financial audit rows prevent deleting the school. |
+| `subscription_audit_events.payment_id` | `subscription_payments.id` | Immutable audit rows prevent deleting referenced payment rows. |
+| `subscription_audit_events.actor_user_id` | `users.id` | Immutable audit rows prevent deleting referenced user rows. |
+| `school_deletion_requests.school_id` | `schools.admin_key` | Deletion-request history prevents deleting the school. |
+| `school_deletion_archives.school_id` | `schools.admin_key` | The encrypted archive requires a stable school tombstone for its retention period. |
+| `school_deletion_archives.request_id` | `school_deletion_requests.id` | The archive requires its request metadata to remain. |
+| `platform_notifications.school_id` | `schools.admin_key` (`ON DELETE SET NULL`) | Notifications can outlive the school, but should be reviewed for retained personal content. |
+| `subscription_plan_prices.updated_by` | `users.id` | Global plan-price history may reference a platform administrator; do not assume every referenced user is a school user. |
+
+The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard. A read-only starting-point inventory is now available at `server/db/diagnostics/school-deletion-catalog-audit.sql`; it reports relevant FK edges, tenant-owned columns, RLS state/policies, and triggers on the immutable subscription audit table. It is diagnostic only, does not inspect row contents, and is not yet wired into a purge guard. Run it first against a non-production database using a read-only role.
+
+## Recovery-window timing
+
+The one-year recovery period begins when the encrypted archive is successfully created, not when Super Admin starts the three-day notice. Initiation records the access-block deadline and leaves the recovery expiry unset. Archive creation then sets both the request and school expiry timestamps from the archive row's `created_at + interval '1 year'`. Repeated archive calls derive the same fixed deadline. The integration test seeds an already-expired provisional deadline before the worker runs and verifies that archive creation establishes the full year.
+
+## Required retention model
+
+1. **Recovery window:** Retain the encrypted archive and its decryption key/version for the full one-year recovery period. Never purge while recovery is available.
+2. **School tombstone:** Because immutable subscription audit events and billing records reference the school, retain a minimal, non-login school tombstone with its stable `admin_key`. Remove or replace school name/address and disable access only after checking every remaining FK and audit requirement.
+3. **Immutable financial audit:** Keep every existing `subscription_audit_events` row byte-for-byte unchanged. Its `school_id`, `payment_id`, and `actor_user_id` references mean referenced school, payment, and actor identity rows may need minimal tombstones rather than deletion.
+4. **Actor tombstones:** Where an immutable audit row references a school user, retain the same user UUID in a disabled, non-login, minimally identifying stub. Replace credentials and contact identifiers with non-reusable synthetic values only after a collision-safe process is specified. Do not alter platform super-admin accounts or users shared by another tenant.
+5. **Subscription-payment tombstones:** Where an immutable subscription audit row references a `subscription_payments` row, retain the payment UUID and required FK parent. Redact transaction identifiers and personal fields only if constraints and financial-record obligations permit it. A referenced subscription payment cannot simply be deleted.
+6. **School fee payment anonymisation:** Retain school fee payment history in `payments` after the one-year recovery archive expires, but anonymise it rather than delete it. Preserve only the financial facts approved for ledger continuity—amount, payment method, term, and paid date—while removing payment references and all student, guardian, and staff identity links. The current `payments.student_id` is NOT NULL and references `students(id) ON DELETE CASCADE`; therefore a purge must first implement and test a non-identifying ledger placeholder/tombstone strategy or a separate anonymised ledger representation. Do not allow student deletion to cascade-delete fee history. The current encrypted amount/reference fields must be handled with the school encryption design in mind; do not copy plaintext into logs or audit metadata. The inspected encryption helper derives the payment-data key from the global `DATA_ENCRYPTION_KEY` plus the stable school ID, so retaining encrypted amounts requires preserving that key and school identifier or performing a separately reviewed re-encryption before either changes. The current payment register and student-statement queries join `payments` to `students`; anonymised rows without a student link would therefore need an explicit ledger/reporting read path, or they would silently disappear from existing views. The current API also exposes a password-confirmed permanent payment DELETE endpoint and writes a `payment_deleted` audit-log entry; its retention implications must be resolved before promising that every recorded fee payment survives to the one-year anonymisation stage.
+7. **Event payload review:** Audit `subscription_audit_events.event_data` and all event writers. Since rows are immutable, any personal data already embedded in `event_data` cannot be retroactively anonymized without violating the append-only guarantee. New events must not place unnecessary names, emails, phone numbers, credentials, or raw payment identifiers in JSON.
+8. **Operational purge:** Purge only the explicitly approved school operational tables, in dependency order, after catalog-based FK checks. Keep platform-wide `subscription_plan_prices` untouched.
+9. **Archive disposal:** After the recovery period and a verified successful purge, archive ciphertext may be disposed of only under a separately approved retention schedule. Keep non-identifying deletion audit metadata as required.
+
+## Mandatory pre-purge checks
+
+- Confirm the request is in `blocked` state and `recovery_expires_at` is in the past.
+- Confirm an encrypted archive exists, authenticates successfully, and its recorded table counts match the pre-purge inventory.
+- Produce a dry-run manifest listing every row count, FK dependency, retained tombstone, and expected post-purge row count.
+- Verify every candidate row belongs to the target school; abort on null, cross-tenant, or ambiguous ownership.
+- Enumerate foreign keys from `pg_constraint` and columns from `information_schema.columns`; abort if an unreviewed dependency or newly added tenant table exists.
+- Detect shared/global references before anonymizing users or deleting rows.
+- Preserve immutable subscription audit rows and verify their count and content hashes before and after the transaction.
+- Run the purge in a single transaction with a per-school advisory lock and a durable audit record; abort fully on any unexpected FK or row-count result.
+- Require a second, explicit Super Admin confirmation after reviewing the dry-run manifest. The purge endpoint must not be callable by a school tenant.
+- Add integration tests for every FK edge, cross-tenant protection, retries/idempotency, rollback, audit immutability, and restoration cutoff.
+
+## Open blockers
+
+- The exact contents of historical `subscription_audit_events.event_data` have not yet been proven free of personal data. Earlier event-writer versions included free-text approval `reviewNote` and rejection `note` in immutable event payloads. The current PR branch has been updated so new approval events record only plan, amount, and prior expiry, while rejection events record a structured decision value; the free-text review note remains in `subscription_payments.review_note` for operational review. Daraja failure paths also place a bounded provider `ResultDesc` in `subscription_payments.review_note`, not in the immutable event payload. This change does not sanitize historical audit rows. Full anonymization cannot be promised while audit rows are immutable. Existing payloads must be inspected under restricted Super Admin access, and every future event writer must use structured, allowlisted, non-identifying metadata only.
+- The schema has a global `students.knec_number` unique index. A purge must account for that identifier and any legal/operational retention obligations before removing student records.
+- `payments` is distinct from `subscription_payments`. The business decision is to retain school fee payment history in anonymised form after the one-year recovery window. Schema and route inspection confirms `student_id` is NOT NULL with `ON DELETE CASCADE`, `recorded_by` is nullable, `amount_enc` and `reference_enc` use the school-derived encryption key, and the current payment register/student statement queries inner-join `students`. A future implementation must preserve approved ledger facts, remove reference and person links, prevent cascade loss, and provide a separate reporting path for anonymised rows. The existing password-confirmed payment DELETE endpoint can remove a payment before the recovery window; its retention treatment must be decided. A nullable student FK with `ON DELETE SET NULL` is one possible schema direction, but it is not approved or implemented; it would require migration, route/report updates, and PostgreSQL tests. Keep `DATA_ENCRYPTION_KEY` and the stable school identifier available for any encrypted amounts retained in place, or design and test a controlled re-encryption. No payment schema or route changes have been made.
+- User rows can be referenced by global platform tables as well as tenant tables. User anonymization must be scoped by verified tenant ownership and reference analysis.
+- A live catalog-based FK inventory and table-ownership guard have not yet been implemented or tested.
+
+## Explicit non-goals
+
+This review does not:
+- change any existing RLS policy, tenant middleware, tenant context, or isolation setting;
+- change or bypass append-only audit triggers;
+- implement a purge, anonymization job, or production migration;
+- authorize production execution, deployment, or PR merge.
