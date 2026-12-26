@@ -29,7 +29,7 @@ END $$;
 
 ALTER TABLE payments
   ADD CONSTRAINT payments_student_id_fkey
-  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL;
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE RESTRICT;
 
 ALTER TABLE payments
   ADD COLUMN anonymized_at TIMESTAMPTZ,
