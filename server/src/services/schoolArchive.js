@@ -79,9 +79,12 @@ export async function createSchoolArchive(client, requestId) {
       [requestId]
     );
     await client.query(
-      `UPDATE schools SET deletion_recovery_expires_at = $2
-        WHERE admin_key = $1`,
-      [request.school_id, deadline.rows[0].recovery_expires_at]
+      `UPDATE schools s
+          SET deletion_recovery_expires_at = r.recovery_expires_at
+         FROM school_deletion_requests r
+        WHERE s.admin_key = $1
+          AND r.id = $2`,
+      [request.school_id, requestId]
     );
     return {
       id: archive.id,
@@ -116,9 +119,12 @@ export async function createSchoolArchive(client, requestId) {
     [requestId]
   );
   await client.query(
-    `UPDATE schools SET deletion_recovery_expires_at = $2
-      WHERE admin_key = $1`,
-    [request.school_id, deadline.rows[0].recovery_expires_at]
+    `UPDATE schools s
+        SET deletion_recovery_expires_at = r.recovery_expires_at
+       FROM school_deletion_requests r
+      WHERE s.admin_key = $1
+        AND r.id = $2`,
+    [request.school_id, requestId]
   );
   await client.query(
     `INSERT INTO school_deletion_audit(school_id,request_id,event_type,event_data)
