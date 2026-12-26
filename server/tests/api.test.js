@@ -322,6 +322,126 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(anonymised.method, 'cash');
     assert.equal(anonymised.term, 'Term 3 2026');
     assert.ok(anonymised.paid_at);
+
+    const anonymisedReversal = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 8750,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey: '22222222-2222-4222-8222-222222222222',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(anonymisedReversal.status, 201);
+
+    const afterAnonymisedReversal = await request(app)
+      .get('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    const retainedLedgerRow = afterAnonymisedReversal.body.find(row => row.id === created.body.id);
+    assert.equal(retainedLedgerRow.student_id, null);
+    assert.equal(retainedLedgerRow.reference, '');
+    assert.equal(retainedLedgerRow.amount, 8750);
+    assert.equal(retainedLedgerRow.reversed_amount, 8750);
+    assert.equal(retainedLedgerRow.net_amount, 0);
+    assert.equal(retainedLedgerRow.reversals.length, 1);
+  });
+
+  test('payment reversals support partial/full entries, idempotency, and immutable originals', async () => {
+    const created = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 5000,
+        method: 'cash',
+        reference: 'REVERSAL-TEST-ORIGINAL',
+        term: 'Term 1 2027'
+      });
+    assert.equal(created.status, 201);
+
+    const originalBefore = await withSuperAdminContext(client =>
+      client.query(
+        'SELECT amount_enc, reference_enc, student_id, paid_at FROM payments WHERE id=$1',
+        [created.body.id]
+      )
+    );
+
+    const first = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1500,
+        reversalType: 'correction',
+        reasonCode: 'data_entry_error',
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(first.status, 201);
+    assert.equal(first.body.reversal.amount, 1500);
+
+    const replay = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1500,
+        reversalType: 'correction',
+        reasonCode: 'data_entry_error',
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.idempotentReplay, true);
+    assert.equal(replay.body.reversal.id, first.body.reversal.id);
+
+    const second = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 3500,
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
+        idempotencyKey: '44444444-4444-4444-8444-444444444444',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(second.status, 201);
+
+    const excessive = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 0.01,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey: '55555555-5555-4555-8555-555555555555',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(excessive.status, 409);
+
+    const statement = await request(app)
+      .get(`/payments/student/${studentAId}`)
+      .set('Authorization', `Bearer ${accountantToken}`);
+    const statementRow = statement.body.find(row => row.id === created.body.id);
+    assert.equal(statementRow.amount, 5000);
+    assert.equal(statementRow.reversed_amount, 5000);
+    assert.equal(statementRow.net_amount, 0);
+    assert.equal(statementRow.reversals.length, 2);
+
+    const originalAfter = await withSuperAdminContext(client =>
+      client.query(
+        'SELECT amount_enc, reference_enc, student_id, paid_at FROM payments WHERE id=$1',
+        [created.body.id]
+      )
+    );
+    assert.deepEqual(originalAfter.rows[0], originalBefore.rows[0]);
+
+    await assert.rejects(() => withSuperAdminContext(client =>
+      client.query('UPDATE payment_reversals SET reason_code=$1 WHERE id=$2',
+        ['other', first.body.reversal.id])
+    ));
+    await assert.rejects(() => withSuperAdminContext(client =>
+      client.query('DELETE FROM payment_reversals WHERE id=$1', [first.body.reversal.id])
+    ));
   });
 
   test('super_admin changes School A subscription plan', async () => {
