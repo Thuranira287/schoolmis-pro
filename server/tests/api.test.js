@@ -268,6 +268,32 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(created.status, 201);
 
+    const schemaContract = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT
+           (SELECT is_nullable FROM information_schema.columns
+             WHERE table_schema='public' AND table_name='payments' AND column_name='student_id') AS student_nullable,
+           (SELECT confdeltype FROM pg_constraint
+             WHERE conrelid='payments'::regclass
+               AND conname='payments_student_id_fkey') AS student_delete_action,
+           (SELECT count(*) FROM information_schema.columns
+             WHERE table_schema='public' AND table_name='payments'
+               AND column_name IN ('anonymized_at','anonymization_version')) AS anonymization_columns`
+      )
+    );
+    assert.equal(schemaContract.rows[0].student_nullable, 'YES');
+    assert.equal(schemaContract.rows[0].student_delete_action, 'r');
+    assert.equal(Number(schemaContract.rows[0].anonymization_columns), 2);
+
+    await assert.rejects(() =>
+      withSuperAdminContext(client =>
+        client.query(
+          'UPDATE payments SET anonymized_at=now() WHERE id=$1',
+          [created.body.id]
+        )
+      )
+    );
+
     await withSuperAdminContext(client =>
       client.query(
         `UPDATE payments
