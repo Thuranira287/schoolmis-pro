@@ -138,7 +138,7 @@ async function renderRegisterSchool() {
   const form = document.createElement('form');
   form.className = 'login-form';
   form.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>SchoolMIS <strong>Pro</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="icons/icon-192.png" alt="School MIS Pro logo" width="42" height="42"><span>SchoolMIS <strong>Pro</strong></span></div>
     <h1>Register your school</h1>
     <p class="login-subtitle">Starts a 14-day trial. The cloud API is loaded automatically from the server configuration.</p>
     <label>School name<input name="schoolName" required></label>
