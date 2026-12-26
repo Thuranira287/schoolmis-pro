@@ -7,7 +7,7 @@ import { resetTestEnvironment } from './setup.js';
 dotenv.config();
 
 const { default: app } = await import('../src/index.js');
-const { withSuperAdminContext, closePool } = await import('../src/db.js');
+const { withSuperAdminContext, withTenantContext, closePool } = await import('../src/db.js');
 
 const SUPER_EMAIL = 'super@api.test';
 const SUPER_PASSWORD = 'Sup3rSecret1';
@@ -467,11 +467,25 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(blocked.status, 403);
     assert.equal(blocked.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
 
+    const archiveGuardian = await withSuperAdminContext(client => client.query(
+      `INSERT INTO guardians(school_id,name,phone,email,relation)
+       VALUES($1,'Archive Recovery Fixture','+254700009991','archive-fixture@api.test','Parent')
+       RETURNING id`,
+      [SCHOOL_A]
+    ));
+    const guardianId = archiveGuardian.rows[0].id;
+
     const forbiddenArchive = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({});
     assert.equal(forbiddenArchive.status, 403);
+
+    const tenantArchiveVisibility = await withTenantContext(
+      { schoolId: SCHOOL_A, isSuperAdmin: false },
+      client => client.query('SELECT id FROM school_deletion_archives WHERE request_id=$1',[requestId])
+    );
+    assert.equal(tenantArchiveVisibility.rows.length, 0);
 
     const archived = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
@@ -492,6 +506,10 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.ok(Number(archiveRecord.rows[0].ciphertext_length) > 32);
     assert.ok(Number(archiveRecord.rows[0].record_counts.students) >= 1);
 
+    await withSuperAdminContext(client => client.query(
+      'DELETE FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
+    ));
+
     const restored = await request(app)
       .post(`/school-deletion/requests/${requestId}/restore`)
       .set('Authorization', `Bearer ${superToken}`)
@@ -499,7 +517,12 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(restored.status, 200);
     assert.equal(restored.body.status, 'restored');
     assert.ok(restored.body.recovery.archiveId);
-    assert.equal(restored.body.recovery.restoredRows, 0);
+    assert.ok(restored.body.recovery.restoredRows >= 1);
+    const recoveredGuardian = await withSuperAdminContext(client => client.query(
+      'SELECT name,phone FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
+    ));
+    assert.equal(recoveredGuardian.rows[0].name,'Archive Recovery Fixture');
+    assert.equal(recoveredGuardian.rows[0].phone,'+254700009991');
 
     const login = await request(app)
       .post('/auth/login')
