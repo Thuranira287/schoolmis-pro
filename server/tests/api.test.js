@@ -8,6 +8,7 @@ dotenv.config();
 
 const { default: app } = await import('../src/index.js');
 const { withSuperAdminContext, withTenantContext, closePool } = await import('../src/db.js');
+const { processDueSchoolArchives } = await import('../src/workers/schoolDeletionArchive.js');
 
 const SUPER_EMAIL = 'super@api.test';
 const SUPER_PASSWORD = 'Sup3rSecret1';
@@ -447,19 +448,22 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(initiated.body.request.status, 'notice_period');
 
     await withSuperAdminContext(client => client.query(
-      `UPDATE schools SET deletion_status='blocked',
+      `UPDATE schools SET deletion_status='notice_period',
          deletion_blocked_at=now()-interval '1 second',
          deletion_recovery_expires_at=now()+interval '365 days'
        WHERE admin_key=$1`,
       [SCHOOL_A]
     ));
     await withSuperAdminContext(client => client.query(
-      `UPDATE school_deletion_requests SET status='blocked',
+      `UPDATE school_deletion_requests SET status='notice_period',
          access_blocked_at=now()-interval '1 second',
          recovery_expires_at=now()+interval '365 days'
        WHERE id=$1`,
       [requestId]
     ));
+
+    const workerResult = await processDueSchoolArchives();
+    assert.equal(workerResult.archived, 1);
 
     const blocked = await request(app)
       .get('/schools')
@@ -491,7 +495,8 @@ describe('School MIS Pro API — end-to-end', () => {
       .post(`/school-deletion/requests/${requestId}/archive`)
       .set('Authorization', `Bearer ${superToken}`)
       .send({});
-    assert.equal(archived.status, 201);
+    assert.equal(archived.status, 200);
+    assert.equal(archived.body.archive.alreadyArchived, true);
     assert.ok(archived.body.archive.id);
     assert.ok(archived.body.archive.recordCounts.students >= 1);
 
