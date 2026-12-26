@@ -129,7 +129,8 @@ export async function renderPaymentsPage(user) {
             editBtn.type = 'button';
             editBtn.className = 'btn-secondary';
             editBtn.textContent = 'Edit';
-            editBtn.disabled = Boolean(r.isAnonymized || r.anonymizedAt || r.anonymized_at || r.is_anonymized);\n            editBtn.onclick = () => openEditModal(r);
+            editBtn.disabled = Boolean(r.isAnonymized || r.anonymizedAt || r.anonymized_at || r.is_anonymized);
+            editBtn.onclick = () => openEditModal(r);
             wrap.appendChild(editBtn);
           }
           if (canDelete) {
