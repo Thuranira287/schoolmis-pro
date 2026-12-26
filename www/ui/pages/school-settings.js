@@ -10,6 +10,8 @@ import { renderSchoolSubscription } from './school-subscription.js';
 import {
   getMySchoolDeletionRequest,
   submitSchoolDeletionRequest,
+  getPlatformNotifications,
+  markPlatformNotificationRead,
 } from '../../modules/school-deletion.js';
 import { showToast } from '../components.js';
 
@@ -126,6 +128,50 @@ export async function renderSchoolSettingsPage(user) {
       }
     });
     page.appendChild(deletionCard);
+
+    const notices = document.createElement('section');
+    notices.className = 'settings-card';
+    notices.innerHTML = '<h3>Platform Notifications</h3><div data-school-notifications><p class="hint">Loading notifications...</p></div>';
+    const noticesHost = notices.querySelector('[data-school-notifications]');
+    try {
+      const items = await getPlatformNotifications();
+      noticesHost.replaceChildren();
+      if (!items?.length) {
+        noticesHost.textContent = 'No platform notifications.';
+      } else {
+        for (const item of items) {
+          const article = document.createElement('article');
+          article.className = 'school-subscription-payment-review';
+          const title = document.createElement('strong');
+          title.textContent = item.title;
+          const message = document.createElement('p');
+          message.textContent = item.message;
+          const date = document.createElement('p');
+          date.className = 'hint';
+          date.textContent = new Date(item.created_at).toLocaleString();
+          article.append(title, message, date);
+          if (!item.read_at) {
+            const markRead = document.createElement('button');
+            markRead.type = 'button';
+            markRead.className = 'btn-secondary';
+            markRead.textContent = 'Mark read';
+            markRead.addEventListener('click', async () => {
+              try {
+                await markPlatformNotificationRead(item.id);
+                article.remove();
+              } catch (error) {
+                showToast(error.message || 'Unable to update notification.', 'danger');
+              }
+            });
+            article.appendChild(markRead);
+          }
+          noticesHost.appendChild(article);
+        }
+      }
+    } catch (error) {
+      noticesHost.textContent = error.message || 'Platform notifications could not be loaded.';
+    }
+    page.appendChild(notices);
   }
 
   renderAttendanceGeofence(page, user, user.schoolId, config || {});
