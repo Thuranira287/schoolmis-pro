@@ -447,6 +447,27 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(initiated.status, 200);
     assert.equal(initiated.body.request.status, 'notice_period');
 
+    const adminNotifications = await request(app)
+      .get('/school-deletion/notifications')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(adminNotifications.status, 200);
+    const notice = adminNotifications.body.find(item =>
+      item.notification_type === 'school_deletion_notice' &&
+      item.reference_id === requestId
+    );
+    assert.ok(notice);
+
+    const accountantNotifications = await request(app)
+      .get('/school-deletion/notifications')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    assert.equal(accountantNotifications.status, 403);
+
+    const accountantMarkRead = await request(app)
+      .patch(`/school-deletion/notifications/${notice.id}/read`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({});
+    assert.equal(accountantMarkRead.status, 403);
+
     await withSuperAdminContext(client => client.query(
       `UPDATE schools SET deletion_status='notice_period',
          deletion_blocked_at=now()-interval '1 second',
