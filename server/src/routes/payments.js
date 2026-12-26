@@ -552,10 +552,11 @@ router.post(
       );
       await client.query(
         `INSERT INTO audit_logs (school_id, user_id, action, meta)
-         VALUES ($1, $2, 'payment_reversed', $3)`,
-        [schoolId, req.user.id, JSON.stringify({
+         VALUES ($1, NULL, 'payment_reversed', $2)`,
+        [schoolId, JSON.stringify({
           paymentId: payment.id,
           reversalId: reversal.id,
+          actorRef: reversal.actor_ref,
           reversalType,
           reasonCode,
           replacementPaymentId: replacementReceipt?.id || null,
