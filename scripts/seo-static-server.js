@@ -29,7 +29,7 @@ const server = createServer(async (req, res) => {
 
   try {
     const pathname = decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
-    let filePath = path.resolve(root, `.\u0024{pathname}`);
+    let filePath = path.resolve(root, '.' + pathname);
     if (filePath !== root && !filePath.startsWith(root + path.sep)) {
       res.writeHead(403).end('Forbidden');
       return;
