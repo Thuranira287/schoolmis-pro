@@ -234,6 +234,10 @@ export async function updatePayment(user, id, changes) {
 
   assertSameSchool(existing, user);
 
+  if (existing.anonymizedAt || existing.anonymized_at || existing.is_anonymized) {
+    throw new Error('Anonymised financial ledger entries are immutable.');
+  }
+
   if (changes.method && !METHODS.includes(changes.method)) {
     throw new Error(`Method must be one of: ${METHODS.join(', ')}`);
   }
