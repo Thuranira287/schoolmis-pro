@@ -225,7 +225,7 @@ CREATE TABLE subscription_plan_prices (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_by UUID REFERENCES users(id)
 );
-INSERT INTO subscription_plan_prices(plan, monthly_price_kes) VALUES ('basic',NULL),('premium',NULL)
+INSERT INTO subscription_plan_prices(plan, monthly_price_kes) VALUES ('basic',1000),('premium',2000)
 ON CONFLICT (plan) DO NOTHING;
 ALTER TABLE subscription_plan_prices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_plan_prices FORCE ROW LEVEL SECURITY;
