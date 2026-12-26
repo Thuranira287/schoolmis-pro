@@ -437,6 +437,14 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(actorLedger.rows[0].actor_user_id, null);
     assert.ok(actorLedger.rows[0].actor_ref);
     assert.notEqual(actorLedger.rows[0].actor_user_id_enc, accountantUserId);
+    const crossTenantActorMap = await withTenantContext(
+      { schoolId: SCHOOL_B, isSuperAdmin: false },
+      client => client.query(
+        'SELECT actor_ref FROM payment_reversal_actor_identity WHERE school_id=$1',
+        [SCHOOL_A]
+      )
+    );
+    assert.equal(crossTenantActorMap.rows.length, 0);
     const { decryptForSchool } = await import('../src/utils/encryption.js');
     assert.equal(
       decryptForSchool(SCHOOL_A, actorLedger.rows[0].actor_user_id_enc),
@@ -1007,6 +1015,7 @@ describe('School MIS Pro API — end-to-end', () => {
       archived.body.archive.recordCounts.payment_reversals,
       reversalCountBeforeArchive.rows[0].count
     );
+    assert.ok(archived.body.archive.recordCounts.payment_reversal_actor_identity >= 1);
 
     const duplicateArchive = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
