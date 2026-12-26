@@ -6,6 +6,8 @@ const landing = await readFile(new URL('../www/schools/index.html', import.meta.
 const robots = await readFile(new URL('../www/robots.txt', import.meta.url), 'utf8');
 const sitemap = await readFile(new URL('../www/sitemap.xml', import.meta.url), 'utf8');
 const appShell = await readFile(new URL('../www/index.html', import.meta.url), 'utf8');
+const publicPages = ['about', 'privacy-policy', 'terms-of-service', 'contact'];
+const legalPages = await Promise.all(publicPages.map(name => readFile(new URL('../www/legal/' + name + '.html', import.meta.url), 'utf8')));
 
 test('public product page has crawlable metadata and a canonical URL', () => {
   assert.match(landing, /<title>[^<]{20,70}<\/title>/);
@@ -34,9 +36,25 @@ test('robots and sitemap expose the public product page', () => {
   assert.match(robots, /User-agent: \*/);
   assert.match(robots, /Sitemap: https:\/\/schoolmis-pro\.pages\.dev\/sitemap\.xml/);
   assert.match(sitemap, /<loc>https:\/\/schoolmis-pro\.pages\.dev\/schools\/<\/loc>/);
+  for (const name of publicPages) assert.ok(sitemap.includes('https://schoolmis-pro.pages.dev/legal/' + name + '.html'));
 });
 
 test('private application shell is not the SEO landing page', () => {
   assert.match(appShell, /<meta name="robots" content="noindex,follow">/);
   assert.match(appShell, /<title>School MIS Pro application sign in<\/title>/);
+});
+
+test('public legal pages are crawlable and use the shared product logo', () => {
+  for (const page of legalPages) {
+    assert.ok(page.includes('<meta name="robots" content="index,follow">'));
+    assert.ok(page.includes('src="/assets/logo.png"'));
+    assert.ok(page.includes('href="/schools/"'));
+  }
+});
+
+test('application login uses the shared product logo', async () => {
+  const app = await readFile(new URL('../www/ui/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('src="/assets/logo.png"'));
+  assert.ok(!app.includes('icons/icon-192.png'));
+  assert.ok(!app.includes('login-mark'));
 });
