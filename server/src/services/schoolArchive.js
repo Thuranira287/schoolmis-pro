@@ -182,15 +182,28 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
       if(!columns.length||!columns.every(c=>/^[a-z_][a-z0-9_]*$/.test(c)))throw new Error(`Invalid archived columns for ${table}.`);
       const values=columns.map(c=>record[c]);
       const placeholders=values.map((_,i)=>`$${i+1}`).join(',');
-      const conflictColumn = table === 'school_settings' ? 'school_id' : 'id';
-      if (!columns.includes(conflictColumn)) throw new Error(`Archive identity column missing for ${table}.`);
+      const conflictColumns = table === 'school_settings'
+        ? ['school_id']
+        : table === 'payment_reversal_actor_identity'
+          ? ['school_id', 'actor_ref']
+          : ['id'];
+      if (!conflictColumns.every(column => columns.includes(column))) {
+        throw new Error(`Archive identity columns missing for ${table}.`);
+      }
+      const conflictTarget = conflictColumns.map(identifier).join(',');
       const result=await client.query(
-        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT (${identifier(conflictColumn)}) DO NOTHING`,values);
+        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT (${conflictTarget}) DO NOTHING`,values);
       restoredRows+=result.rowCount;
       if (result.rowCount === 0 && table !== 'school_settings') {
+        const identityWhere = table === 'payment_reversal_actor_identity'
+          ? 'school_id=$1 AND actor_ref=$2'
+          : 'id=$1';
+        const identityValues = table === 'payment_reversal_actor_identity'
+          ? [record.school_id, record.actor_ref]
+          : [record.id];
         const existing = await client.query(
-          `SELECT school_id FROM ${identifier(table)} WHERE id=$1`,
-          [record.id]
+          `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere}`,
+          identityValues
         );
         if (existing.rows[0] && existing.rows[0].school_id !== archive.school_id) {
           throw new Error(`Restore identity conflict detected in ${table}; cross-tenant data was not modified.`);
