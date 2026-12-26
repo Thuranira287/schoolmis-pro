@@ -117,9 +117,11 @@ The preferred method is an append-only, partial-capable reversal ledger. Origina
 - Payment register and student-payment API responses now include reversal entries, `reversed_amount`, and `net_amount`. Anonymised rows remain excluded from student-specific statements.
 - Fee balance calculation and dashboard collection totals prefer net amount when reversal metadata is supplied, while legacy/offline records without reversal metadata continue to use their original amount.
 
-### Offline and rollout boundary
+### Online-only application behavior and rollout boundary
 
-The browser's IndexedDB payment register is device-local and is not yet connected to this server reversal endpoint. Do not perform reversals while offline, and do not treat the server endpoint as deployed merely because the candidate code exists. The UI/API synchronisation path must be completed and tested before school staff can use the feature through the application. Until then, reversal is available only to an authorised API client with an active matching cloud account; the candidate migration must be reviewed and applied through the approved deployment process first.
+The payment register now exposes a reversal action to Principal and Accountant accounts. It requires an active cloud connection and verifies that the cloud token belongs to the same user, role, and school as the current application session. The request is sent to the server; no reversal is written to IndexedDB while offline. After a successful server response, the client refreshes and caches the server-derived reversal summary while preserving the original local receipt fields. If that summary refresh fails, the committed server result is still reported as successful and the next online refresh can reconcile the display.
+
+The browser's IndexedDB payment data remains a device-local cache, not the canonical financial ledger. Staff must not attempt reversals offline. The candidate migration and server code are not deployed merely because they exist in this draft PR; review and apply the migration through the approved deployment process before enabling this feature for schools.
 
 ### Required verification
 
