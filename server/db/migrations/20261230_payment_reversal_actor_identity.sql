@@ -28,15 +28,31 @@ CREATE INDEX idx_payment_reversal_actor_identity_school
 
 ALTER TABLE payment_reversal_actor_identity ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_reversal_actor_identity FORCE ROW LEVEL SECURITY;
-CREATE POLICY payment_reversal_actor_identity_tenant_isolation
+CREATE POLICY payment_reversal_actor_identity_read
   ON payment_reversal_actor_identity
+  FOR SELECT
   USING (
     school_id = current_setting('app.current_school_id', true)
     OR current_setting('app.is_super_admin', true)::boolean = true
-  )
+  );
+
+CREATE POLICY payment_reversal_actor_identity_insert
+  ON payment_reversal_actor_identity
+  FOR INSERT
   WITH CHECK (
     school_id = current_setting('app.current_school_id', true)
     OR current_setting('app.is_super_admin', true)::boolean = true
+  );
+
+-- Erasure is deliberately unavailable to tenant contexts. A future, separately
+-- approved Super Admin workflow must set this transaction-local guard only
+-- after expiry, archive, dry-run, hold, and confirmation checks have passed.
+CREATE POLICY payment_reversal_actor_identity_erase
+  ON payment_reversal_actor_identity
+  FOR DELETE
+  USING (
+    current_setting('app.is_super_admin', true)::boolean = true
+    AND current_setting('app.allow_payment_actor_mapping_erase', true)::boolean = true
   );
 
 COMMENT ON TABLE payment_reversal_actor_identity IS
