@@ -58,3 +58,12 @@ test('application login uses the shared product logo', async () => {
   assert.ok(!app.includes('icons/icon-192.png'));
   assert.ok(!app.includes('login-mark'));
 });
+
+
+test('about page identifies Almark Tech Solutions and its published service areas', async () => {
+  const about = await readFile(new URL('../www/legal/about.html', import.meta.url), 'utf8');
+  assert.match(about, /Almark Tech Solutions/);
+  assert.match(about, /Your Tech Partner/);
+  assert.match(about, /website and mobile application development/);
+  assert.doesNotMatch(about, /\[SHORT COMPANY BACKGROUND/);
+});
