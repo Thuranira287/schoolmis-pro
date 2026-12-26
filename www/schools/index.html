@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>School MIS Pro | CBC School Management Software in Kenya</title>
+  <meta name="description" content="School MIS Pro is an offline-first school management system for Kenyan CBC schools, with learner records, attendance, assessments, fees, SBA analytics and report cards.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta name="googlebot" content="index,follow">
+  <link rel="canonical" href="https://schoolmis-pro.pages.dev/schools/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0f3460">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_KE">
+  <meta property="og:site_name" content="School MIS Pro">
+  <meta property="og:title" content="School MIS Pro | CBC School Management Software in Kenya">
+  <meta property="og:description" content="Manage learner records, attendance, CBC assessments, fees and report cards—even when the internet is unreliable.">
+  <meta property="og:url" content="https://schoolmis-pro.pages.dev/schools/">
+  <meta property="og:image" content="https://schoolmis-pro.pages.dev/assets/school-mis-pro-full-logo.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="School MIS Pro | CBC School Management Software in Kenya">
+  <meta name="twitter:description" content="An offline-first school management system built around Kenyan CBC workflows.">
+  <meta name="twitter:image" content="https://schoolmis-pro.pages.dev/assets/school-mis-pro-full-logo.jpg">
+  <style>
+    :root{color-scheme:light;--navy:#0f3460;--blue:#1767a8;--ink:#172638;--muted:#5c6c7d;--line:#dce5ee;--soft:#f3f7fb;--white:#fff;--accent:#e8f2fb}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--white);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #e4a72d;outline-offset:3px}
+    .skip{position:absolute;left:-9999px;top:8px;background:#fff;padding:10px;z-index:5}.skip:focus{left:8px}
+    .wrap{width:min(1100px,calc(100% - 40px));margin:auto}.top{border-bottom:1px solid var(--line);background:#fff}
+    .nav{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:24px}.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--navy);font-weight:800;font-size:1.12rem}.brand img{width:44px;height:44px}
+    .navlinks{display:flex;align-items:center;gap:22px}.navlinks a{text-decoration:none;font-size:.94rem;font-weight:600;color:#33475b}.navlinks a.btn{color:#fff}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:11px 19px;border-radius:9px;background:var(--navy);color:#fff;text-decoration:none;font-weight:700;border:1px solid var(--navy)}.btn:hover{background:#164979}
+    .btn.secondary{background:#fff;color:var(--navy)}.hero{padding:76px 0 72px;background:linear-gradient(135deg,#f1f7fc 0%,#fff 70%)}
+    .hero-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:54px;align-items:center}.eyebrow{color:var(--blue);font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    h1{font-size:clamp(2.35rem,5vw,3.8rem);line-height:1.1;letter-spacing:-.04em;color:var(--navy);margin:14px 0 20px}
+    .lead{font-size:1.18rem;line-height:1.7;color:#42566b;max-width:690px}.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+    .hero-panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:26px;box-shadow:0 18px 55px rgba(15,52,96,.08)}
+    .hero-panel h2{font-size:1.08rem;color:var(--navy);margin:0 0 16px}.ticklist{list-style:none;margin:0;padding:0;display:grid;gap:13px}.ticklist li{display:flex;gap:10px;align-items:flex-start}.tick{color:#18764c;font-weight:900}
+    section{padding:68px 0}.section-soft{background:var(--soft)}.section-head{max-width:740px;margin-bottom:32px}.section-head h2{font-size:clamp(1.8rem,3.4vw,2.5rem);line-height:1.2;color:var(--navy);letter-spacing:-.025em;margin:8px 0 12px}.section-head p{color:var(--muted);margin:0}
+    .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}.card h3{color:var(--navy);margin:0 0 8px;font-size:1.08rem}.card p{color:var(--muted);margin:0}
+    .split{display:grid;grid-template-columns:1fr 1fr;gap:42px;align-items:start}.split h2{font-size:2rem;line-height:1.2;color:var(--navy);margin:0 0 14px}.split p{color:var(--muted)}
+    .steps{display:grid;gap:14px}.step{display:flex;gap:14px;border-bottom:1px solid var(--line);padding:0 0 14px}.num{flex:0 0 32px;height:32px;border-radius:50%;background:var(--accent);color:var(--navy);font-weight:800;display:grid;place-items:center}
+    .faq{max-width:850px}.faq details{border-bottom:1px solid var(--line);padding:17px 0}.faq summary{font-weight:750;color:var(--navy);cursor:pointer}.faq details p{color:var(--muted);margin:10px 0 0}
+    .cta{background:var(--navy);color:#fff;text-align:center;padding:58px 20px}.cta h2{font-size:2rem;margin:0 0 10px}.cta p{color:#d7e5f2;margin:0 auto 22px;max-width:650px}.cta .btn{background:#fff;color:var(--navy);border-color:#fff}
+    footer{padding:28px 0;background:#0a2747;color:#d3dfeb}.foot{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap}.foot a{color:#fff}.foot p{margin:0;font-size:.9rem}
+    @media(max-width:800px){.hero-grid,.split{grid-template-columns:1fr;gap:28px}.cards{grid-template-columns:repeat(2,1fr)}.hero{padding:54px 0}.navlinks a:not(.btn){display:none}}
+    @media(max-width:540px){.wrap{width:min(100% - 30px,1100px)}.cards{grid-template-columns:1fr}.nav{min-height:66px}.brand{font-size:1rem}.navlinks{gap:0}.hero-panel{padding:20px}section{padding:52px 0}}
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context":"https://schema.org",
+    "@graph":[
+      {
+        "@type":"Organization",
+        "@id":"https://schoolmis-pro.pages.dev/#organization",
+        "name":"School MIS Pro",
+        "url":"https://schoolmis-pro.pages.dev/schools/",
+        "logo":"https://schoolmis-pro.pages.dev/icons/icon-512.png",
+        "parentOrganization":{"@type":"Organization","name":"Almark Tech Solutions","url":"https://almarktechsolutions.co.ke/"}
+      },
+      {
+        "@type":"SoftwareApplication",
+        "@id":"https://schoolmis-pro.pages.dev/schools/#software",
+        "name":"School MIS Pro",
+        "url":"https://schoolmis-pro.pages.dev/schools/",
+        "applicationCategory":"EducationalApplication",
+        "applicationSubCategory":"School management information system",
+        "operatingSystem":"Web, Windows, Android",
+        "inLanguage":"en-KE",
+        "description":"An offline-first school management information system for Kenyan CBC schools, covering learner records, attendance, assessments, fees, SBA reporting and report cards.",
+        "publisher":{"@id":"https://schoolmis-pro.pages.dev/#organization"},
+        "featureList":[
+          "Learner enrolment and school records",
+          "Staff and class-teacher management",
+          "CBC marks and assessment tracking",
+          "Student and staff attendance",
+          "Fee and payment records",
+          "Report cards and class summaries",
+          "School-Based Assessment tools and analytics",
+          "Offline-first operation with optional cloud synchronisation",
+          "Student portal and role-based access"
+        ]
+      },
+      {
+        "@type":"FAQPage",
+        "@id":"https://schoolmis-pro.pages.dev/schools/#faq",
+        "mainEntity":[
+          {"@type":"Question","name":"What is School MIS Pro?","acceptedAnswer":{"@type":"Answer","text":"School MIS Pro is an offline-first School Management Information System for Kenyan schools. It brings learner records, staff, attendance, CBC assessments, fees, reports and School-Based Assessment tools into one application."}},
+          {"@type":"Question","name":"Does School MIS Pro work without internet?","acceptedAnswer":{"@type":"Answer","text":"Yes. The application is designed offline-first. Core school operations can run on the device, while cloud synchronisation is optional for schools that configure it."}},
+          {"@type":"Question","name":"Which school levels and curriculum does it support?","acceptedAnswer":{"@type":"Answer","text":"School MIS Pro is designed for Kenya's Competency-Based Curriculum from primary through Senior School, including grade-aware subjects and Senior School pathway and elective structures."}},
+          {"@type":"Question","name":"Can schools manage attendance, marks and report cards?","acceptedAnswer":{"@type":"Answer","text":"Yes. The system includes learner and staff attendance, CBC marks and achievement levels, class summaries, report cards and School-Based Assessment tools."}},
+          {"@type":"Question","name":"Is cloud sync required?","acceptedAnswer":{"@type":"Answer","text":"No. Cloud sync is optional. Schools can use the offline-first application locally, or configure cloud services when they need synchronisation and multi-school SaaS features."}},
+          {"@type":"Question","name":"Who develops School MIS Pro?","acceptedAnswer":{"@type":"Answer","text":"School MIS Pro is developed by Almark Tech Solutions. Product and company information is available on the Almark Tech Solutions website."}}
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap nav">
+      <a class="brand" href="/schools/" aria-label="School MIS Pro home"><img src="/favicon.svg" width="44" height="44" alt=""><span>School MIS Pro</span></a>
+      <nav class="navlinks" aria-label="Main navigation">
+        <a href="#features">Features</a><a href="#offline">Offline-first</a><a href="#faq">FAQs</a>
+        <a class="btn" href="/">Open School MIS Pro</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">School management for Kenyan schools</div>
+          <h1>School management software built for Kenya’s CBC schools</h1>
+          <p class="lead">School MIS Pro brings everyday school administration into one practical system—from learner records and attendance to CBC assessments, fee tracking and report cards. It is designed to keep working when internet access is unreliable.</p>
+          <div class="actions"><a class="btn" href="/">Open School MIS Pro</a><a class="btn secondary" href="https://almarktechsolutions.co.ke/" target="_blank" rel="noopener">Contact the developer</a></div>
+        </div>
+        <aside class="hero-panel" aria-label="Product highlights">
+          <h2>Core school workflows</h2>
+          <ul class="ticklist">
+            <li><span class="tick" aria-hidden="true">✓</span><span>Learner enrolment and school records</span></li>
+            <li><span class="tick" aria-hidden="true">✓</span><span>Attendance, marks and CBC achievement levels</span></li>
+            <li><span class="tick" aria-hidden="true">✓</span><span>Fees, payment records and reporting</span></li>
+            <li><span class="tick" aria-hidden="true">✓</span><span>School-Based Assessment tools and analytics</span></li>
+            <li><span class="tick" aria-hidden="true">✓</span><span>Offline-first use with optional cloud sync</span></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="section-head"><div class="eyebrow">One connected school workspace</div><h2>Manage the work that keeps a school running</h2><p>School MIS Pro is structured around common Kenyan school administration and CBC workflows, rather than forcing every school into a generic business template.</p></div>
+        <div class="cards">
+          <article class="card"><h3>Learner information</h3><p>Maintain learner profiles, admission details, grade placement and school records in one organised workspace.</p></article>
+          <article class="card"><h3>Staff and class management</h3><p>Organise staff accounts, teacher assignments and class-teacher responsibilities with role-based access.</p></article>
+          <article class="card"><h3>Attendance</h3><p>Record learner and staff attendance and review attendance information for school operations.</p></article>
+          <article class="card"><h3>CBC assessment and marks</h3><p>Record marks and achievement levels, then prepare class summaries and learner progress reports.</p></article>
+          <article class="card"><h3>Fees and payments</h3><p>Keep fee records and payment references together and support school-level financial follow-up.</p></article>
+          <article class="card"><h3>Reports and SBA</h3><p>Generate report cards and class summaries, with School-Based Assessment tools and analytics.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="offline" class="section-soft">
+      <div class="wrap split">
+        <div><div class="eyebrow">Designed for real connectivity conditions</div><h2>Keep working when the internet is unreliable</h2><p>School MIS Pro follows an offline-first approach. Core records and workflows can be used on the device without requiring a constant internet connection. Schools can configure cloud synchronisation when they need shared access or a hosted service.</p><p>This approach helps schools continue day-to-day administration during connectivity interruptions while keeping cloud sync an optional choice.</p></div>
+        <div class="steps">
+          <div class="step"><span class="num">1</span><div><strong>Work locally</strong><br><span>Use the application for routine school operations on the device.</span></div></div>
+          <div class="step"><span class="num">2</span><div><strong>Manage access</strong><br><span>Use role-based access for school staff, learners and platform administration.</span></div></div>
+          <div class="step"><span class="num">3</span><div><strong>Configure cloud when needed</strong><br><span>Enable supported cloud synchronisation for schools that require it.</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap split">
+        <div><div class="eyebrow">CBC-aware school workflows</div><h2>Built around Kenya’s curriculum context</h2><p>The application supports grade-aware learning areas and subjects, CBC achievement levels, and Senior School pathway and elective structures. It also includes School-Based Assessment tools to help schools organise assessment information.</p></div>
+        <div class="card"><h3>From learner record to report</h3><p>Bring together learner information, attendance, assessment results and reporting workflows. Staff access is controlled through application roles and assigned responsibilities.</p><p><a href="#faq">Read common product questions</a></p></div>
+      </div>
+    </section>
+
+    <section id="faq" class="section-soft">
+      <div class="wrap faq">
+        <div class="section-head"><div class="eyebrow">Clear product answers</div><h2>Frequently asked questions about School MIS Pro</h2><p>Short answers about the system, its curriculum focus and how it works.</p></div>
+        <details><summary>What is School MIS Pro?</summary><p>School MIS Pro is an offline-first School Management Information System for Kenyan schools. It brings learner records, staff, attendance, CBC assessments, fees, reports and School-Based Assessment tools into one application.</p></details>
+        <details><summary>Does School MIS Pro work without internet?</summary><p>Yes. The application is designed offline-first. Core school operations can run on the device, while cloud synchronisation is optional for schools that configure it.</p></details>
+        <details><summary>Which school levels and curriculum does it support?</summary><p>School MIS Pro is designed for Kenya's Competency-Based Curriculum from primary through Senior School, including grade-aware subjects and Senior School pathway and elective structures.</p></details>
+        <details><summary>Can schools manage attendance, marks and report cards?</summary><p>Yes. The system includes learner and staff attendance, CBC marks and achievement levels, class summaries, report cards and School-Based Assessment tools.</p></details>
+        <details><summary>Is cloud sync required?</summary><p>No. Cloud sync is optional. Schools can use the offline-first application locally, or configure cloud services when they need synchronisation and multi-school SaaS features.</p></details>
+        <details><summary>Who develops School MIS Pro?</summary><p>School MIS Pro is developed by Almark Tech Solutions. Product and company information is available on the <a href="https://almarktechsolutions.co.ke/" target="_blank" rel="noopener">Almark Tech Solutions website</a>.</p></details>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="wrap"><h2>Explore School MIS Pro</h2><p>Open the application to access the school workspace, student portal or school registration flow.</p><a class="btn" href="/">Open School MIS Pro</a></div>
+    </section>
+  </main>
+  <footer><div class="wrap foot"><p>© <span id="year">2026</span> School MIS Pro · Developed by Almark Tech Solutions.</p><p><a href="https://almarktechsolutions.co.ke/" target="_blank" rel="noopener">Almark Tech Solutions</a> · <a href="/legal/privacy-policy.html">Privacy</a> · <a href="/legal/terms-of-service.html">Terms</a> · <a href="/legal/contact.html">Contact</a></p></div></footer>
+</body>
+</html>
