@@ -921,6 +921,10 @@ describe('School MIS Pro API — end-to-end', () => {
         confirmPassword: 'Passw0rd1'
       });
     assert.equal(archivedReversal.status, 201);
+    const reversalCountBeforeArchive = await withSuperAdminContext(client => client.query(
+      'SELECT count(*)::int AS count FROM payment_reversals WHERE school_id=$1',
+      [SCHOOL_A]
+    ));
 
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
@@ -970,7 +974,10 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(archived.body.archive.alreadyArchived, true);
     assert.ok(archived.body.archive.id);
     assert.ok(archived.body.archive.recordCounts.students >= 1);
-    assert.equal(archived.body.archive.recordCounts.payment_reversals, 1);
+    assert.equal(
+      archived.body.archive.recordCounts.payment_reversals,
+      reversalCountBeforeArchive.rows[0].count
+    );
 
     const duplicateArchive = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
