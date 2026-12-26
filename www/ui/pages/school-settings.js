@@ -7,6 +7,11 @@ import {
 } from './settings-common.js';
 
 import { renderSchoolSubscription } from './school-subscription.js';
+import {
+  getMySchoolDeletionRequest,
+  submitSchoolDeletionRequest,
+} from '../../modules/school-deletion.js';
+import { showToast } from '../components.js';
 
 import {
   submitSubscriptionPayment,
@@ -71,6 +76,57 @@ export async function renderSchoolSettingsPage(user) {
   }
 
   page.appendChild(subscriptionHost);
+
+  if (user.role === 'admin') {
+    const deletionCard = document.createElement('section');
+    deletionCard.className = 'settings-card';
+    deletionCard.innerHTML = `
+      <h3>Request School Data Deletion</h3>
+      <p class="hint">Submit a formal request to close this school's School MIS Pro account and begin the data deletion process. This request is reviewed by the platform administrator within 30 days. No data is deleted when the request is submitted.</p>
+      <label>
+        <span class="field-label">Reason (optional)</span>
+        <textarea data-deletion-reason rows="3" maxlength="2000" placeholder="Tell us why the school is requesting deletion."></textarea>
+      </label>
+      <div data-deletion-status class="hint">Checking deletion request status...</div>
+      <button type="button" class="btn-secondary" data-deletion-submit>Submit deletion request</button>
+    `;
+    const reason = deletionCard.querySelector('[data-deletion-reason]');
+    const status = deletionCard.querySelector('[data-deletion-status]');
+    const submit = deletionCard.querySelector('[data-deletion-submit]');
+    try {
+      const request = await getMySchoolDeletionRequest();
+      if (request && ['requested','notice_period','blocked'].includes(request.status)) {
+        status.textContent = request.status === 'requested'
+          ? `Request submitted on ${new Date(request.requested_at).toLocaleString()}. Processing target: ${new Date(request.processing_due_at).toLocaleDateString()}.`
+          : request.status === 'notice_period'
+            ? `Final notice issued. Access is scheduled to be blocked on ${new Date(request.access_blocked_at).toLocaleString()}.`
+            : 'School access is blocked under this deletion request. Contact support for recovery assistance.';
+        submit.disabled = true;
+        reason.disabled = true;
+      } else if (request?.status === 'restored') {
+        status.textContent = 'The previous deletion request was restored. A new request may be submitted if required.';
+      } else {
+        status.textContent = 'No active deletion request.';
+      }
+    } catch (error) {
+      status.textContent = error.message || 'Deletion request status is unavailable.';
+      submit.disabled = true;
+    }
+    submit.addEventListener('click', async () => {
+      if (!confirm('Submit a formal request to delete this school account? The request will be reviewed by the platform administrator.')) return;
+      submit.disabled = true;
+      try {
+        const result = await submitSchoolDeletionRequest(reason.value.trim());
+        showToast(result.message || 'Deletion request submitted.', 'success');
+        status.textContent = 'Request submitted. The platform administrator has been notified.';
+        reason.disabled = true;
+      } catch (error) {
+        showToast(error.message || 'Unable to submit deletion request.', 'danger');
+        submit.disabled = false;
+      }
+    });
+    page.appendChild(deletionCard);
+  }
 
   renderAttendanceGeofence(page, user, user.schoolId, config || {});
 
