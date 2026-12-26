@@ -29,7 +29,8 @@ function unseal(row) {
     amount: Number(decryptForSchool(row.school_id, amount_enc)),
     reference: reference_enc
       ? decryptForSchool(row.school_id, reference_enc)
-      : ''
+      : '',
+    is_anonymized: Boolean(rest.anonymized_at)
   };
 }
 
@@ -236,11 +237,8 @@ router.get(
     const rows = await withTenantContext(req.tenant, async (client) => {
       if (req.tenant.isSuperAdmin) {
         const { rows: paymentRows } = await client.query(
-          `SELECT p.*
+          `SELECT p.*, (p.anonymized_at IS NOT NULL) AS is_anonymized
              FROM payments p
-             JOIN students s
-               ON s.id = p.student_id
-              AND s.school_id = p.school_id
             ORDER BY p.paid_at DESC
             LIMIT 5000`
         );
@@ -255,11 +253,8 @@ router.get(
       }
 
       const { rows: paymentRows } = await client.query(
-        `SELECT p.*
+        `SELECT p.*, (p.anonymized_at IS NOT NULL) AS is_anonymized
            FROM payments p
-           JOIN students s
-             ON s.id = p.student_id
-            AND s.school_id = p.school_id
           WHERE p.school_id = $1
           ORDER BY p.paid_at DESC
           LIMIT 5000`,
@@ -274,8 +269,8 @@ router.get(
 );
 
 /**
- * Permanently delete a payment.
- * Retains password re-authentication and audit logging.
+ * Permanent deletion is disabled so fee-payment history can be retained
+ * through the recovery window and anonymised without losing ledger facts.
  */
 router.delete(
   '/:id',
@@ -285,11 +280,11 @@ router.delete(
 
     const { confirmPassword } = req.body || {};
 
-    await withTenantContext(req.tenant, async (client) => {
+    const outcome = await withTenantContext(req.tenant, async (client) => {
       const schoolId = req.tenant.schoolId;
 
       if (!schoolId) {
-        throw httpError('A school context is required to delete a payment.', 403);
+        throw httpError('A school context is required to manage payment records.', 403);
       }
 
       const { rows: actingRows } = await client.query(
@@ -319,10 +314,10 @@ router.delete(
       }
 
       const { rows } = await client.query(
-        `DELETE FROM payments
+        `SELECT id FROM payments
           WHERE id = $1
             AND school_id = $2
-          RETURNING school_id`,
+          LIMIT 1`,
         [req.params.id, schoolId]
       );
 
@@ -336,13 +331,20 @@ router.delete(
         [
           schoolId,
           req.user.id,
-          'payment_deleted',
-          JSON.stringify({ paymentId: req.params.id })
+          'payment_delete_blocked',
+          JSON.stringify({ paymentId: req.params.id, reason: 'financial_retention' })
         ]
       );
+
+      return { retained: true };
     });
 
-    res.json({ success: true });
+    res.status(409).json({
+      success: false,
+      code: 'PAYMENT_RETENTION_REQUIRED',
+      error: 'Payment records cannot be permanently deleted. Correct the entry through an approved adjustment or reversal workflow.',
+      ...outcome
+    });
   })
 );
 
