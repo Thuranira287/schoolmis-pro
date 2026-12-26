@@ -63,8 +63,7 @@ function renderLogin() {
   form.className = 'login-form';
   form.innerHTML = `
     <div class="login-brand">
-      <img class="login-logo" src="icons/icon-192.png" alt="" width="42" height="42" onerror="this.style.display='none'; this.nextElementSibling.style.display='grid'">
-      <img class="login-logo login-logo-fallback" src="assets/logo.png" alt="School MIS Pro logo" width="42" height="42" style="display:none" onerror="this.style.display='none'">
+      <img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48">
       <span>SchoolMIS <strong>Pro</strong></span>
     </div>
     <p class="login-eyebrow">SCHOOL MANAGEMENT PLATFORM</p>
@@ -138,7 +137,7 @@ async function renderRegisterSchool() {
   const form = document.createElement('form');
   form.className = 'login-form';
   form.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>SchoolMIS <strong>Pro</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>SchoolMIS <strong>Pro</strong></span></div>
     <h1>Register your school</h1>
     <p class="login-subtitle">Starts a 14-day trial. The cloud API is loaded automatically from the server configuration.</p>
     <label>School name<input name="schoolName" required></label>
@@ -206,7 +205,7 @@ function renderStudentPortalHome() {
   const box = document.createElement('div');
   box.className = 'login-form';
   box.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>SchoolMIS <strong>Pro</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>SchoolMIS <strong>Pro</strong></span></div>
     <h1>Student portal</h1>
     <p class="login-subtitle">No school access key needed. Verify your details, then set an email and password for next time.</p>
     <button type="button" class="btn-primary" id="stu-claim">I am a new student — verify me</button>
@@ -227,7 +226,7 @@ function renderStudentClaim() {
   const form = document.createElement('form');
   form.className = 'login-form';
   form.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>Student <strong>verify</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>Student <strong>verify</strong></span></div>
     <h1>Verify learner</h1>
     <p class="login-subtitle">Use the same full name and numbers as on the school register.</p>
     <label>Full name<input name="fullName" required placeholder="e.g. Susan Mwende" autocomplete="name"></label>
@@ -261,7 +260,7 @@ function renderStudentSetupAccount(claim) {
   const form = document.createElement('form');
   form.className = 'login-form';
   form.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>Create <strong>account</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>Create <strong>account</strong></span></div>
     <h1>Set email & password</h1>
     <p class="login-subtitle">${claim.fullName} · ${claim.schoolName}${claim.admNo ? ' · Adm ' + claim.admNo : ''}</p>
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
@@ -302,7 +301,7 @@ function renderStudentLogin() {
   const form = document.createElement('form');
   form.className = 'login-form';
   form.innerHTML = `
-    <div class="login-brand"><div class="login-mark">S</div><span>Student <strong>sign in</strong></span></div>
+    <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>Student <strong>sign in</strong></span></div>
     <h1>Student login</h1>
     <p class="login-subtitle">Use the email and password you created. No school access key.</p>
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
@@ -595,7 +594,7 @@ function renderBillingLock(user, entitlement) {
   wrap.className = 'login-wrapper';
   wrap.innerHTML = `
     <div class="login-form">
-      <div class="login-brand"><div class="login-mark">S</div><span>SchoolMIS <strong>Pro</strong></span></div>
+      <div class="login-brand"><img class="login-logo" src="/assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>SchoolMIS <strong>Pro</strong></span></div>
       <h1>Subscription required</h1>
       <p class="login-subtitle">Your school trial or paid plan has expired (or no valid licence was found). Disconnecting from the internet cannot extend access.</p>
       <p class="hint">Reason: ${entitlement.reason || 'expired'}${entitlement.expiresAt ? ` · Ended ${new Date(entitlement.expiresAt).toLocaleDateString()}` : ''}</p>
