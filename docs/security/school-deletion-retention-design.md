@@ -37,9 +37,16 @@ The current schema contains these material dependencies:
 
 The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard. A read-only starting-point inventory is now available at `server/db/diagnostics/school-deletion-catalog-audit.sql`; it reports relevant FK edges, tenant-owned columns, RLS state/policies, and triggers on the immutable subscription audit table. It is diagnostic only, does not inspect row contents, and is not yet wired into a purge guard. Run it first against a non-production database using a read-only role.
 
-## Recovery-window timing
+## Recovery-window timing correction
 
-The one-year recovery period begins when the encrypted archive is successfully created, not when Super Admin starts the three-day notice. Initiation records the access-block deadline and leaves the recovery expiry unset. Archive creation then sets both the request and school expiry timestamps from the archive row's `created_at + interval '1 year'`. Repeated archive calls derive the same fixed deadline. The integration test seeds an already-expired provisional deadline before the worker runs and verifies that archive creation establishes the full year.
+The one-year recovery deadline must be measured from the successful encrypted archive creation timestamp, not from the earlier Super Admin initiation timestamp. The three-day access notice and the one-year recovery period are separate clocks.
+
+- Initiating deletion records the three-day access-block deadline and leaves the recovery deadline unset.
+- The archive transaction creates the encrypted snapshot, then sets both `school_deletion_requests.recovery_expires_at` and `schools.deletion_recovery_expires_at` to `school_deletion_archives.created_at + interval '1 year'`.
+- Re-running the archive endpoint derives the same deadline from the existing archive timestamp; it does not extend the recovery window.
+- If archive creation is delayed, the recovery year still starts only when the archive exists. This prevents worker delays from shortening the promised recovery period.
+- A test deliberately seeds an already-expired provisional deadline before the archive worker runs, then verifies that both persisted deadlines equal exactly one year after archive creation.
+- No anonymisation, purge, or archive-disposal worker is included in this change.
 
 ## Required retention model
 
@@ -52,6 +59,34 @@ The one-year recovery period begins when the encrypted archive is successfully c
 7. **Event payload review:** Audit `subscription_audit_events.event_data` and all event writers. Since rows are immutable, any personal data already embedded in `event_data` cannot be retroactively anonymized without violating the append-only guarantee. New events must not place unnecessary names, emails, phone numbers, credentials, or raw payment identifiers in JSON.
 8. **Operational purge:** Purge only the explicitly approved school operational tables, in dependency order, after catalog-based FK checks. Keep platform-wide `subscription_plan_prices` untouched.
 9. **Archive disposal:** After the recovery period and a verified successful purge, archive ciphertext may be disposed of only under a separately approved retention schedule. Keep non-identifying deletion audit metadata as required.
+
+## Fee-ledger migration design (isolated proposal)
+
+The separate branch `feature/anonymised-fee-ledger-design` contains a candidate PostgreSQL migration and integration coverage. It is a proposal for review and CI only; it has not been merged, applied to production, or connected to a purge worker.
+
+- The candidate migration makes `payments.student_id` nullable and changes its foreign key to **ON DELETE RESTRICT**. This intentionally prevents student deletion while an identifiable payment still references that student. It does not automatically null the FK or silently orphan a payment.
+- It adds `anonymized_at` and `anonymization_version`, with a database check requiring a versioned anonymised row to have `student_id`, `recorded_by`, and `reference_enc` all null. Partial anonymisation is rejected.
+- The proposed anonymisation preserves `school_id`, encrypted `amount_enc`, `method`, `term`, and `paid_at`. It removes the student, staff-actor, and payment-reference links. The encrypted amount remains decryptable only with the existing school-derived payment key; `DATA_ENCRYPTION_KEY` and the stable school ID must therefore remain available for the retained ledger or a separately reviewed re-encryption must be completed.
+- The school-wide `GET /payments` register no longer inner-joins students, so anonymised ledger rows remain visible and are explicitly marked. The student-specific statement continues to return only payments still linked to that student.
+- The existing server `DELETE /payments/:id` endpoint is changed in the proposal to return HTTP 409 (`PAYMENT_RETENTION_REQUIRED`) after password re-authentication, write a minimal denial audit event, and leave the payment row untouched. A correction/reversal workflow is still needed for erroneous payments; permanent deletion is not an accounting correction.
+- This does not implement the one-year scheduler, the anonymisation operation, archive disposal, or school purge. It does not change existing RLS policies, tenant middleware/context, or subscription audit triggers.
+- The browser's offline IndexedDB payment module is separate from this server endpoint and is not changed by this proposal. Its deletion/reporting behavior requires a separately scoped offline-retention decision before the same guarantee can be made across offline-only schools.
+
+Candidate PostgreSQL tests cover the nullable FK and RESTRICT action, anonymisation metadata columns and consistency check, preservation of encrypted amount/financial fields in the school register, visibility of anonymised rows, and rejection of the existing permanent-delete request without removing its row. CI results must be checked on the proposal branch before considering adoption.
+
+## Reversal-ledger retention dependency
+
+The archive allowlist now includes `payment_reversals`, and restore inserts those rows after their referenced `payments` rows. This is necessary because reversal entries are part of the retained accounting history and reference their original payment through a restrictive same-school foreign key. Archive metadata records the reversal row count.
+
+### Payment reversal actor attribution
+
+New reversal rows use a random `actor_ref` and leave `actor_user_id` null. The corresponding staff UUID is encrypted with the existing school-scoped payment encryption helper in `payment_reversal_actor_identity`. The mapping is tenant-scoped, included in encrypted school archives, and restored after the immutable reversal ledger. The mapping can be erased independently without changing reversal facts.
+
+The additive migration `20261230_payment_reversal_actor_identity.sql` preserves legacy rows as-is. Historical rows with `actor_user_id` populated and `actor_ref` null remain an explicit legacy exception: they cannot be anonymised without an independently approved, versioned ledger-reconstruction decision. Do not update or delete immutable reversal rows.
+
+The server creates the reversal and encrypted mapping in the same transaction. The related `payment_reversed` audit-log row stores a NULL `user_id` and the non-identifying `actor_ref` in metadata, so it does not leave a second direct staff-UUID link to the reversal. Idempotent retries resolve the actor through the mapping; missing mappings fail closed rather than being silently recreated. The one-year recovery archive retains mappings so attribution remains recoverable throughout the recovery period.
+
+Mapping erasure is not yet scheduled or exposed through an endpoint. The new table has SELECT and INSERT policies for the owning tenant, no UPDATE policy, and a DELETE policy that requires both Super Admin context and the transaction-local `app.allow_payment_actor_mapping_erase=true` guard. Tenant contexts cannot erase mappings. A future separately authorised post-recovery operation must set that guard only after expiry checks, archive authentication, dry-run counts, tenant ownership validation, legal-hold checks, and second Super Admin confirmation.
 
 ## Mandatory pre-purge checks
 
@@ -81,3 +116,54 @@ This review does not:
 - change or bypass append-only audit triggers;
 - implement a purge, anonymization job, or production migration;
 - authorize production execution, deployment, or PR merge.
+
+
+### Offline payment-ledger safeguard (candidate follow-up)
+
+The browser IndexedDB payment module is a separate execution path from the server API. The candidate follow-up blocks local physical deletion, records a `payment_delete_blocked` audit event, and surfaces anonymised entries in a separate school-register section without learner/staff/reference columns. Anonymised rows are not editable and remain excluded from student-specific payment statements. This is not an offline-to-server sync or cross-device reconciliation solution; local IndexedDB records remain device-local and must not be treated as the canonical retained ledger.
+
+## Payment correction and reversal implementation
+
+The preferred method is an append-only, partial-capable reversal ledger. Original receipt rows remain unchanged. A full correction is recorded as a full reversal followed by a new corrected receipt; a refund is explicitly distinguished from a void or data-entry correction.
+
+### Implemented server-side contract
+
+- New candidate migration: `20261228_payment_reversals.sql`.
+- New `payment_reversals` table stores an opaque payment reference, school ID, encrypted reversal amount, controlled reversal type/reason codes, actor UUID, idempotency UUID, and timestamp.
+- Composite foreign key binds each reversal to a payment in the same school. The foreign key is restrictive.
+- The new table has its own RLS ENABLE/FORCE and tenant-isolation policy. No existing RLS policy, tenant middleware/context, or existing audit trigger was changed.
+- Database trigger rejects UPDATE and DELETE on reversal entries. A second trigger protects original payment facts from changes after the first reversal; only the one-way complete anonymisation transition and sync metadata updates remain possible. The offline edit module also refuses edits to reversed or pending-reversal receipts. Corrections to a reversal require a separately authorised compensating entry; no mutation endpoint is provided.
+- API: `POST /payments/:id/reversals`. Requires the dedicated `payments.reverse` permission, active school context, password re-authentication, a UUID idempotency key, positive KES amount to two decimal places, and controlled type/reason codes.
+- Only Principal and Accountant receive `payments.reverse`; school Admin, Deputy Principal, Teacher, Student, and Super Admin do not.
+- Partial reversals are supported for refunds. Void and correction entries must reverse the full remaining balance. The server locks the original payment row, decrypts the original amount and existing reversal amounts inside the tenant transaction, and rejects a reversal above the remaining balance. Concurrent requests serialize on the original row.
+- Repeating an identical request from the same actor with the same idempotency key returns the original reversal instead of inserting a duplicate. Reusing the key with different request data or from another actor returns conflict.
+- Reversal amounts are encrypted using the existing school payment encryption helper. Audit metadata contains IDs, type, reason code, and anonymised flag only; it does not contain plaintext amounts, references, or free-text notes.
+- Anonymised payments can be reversed using their opaque payment UUID. The reversal does not reintroduce learner, guardian, staff, or reference identifiers.
+- Payment register and student-payment API responses now include reversal entries, `reversed_amount`, and `net_amount`. Anonymised rows remain excluded from student-specific statements.
+- Fee balance calculation and dashboard collection totals prefer net amount when reversal metadata is supplied, while legacy/offline records without reversal metadata continue to use their original amount.
+
+### Online-only application behavior and rollout boundary
+
+The payment register now exposes a reversal action to Principal and Accountant accounts. It requires an active cloud connection and verifies that the cloud token belongs to the same user, role, and school as the current application session. The request is sent to the server; no reversal is written to IndexedDB while offline. The client persists a pending request's idempotency key before sending it, so an interrupted request can be retried safely after closing/reopening the modal. Definite HTTP rejections clear that pending marker; network/5xx failures retain it for safe retry. After a successful server response, the client refreshes and caches the server-derived reversal summary while preserving the original local receipt fields. If that summary refresh fails, the committed server result is still reported as successful and the next online refresh can reconcile the display.
+
+The browser's IndexedDB payment data remains a device-local cache, not the canonical financial ledger. Staff must not attempt reversals offline. The candidate migration and server code are not deployed merely because they exist in this draft PR; review and apply the migration through the approved deployment process before enabling this feature for schools.
+
+### Required verification
+
+- PostgreSQL integration tests cover partial then full reversal, idempotent replay, over-reversal rejection, concurrent over-reversal protection, original payment immutability, append-only reversal rows, permission restriction, and reversal of an anonymised payment.
+- Fee-report unit tests verify balances use net paid amounts and preserve legacy records.
+- CI must run against an isolated PostgreSQL test database with the restricted application role.
+- No production migration, purge, archive disposal, or deployment is part of this implementation.
+
+### Atomic corrected-receipt workflow
+
+The correction path now creates the replacement receipt and its full remaining-balance correction reversal inside the same tenant-scoped PostgreSQL transaction.
+
+- A correction request must include a replacement amount, method, term, and optional reference. The replacement remains linked to the same learner as the original receipt; the workflow does not silently transfer a receipt to another learner.
+- The original payment row is locked before balance calculation. The replacement receipt is inserted first with an immutable `corrects_payment_id` link, then the append-only reversal is inserted with the matching `replacement_payment_id`. A database trigger verifies that both links point to one another.
+- The migration adds restrictive same-school foreign keys and a unique replacement-per-source constraint. Deleting either linked receipt is prevented by the restrictive references; the source link cannot be retargeted.
+- Both inserts and the audit event commit or roll back together. A failure cannot leave only the replacement or only the correction reversal.
+- Idempotent retries verify the replacement receipt's amount, method, term, and decrypted reference, then return the original replacement ID without creating another receipt.
+- The UI captures corrected receipt details and caches the new server-authoritative receipt locally after success. The local cache remains non-canonical; the server ledger remains authoritative.
+- Anonymised or unlinked retained payments cannot be corrected into learner-linked receipts. Refund and void remain available where permitted; an anonymised correction requires a separately designed non-identifying replacement workflow.
+- This remains a candidate migration and draft PR change. It has not been applied to production.
