@@ -66,7 +66,31 @@ export async function createSchoolArchive(client, requestId) {
     const e = new Error('Archive creation is permitted only after the access-block deadline.'); e.statusCode=409; throw e;
   }
   const existing = await client.query('SELECT id,created_at,record_counts FROM school_deletion_archives WHERE request_id=$1',[requestId]);
-  if (existing.rows[0]) return { id: existing.rows[0].id, createdAt: existing.rows[0].created_at, recordCounts: existing.rows[0].record_counts, alreadyArchived:true };
+  if (existing.rows[0]) {
+    const archive = existing.rows[0];
+    const deadline = await client.query(
+      `UPDATE school_deletion_requests r
+          SET recovery_expires_at = a.created_at + interval '1 year',
+              updated_at = now()
+         FROM school_deletion_archives a
+        WHERE r.id = $1
+          AND a.request_id = r.id
+        RETURNING r.recovery_expires_at`,
+      [requestId]
+    );
+    await client.query(
+      `UPDATE schools SET deletion_recovery_expires_at = $2
+        WHERE admin_key = $1`,
+      [request.school_id, deadline.rows[0].recovery_expires_at]
+    );
+    return {
+      id: archive.id,
+      createdAt: archive.created_at,
+      recoveryExpiresAt: deadline.rows[0].recovery_expires_at,
+      recordCounts: archive.record_counts,
+      alreadyArchived: true
+    };
+  }
 
   const snapshot={formatVersion:1,schoolId:request.school_id,requestId,tables:{}};
   const counts={};
@@ -81,12 +105,36 @@ export async function createSchoolArchive(client, requestId) {
      VALUES($1,$2,'archive-v1',$3,$4,$5,$6::jsonb) RETURNING id,created_at`,
     [requestId,request.school_id,encrypted.iv,encrypted.authTag,encrypted.ciphertext,JSON.stringify(counts)]
   );
+  const deadline = await client.query(
+    `UPDATE school_deletion_requests r
+        SET recovery_expires_at = a.created_at + interval '1 year',
+            updated_at = now()
+       FROM school_deletion_archives a
+      WHERE r.id = $1
+        AND a.request_id = r.id
+      RETURNING r.recovery_expires_at`,
+    [requestId]
+  );
+  await client.query(
+    `UPDATE schools SET deletion_recovery_expires_at = $2
+      WHERE admin_key = $1`,
+    [request.school_id, deadline.rows[0].recovery_expires_at]
+  );
   await client.query(
     `INSERT INTO school_deletion_audit(school_id,request_id,event_type,event_data)
      VALUES($1,$2,'encrypted_archive_created',$3::jsonb)`,
-    [request.school_id,requestId,JSON.stringify({archiveId:inserted.rows[0].id,recordCounts:counts})]
+    [request.school_id,requestId,JSON.stringify({
+      archiveId: inserted.rows[0].id,
+      recordCounts: counts,
+      recoveryExpiresAt: deadline.rows[0].recovery_expires_at
+    })]
   );
-  return {id:inserted.rows[0].id,createdAt:inserted.rows[0].created_at,recordCounts:counts};
+  return {
+    id: inserted.rows[0].id,
+    createdAt: inserted.rows[0].created_at,
+    recoveryExpiresAt: deadline.rows[0].recovery_expires_at,
+    recordCounts: counts
+  };
 }
 
 export async function restoreSchoolArchive(client,requestId,actorUserId) {
