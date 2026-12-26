@@ -117,6 +117,7 @@ function renderLogin() {
   footer.innerHTML = `
     <p>&copy; ${year} <a href="https://almarktechsolutions.co.ke" target="_blank" rel="noopener">Almark Tech Solutions</a>. All rights reserved.</p>
     <nav>
+      <a href="/schools/">Product overview</a>
       <a href="legal/about.html">About</a>
       <a href="legal/privacy-policy.html">Privacy Policy</a>
       <a href="legal/terms-of-service.html">Terms of Service</a>
