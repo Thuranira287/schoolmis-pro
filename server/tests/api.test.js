@@ -506,6 +506,88 @@ describe('School MIS Pro API — end-to-end', () => {
     ));
   });
 
+  test('full payment correction atomically creates and links one replacement receipt', async () => {
+    const created = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 5000,
+        method: 'cash',
+        reference: 'CORRECTION-ORIGINAL',
+        term: 'Term 1 2027'
+      });
+    assert.equal(created.status, 201);
+
+    const correctionRequest = {
+      amount: 5000,
+      reversalType: 'correction',
+      reasonCode: 'data_entry_error',
+      replacementPayment: {
+        amount: 4200,
+        method: 'mpesa',
+        reference: 'CORRECTION-REPLACEMENT',
+        term: 'Term 2 2027'
+      },
+      idempotencyKey: 'abababab-abab-4bab-8bab-abababababab',
+      confirmPassword: 'Passw0rd1'
+    };
+
+    const corrected = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send(correctionRequest);
+    assert.equal(corrected.status, 201);
+    assert.equal(corrected.body.reversal.reversal_type, 'correction');
+    assert.equal(corrected.body.replacementPayment.amount, 4200);
+    assert.equal(corrected.body.replacementPayment.method, 'mpesa');
+    assert.equal(corrected.body.replacementPayment.corrects_payment_id, created.body.id);
+    assert.equal(
+      corrected.body.reversal.replacement_payment_id,
+      corrected.body.replacementPayment.id
+    );
+
+    const replay = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send(correctionRequest);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.idempotentReplay, true);
+    assert.equal(
+      replay.body.replacementPayment.id,
+      corrected.body.replacementPayment.id
+    );
+
+    const linked = await withSuperAdminContext(client => client.query(
+      `SELECT p.id, p.student_id, p.corrects_payment_id, p.amount_enc,
+              r.replacement_payment_id, r.reversal_type
+         FROM payments p
+         JOIN payment_reversals r
+           ON r.school_id = p.school_id
+          AND r.payment_id = p.corrects_payment_id
+        WHERE p.id = $1 AND p.school_id = $2`,
+      [corrected.body.replacementPayment.id, SCHOOL_A]
+    ));
+    assert.equal(linked.rows.length, 1);
+    assert.equal(linked.rows[0].student_id, studentAId);
+    assert.equal(linked.rows[0].corrects_payment_id, created.body.id);
+    assert.equal(linked.rows[0].replacement_payment_id, corrected.body.replacementPayment.id);
+    assert.equal(linked.rows[0].reversal_type, 'correction');
+
+    const replacementCount = await withSuperAdminContext(client => client.query(
+      'SELECT count(*)::int AS count FROM payments WHERE school_id=$1 AND corrects_payment_id=$2',
+      [SCHOOL_A, created.body.id]
+    ));
+    assert.equal(replacementCount.rows[0].count, 1);
+
+    await assert.rejects(() => withSuperAdminContext(client =>
+      client.query(
+        'UPDATE payments SET corrects_payment_id=NULL WHERE id=$1',
+        [corrected.body.replacementPayment.id]
+      )
+    ));
+  });
+
   test('only Principal and Accountant have the payment reversal capability', () => {
     assert.equal(hasPermission({ role: 'principal' }, 'payments', 'reverse'), true);
     assert.equal(hasPermission({ role: 'accountant' }, 'payments', 'reverse'), true);
