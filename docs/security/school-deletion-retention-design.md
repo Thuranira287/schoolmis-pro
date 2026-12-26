@@ -37,6 +37,10 @@ The current schema contains these material dependencies:
 
 The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard. A read-only starting-point inventory is now available at `server/db/diagnostics/school-deletion-catalog-audit.sql`; it reports relevant FK edges, tenant-owned columns, RLS state/policies, and triggers on the immutable subscription audit table. It is diagnostic only, does not inspect row contents, and is not yet wired into a purge guard. Run it first against a non-production database using a read-only role.
 
+## Recovery-window timing
+
+The one-year recovery period begins when the encrypted archive is successfully created, not when Super Admin starts the three-day notice. Initiation records the access-block deadline and leaves the recovery expiry unset. Archive creation then sets both the request and school expiry timestamps from the archive row's `created_at + interval '1 year'`. Repeated archive calls derive the same fixed deadline. The integration test seeds an already-expired provisional deadline before the worker runs and verifies that archive creation establishes the full year.
+
 ## Required retention model
 
 1. **Recovery window:** Retain the encrypted archive and its decryption key/version for the full one-year recovery period. Never purge while recovery is available.
