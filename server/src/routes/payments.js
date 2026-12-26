@@ -21,6 +21,48 @@ function httpError(message, statusCode) {
   return error;
 }
 
+
+async function withReversalSummary(client, payments) {
+  if (!payments.length) return payments;
+  const paymentIds = payments.map(payment => payment.id);
+  const { rows: reversalRows } = await client.query(
+    `SELECT id, payment_id, amount_enc, reversal_type, reason_code, created_at
+       FROM payment_reversals
+      WHERE school_id = $1
+        AND payment_id = ANY($2::uuid[])
+      ORDER BY created_at ASC, id ASC`,
+    [payments[0].school_id, paymentIds]
+  );
+
+  const byPayment = new Map();
+  for (const row of reversalRows) {
+    const amount = Number(decryptForSchool(payments[0].school_id, row.amount_enc));
+    const entry = {
+      id: row.id,
+      payment_id: row.payment_id,
+      amount,
+      reversal_type: row.reversal_type,
+      reason_code: row.reason_code,
+      created_at: row.created_at
+    };
+    const list = byPayment.get(row.payment_id) || [];
+    list.push(entry);
+    byPayment.set(row.payment_id, list);
+  }
+
+  return payments.map(payment => {
+    const reversals = byPayment.get(payment.id) || [];
+    const originalCents = Math.round(Number(decryptForSchool(payment.school_id, payment.amount_enc)) * 100);
+    const reversedCents = reversals.reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+    return {
+      ...payment,
+      reversals,
+      reversed_amount: reversedCents / 100,
+      net_amount: (originalCents - reversedCents) / 100
+    };
+  });
+}
+
 function unseal(row) {
   const { amount_enc, reference_enc, ...rest } = row;
 
@@ -215,7 +257,7 @@ router.get(
         params
       );
 
-      return paymentRows;
+      return withReversalSummary(client, paymentRows);
     });
 
     res.json(rows.map(unseal));
@@ -243,7 +285,7 @@ router.get(
             LIMIT 5000`
         );
 
-        return paymentRows;
+        return withReversalSummary(client, paymentRows);
       }
 
       const schoolId = req.tenant.schoolId;
@@ -261,10 +303,159 @@ router.get(
         [schoolId]
       );
 
-      return paymentRows;
+      return withReversalSummary(client, paymentRows);
     });
 
     res.json(rows.map(unseal));
+  })
+);
+
+
+/**
+ * Append a partial or full reversal without changing the original receipt.
+ * The locked payment row serializes competing reversals for this receipt.
+ */
+router.post(
+  '/:id/reversals',
+  requirePermission('payments', 'reverse'),
+  asyncHandler(async (req, res) => {
+    if (req.user.role === 'super_admin') denySuperAdminWrite();
+
+    const { amount, reversalType, reasonCode, confirmPassword, idempotencyKey } = req.body || {};
+    const numericAmount = Number(amount);
+    const amountCents = Math.round(numericAmount * 100);
+    const allowedTypes = new Set(['refund', 'void', 'correction']);
+    const allowedReasons = new Set([
+      'duplicate_receipt', 'incorrect_amount', 'overpayment',
+      'service_cancelled', 'data_entry_error', 'other'
+    ]);
+
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 ||
+        !Number.isSafeInteger(amountCents) ||
+        Math.abs(numericAmount * 100 - amountCents) > 0.000001 ||
+        numericAmount > MAX_REASONABLE_AMOUNT) {
+      throw httpError('Enter a valid reversal amount in KES, to a maximum of two decimal places.', 400);
+    }
+    if (!allowedTypes.has(reversalType) || !allowedReasons.has(reasonCode)) {
+      throw httpError('Select a valid reversal type and reason code.', 400);
+    }
+    if (typeof idempotencyKey !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      throw httpError('A valid UUID idempotencyKey is required.', 400);
+    }
+
+    const outcome = await withTenantContext(req.tenant, async (client) => {
+      const schoolId = req.tenant.schoolId;
+      if (!schoolId) throw httpError('A school context is required to reverse a payment.', 403);
+
+      const { rows: actingRows } = await client.query(
+        `SELECT password_salt, password_hash
+           FROM users
+          WHERE id = $1 AND school_id = $2 AND active = TRUE
+          LIMIT 1`,
+        [req.user.id, schoolId]
+      );
+      const acting = actingRows[0];
+      if (!acting || !verifyPassword(
+        typeof confirmPassword === 'string' ? confirmPassword : '',
+        acting.password_salt,
+        acting.password_hash
+      )) {
+        await client.query(
+          `INSERT INTO audit_logs (school_id, user_id, action, meta)
+           VALUES ($1, $2, 'payment_reversal_reauth_failed', $3)`,
+          [schoolId, req.user.id, JSON.stringify({ paymentId: req.params.id })]
+        );
+        throw httpError('Password confirmation failed — no reversal was recorded.', 401);
+      }
+
+      const { rows: paymentRows } = await client.query(
+        `SELECT id, school_id, amount_enc, anonymized_at
+           FROM payments
+          WHERE id = $1 AND school_id = $2
+          FOR UPDATE`,
+        [req.params.id, schoolId]
+      );
+      const payment = paymentRows[0];
+      if (!payment) throw httpError('Payment not found.', 404);
+
+      const { rows: priorRequests } = await client.query(
+        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, created_at
+           FROM payment_reversals
+          WHERE school_id = $1 AND idempotency_key = $2
+          LIMIT 1`,
+        [schoolId, idempotencyKey]
+      );
+      if (priorRequests.length) {
+        const prior = priorRequests[0];
+        const priorAmountCents = Math.round(Number(decryptForSchool(schoolId, prior.amount_enc)) * 100);
+        if (prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
+            prior.reversal_type !== reversalType || prior.reason_code !== reasonCode) {
+          throw httpError('This idempotency key was already used for a different reversal request.', 409);
+        }
+        return { reversal: {
+          id: prior.id, payment_id: prior.payment_id, amount: priorAmountCents / 100,
+          reversal_type: prior.reversal_type, reason_code: prior.reason_code,
+          created_at: prior.created_at
+        }, idempotentReplay: true };
+      }
+
+      const originalCents = Math.round(Number(decryptForSchool(schoolId, payment.amount_enc)) * 100);
+      const { rows: priorReversals } = await client.query(
+        `SELECT amount_enc FROM payment_reversals
+          WHERE school_id = $1 AND payment_id = $2`,
+        [schoolId, payment.id]
+      );
+      const reversedCents = priorReversals.reduce(
+        (sum, row) => sum + Math.round(Number(decryptForSchool(schoolId, row.amount_enc)) * 100),
+        0
+      );
+      const remainingCents = originalCents - reversedCents;
+      if (amountCents > remainingCents) {
+        throw httpError(
+          `Reversal exceeds the remaining refundable balance of KES ${(remainingCents / 100).toFixed(2)}.`,
+          409
+        );
+      }
+
+      const { rows } = await client.query(
+        `INSERT INTO payment_reversals
+          (school_id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, idempotency_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, payment_id, amount_enc, reversal_type, reason_code, created_at`,
+        [
+          schoolId, payment.id,
+          encryptForSchool(schoolId, (amountCents / 100).toFixed(2)),
+          reversalType, reasonCode, req.user.id, idempotencyKey
+        ]
+      );
+      const reversal = rows[0];
+      await client.query(
+        `INSERT INTO audit_logs (school_id, user_id, action, meta)
+         VALUES ($1, $2, 'payment_reversed', $3)`,
+        [schoolId, req.user.id, JSON.stringify({
+          paymentId: payment.id,
+          reversalId: reversal.id,
+          reversalType,
+          reasonCode,
+          anonymizedPayment: Boolean(payment.anonymized_at)
+        })]
+      );
+
+      return { reversal: {
+        id: reversal.id,
+        payment_id: reversal.payment_id,
+        amount: amountCents / 100,
+        reversal_type: reversal.reversal_type,
+        reason_code: reversal.reason_code,
+        created_at: reversal.created_at
+      }, idempotentReplay: false };
+    });
+
+    res.status(outcome.idempotentReplay ? 200 : 201).json({
+      success: true,
+      ...outcome
+    });
   })
 );
 
