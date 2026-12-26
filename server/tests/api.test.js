@@ -425,6 +425,24 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(first.status, 201);
     assert.equal(first.body.reversal.amount, 1500);
 
+    const actorLedger = await withSuperAdminContext(client => client.query(
+      `SELECT r.actor_user_id, r.actor_ref, m.actor_user_id_enc
+         FROM payment_reversals r
+         JOIN payment_reversal_actor_identity m
+           ON m.school_id = r.school_id AND m.actor_ref = r.actor_ref
+        WHERE r.id = $1 AND r.school_id = $2`,
+      [first.body.reversal.id, SCHOOL_A]
+    ));
+    assert.equal(actorLedger.rows.length, 1);
+    assert.equal(actorLedger.rows[0].actor_user_id, null);
+    assert.ok(actorLedger.rows[0].actor_ref);
+    assert.notEqual(actorLedger.rows[0].actor_user_id_enc, accountantUserId);
+    const { decryptForSchool } = await import('../src/utils/encryption.js');
+    assert.equal(
+      decryptForSchool(SCHOOL_A, actorLedger.rows[0].actor_user_id_enc),
+      accountantUserId
+    );
+
     const replay = await request(app)
       .post(`/payments/${created.body.id}/reversals`)
       .set('Authorization', `Bearer ${accountantToken}`)
@@ -504,6 +522,17 @@ describe('School MIS Pro API — end-to-end', () => {
     await assert.rejects(() => withSuperAdminContext(client =>
       client.query('DELETE FROM payment_reversals WHERE id=$1', [first.body.reversal.id])
     ));
+
+    await withSuperAdminContext(client => client.query(
+      'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
+      [SCHOOL_A, actorLedger.rows[0].actor_ref]
+    ));
+    const retainedReversal = await withSuperAdminContext(client => client.query(
+      'SELECT actor_user_id, actor_ref, amount_enc FROM payment_reversals WHERE id=$1',
+      [first.body.reversal.id]
+    ));
+    assert.equal(retainedReversal.rows[0].actor_user_id, null);
+    assert.equal(retainedReversal.rows[0].actor_ref, actorLedger.rows[0].actor_ref);
   });
 
   test('full payment correction atomically creates and links one replacement receipt', async () => {
