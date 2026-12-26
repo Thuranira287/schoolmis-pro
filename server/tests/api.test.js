@@ -1110,7 +1110,14 @@ describe('School MIS Pro API — end-to-end', () => {
       [archivedReversal.body.reversal.id, SCHOOL_A]
     ));
     assert.equal(recoveredReversalActor.rows.length, 1);
-    assert.ok(decryptRecoveredActor(SCHOOL_A, recoveredActorMap.rows[0].actor_user_id_enc));
+    const archivedActorAccount = await withSuperAdminContext(client => client.query(
+      'SELECT id FROM users WHERE email=$1 AND school_id=$2 LIMIT 1',
+      ['accountant@api.test', SCHOOL_A]
+    ));
+    assert.equal(
+      decryptRecoveredActor(SCHOOL_A, recoveredActorMap.rows[0].actor_user_id_enc),
+      archivedActorAccount.rows[0].id
+    );
     const recoveredGuardian = await withSuperAdminContext(client => client.query(
       'SELECT name,phone FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
     ));
