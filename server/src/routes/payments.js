@@ -365,7 +365,7 @@ router.post(
            VALUES ($1, $2, 'payment_reversal_reauth_failed', $3)`,
           [schoolId, req.user.id, JSON.stringify({ paymentId: req.params.id })]
         );
-        throw httpError('Password confirmation failed — no reversal was recorded.', 401);
+        return { reauthFailed: true };
       }
 
       const { rows: paymentRows } = await client.query(
@@ -450,6 +450,13 @@ router.post(
         created_at: reversal.created_at
       }, idempotentReplay: false };
     });
+
+    if (outcome.reauthFailed) {
+      return res.status(401).json({
+        success: false,
+        error: 'Password confirmation failed — no reversal was recorded.'
+      });
+    }
 
     res.status(outcome.idempotentReplay ? 200 : 201).json({
       success: true,
