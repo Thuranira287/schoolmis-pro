@@ -35,7 +35,7 @@ The current schema contains these material dependencies:
 | `platform_notifications.school_id` | `schools.admin_key` (`ON DELETE SET NULL`) | Notifications can outlive the school, but should be reviewed for retained personal content. |
 | `subscription_plan_prices.updated_by` | `users.id` | Global plan-price history may reference a platform administrator; do not assume every referenced user is a school user. |
 
-The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard.
+The schema also contains tenant-owned operational tables with a direct `school_id` reference. The purge implementation must use a live PostgreSQL catalog query to enumerate all foreign keys and all tables containing `school_id` at execution time; this static inventory is not a substitute for that runtime guard. A read-only starting-point inventory is now available at `server/db/diagnostics/school-deletion-catalog-audit.sql`; it reports relevant FK edges, tenant-owned columns, RLS state/policies, and triggers on the immutable subscription audit table. It is diagnostic only, does not inspect row contents, and is not yet wired into a purge guard. Run it first against a non-production database using a read-only role.
 
 ## Required retention model
 
