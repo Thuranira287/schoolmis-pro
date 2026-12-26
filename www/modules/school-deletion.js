@@ -1,5 +1,6 @@
 import { apiFetch } from '../sync/postgres-client.js';
 
+export const getMySchoolDeletionRequest = () => apiFetch('/school-deletion/request');
 export const submitSchoolDeletionRequest = (reason = '') => apiFetch('/school-deletion/request', {
   method: 'POST',
   body: JSON.stringify({ reason })
