@@ -495,17 +495,45 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.ok(archived.body.archive.id);
     assert.ok(archived.body.archive.recordCounts.students >= 1);
 
+    const duplicateArchive = await request(app)
+      .post(`/school-deletion/requests/${requestId}/archive`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(duplicateArchive.status, 200);
+    assert.equal(duplicateArchive.body.archive.alreadyArchived, true);
+
     const archiveRecord = await withSuperAdminContext(client => client.query(
+      `SELECT iv,auth_tag,ciphertext,record_counts
+       FROM school_deletion_archives WHERE request_id=$1`,
+      [requestId]
+    ));
+    const originalCiphertext = Buffer.from(archiveRecord.rows[0].ciphertext);
+    const tamperedCiphertext = Buffer.from(originalCiphertext);
+    tamperedCiphertext[0] ^= 1;
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET ciphertext=$1 WHERE request_id=$2',
+      [tamperedCiphertext,requestId]
+    ));
+    const tamperedRestore = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(tamperedRestore.status, 500);
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET ciphertext=$1 WHERE request_id=$2',
+      [originalCiphertext,requestId]
+    ));
+
+    const archiveMetadata = await withSuperAdminContext(client => client.query(
       `SELECT octet_length(iv) AS iv_length, octet_length(auth_tag) AS tag_length,
               octet_length(ciphertext) AS ciphertext_length, record_counts
        FROM school_deletion_archives WHERE request_id=$1`,
       [requestId]
     ));
-    assert.equal(Number(archiveRecord.rows[0].iv_length), 12);
-    assert.equal(Number(archiveRecord.rows[0].tag_length), 16);
-    assert.ok(Number(archiveRecord.rows[0].ciphertext_length) > 32);
-    assert.ok(Number(archiveRecord.rows[0].record_counts.students) >= 1);
-
+    assert.equal(Number(archiveMetadata.rows[0].iv_length),12);
+    assert.equal(Number(archiveMetadata.rows[0].tag_length),16);
+    assert.ok(Number(archiveMetadata.rows[0].ciphertext_length)>32);
+    assert.ok(Number(archiveMetadata.rows[0].record_counts.students)>=1);
     await withSuperAdminContext(client => client.query(
       'DELETE FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
     ));
