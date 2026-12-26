@@ -96,3 +96,59 @@ This review does not:
 ### Offline payment-ledger safeguard (candidate follow-up)
 
 The browser IndexedDB payment module is a separate execution path from the server API. The candidate follow-up blocks local physical deletion, records a `payment_delete_blocked` audit event, and surfaces anonymised entries in a separate school-register section without learner/staff/reference columns. Anonymised rows are not editable and remain excluded from student-specific payment statements. This is not an offline-to-server sync or cross-device reconciliation solution; local IndexedDB records remain device-local and must not be treated as the canonical retained ledger.
+
+## Payment correction and reversal design (next isolated proposal)
+
+A payment correction must never overwrite or delete the original receipt. The recommended model is an append-only reversal ledger linked to the original payment.
+
+### Proposed accounting behavior
+
+- **Partial reversal:** Record a new reversal entry for the amount being reversed. Multiple partial reversals are allowed, but their cumulative amount must never exceed the original payment amount.
+- **Full reversal:** Record a reversal equal to the remaining unreversed amount. The original payment remains unchanged and visible.
+- **Data-entry correction:** Record a full reversal of the erroneous payment, then create a new payment with the corrected amount, method, term, date, and (where available) reference. Link the replacement to the correction workflow without changing the original payment.
+- **Refund:** Treat a refund as a reversal entry with an explicit refund reason/type. Do not infer that every accounting reversal represents cash returned; reports should distinguish corrected/voided receipts from actual refunds if the school needs cash-flow reporting.
+- **Anonymised payment:** A retained anonymised payment can be reversed by its opaque payment UUID. The reversal must not restore or collect student, guardian, staff, or payment-reference identity. It remains in the school-wide financial ledger and is excluded from individual student statements.
+
+### Candidate data and integrity model
+
+The isolated migration proposal should add a separate `payment_reversals` table rather than changing the original `payments` row. Candidate fields are:
+
+- UUID primary key and school ID;
+- original payment UUID, protected by a restrictive foreign key;
+- encrypted reversal amount using the existing school-derived payment encryption helper;
+- controlled reversal type and reason code (no free-text personal or payment-provider payload);
+- acting user UUID and creation timestamp;
+- optional idempotency key to prevent duplicate submissions on retries.
+
+The new table must have its own RLS ENABLE/FORCE and tenant policy, with explicit school scoping in every query. This is a new table only; existing RLS policies, tenant middleware/context, and subscription audit triggers remain untouched. The foreign-key design must enforce that the referenced payment belongs to the same school, not merely that the UUID exists.
+
+To prevent concurrent over-reversals, the server must lock the original payment row in a transaction, sum existing reversals for that payment, decrypt/compare amounts within the trusted server, reject any amount above the remaining balance, and insert the new encrypted reversal before commit. Never put plaintext amounts, references, or personal details in audit metadata. Reversal rows are append-only; a mistaken reversal is corrected by a separately authorised compensating entry, not by editing or deleting it.
+
+### Reporting rules
+
+- **School register and financial totals:** Show original receipts, reversal entries, and net collected amount. Do not silently hide the original receipt or display a reversal as another positive receipt.
+- **Student fee statement:** For still-linked payments, show the original receipt and its reversal(s), and calculate net paid as original amount minus reversals. Anonymised payments and their reversals remain outside all individual statements.
+- **Term balance / report card:** Update fee allocation to use net paid per term, preserving the existing term ordering and credit-forward behavior. A reversal must reduce the term's paid amount and may increase the outstanding balance or reduce carried credit.
+- **Platform dashboard:** Continue separating school fee collections from SaaS subscription revenue; report school fee net collections rather than gross receipts.
+- **Exports:** Include reversal type, reason code, original payment ID, and signed/net amount, while excluding learner/staff identifiers for anonymised entries.
+
+### Authorization and offline boundary
+
+Only the Principal and Accountant should be candidates for reversal permission; school Admin and Super Admin remain read-only for payment records under the current permission matrix. The final permission name and any second-person approval threshold must be reviewed before endpoint implementation. Every reversal requires password re-authentication and a minimal audit event.
+
+The browser payment module is IndexedDB-backed and device-local. Do not enable offline reversals until the sync contract can preserve idempotency, tenant ownership, ordering, and the original-payment lock/over-reversal invariant across multiple devices. Until that is designed and tested, the UI must clearly state that reversal requires an online connection; offline users must not be told that a reversal has been committed.
+
+### Required tests before adoption
+
+- Original payment row remains byte-for-byte unchanged after partial and full reversals.
+- Multiple partial reversals are accepted only up to the original amount; an over-reversal is rejected.
+- Concurrent requests cannot over-reverse the same receipt.
+- A full reversal followed by a replacement payment preserves a complete correction trail.
+- Reversal of an anonymised payment preserves only non-identifying ledger facts.
+- Cross-school payment UUIDs are rejected under the tenant context and RLS.
+- Missing permission, failed re-authentication, duplicate idempotency key, and invalid reason/type are rejected.
+- Register totals, student statements, term balances, credit-forward calculations, exports, and dashboard totals use net amounts consistently.
+- Reversal records cannot be updated or deleted; compensating entries remain auditable.
+- Offline UI cannot report a successful reversal or create an un-synced reversal that could be duplicated across devices.
+
+This section is a design proposal only. No reversal table, permission, API endpoint, offline reversal, or production migration has been implemented or applied.
