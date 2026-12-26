@@ -1,7 +1,7 @@
 import { listStudents } from '../../modules/students.js';
-import { recordPayment, getPaymentsForSchool, deletePayment, updatePayment } from '../../modules/payments.js';
+import { recordPayment, getPaymentsForSchool, updatePayment } from '../../modules/payments.js';
 import { hasPermission } from '../../core/rbac.js';
-import { showToast, renderTable, promptForPassword, openModal } from '../components.js';
+import { showToast, renderTable, openModal } from '../components.js';
 import { sanitize } from '../../security/sanitize.js';
 import { iconHTML } from '../icons.js';
 import { addStudentFilters } from '../filter-utils.js';
@@ -129,7 +129,7 @@ export async function renderPaymentsPage(user) {
             editBtn.type = 'button';
             editBtn.className = 'btn-secondary';
             editBtn.textContent = 'Edit';
-            editBtn.onclick = () => openEditModal(r);
+            editBtn.disabled = Boolean(r.isAnonymized || r.anonymizedAt || r.anonymized_at || r.is_anonymized);\n            editBtn.onclick = () => openEditModal(r);
             wrap.appendChild(editBtn);
           }
           if (canDelete) {
@@ -137,13 +137,7 @@ export async function renderPaymentsPage(user) {
             btn.type = 'button';
             btn.innerHTML = `${iconHTML('trash', 14)}<span>Delete</span>`;
             btn.onclick = async () => {
-              const password = await promptForPassword('Deleting a payment record is permanent. Confirm your password to continue.');
-              if (password === null) return;
-              try {
-                await deletePayment(user, r.id, password);
-                showToast('Payment deleted', 'success');
-                renderList();
-              } catch (err) { showToast(err.message, 'danger'); }
+              showToast('Payment deletion is disabled. Financial ledger entries must be retained; use a correction or reversal process.', 'warning');
             };
             wrap.appendChild(btn);
           }
@@ -151,7 +145,28 @@ export async function renderPaymentsPage(user) {
         }
       });
     }
-    listContainer.appendChild(renderTable(columns, payments.filter(p => visibleIds.has(p.studentId))));
+    const isAnonymized = p => Boolean(p.isAnonymized || p.anonymizedAt || p.anonymized_at || p.is_anonymized);
+    const retained = payments.filter(isAnonymized);
+    const linked = payments.filter(p => !isAnonymized(p) && visibleIds.has(p.studentId));
+    listContainer.appendChild(renderTable(columns, linked));
+
+    if (retained.length) {
+      const retainedSection = document.createElement('section');
+      retainedSection.className = 'payment-retained-ledger';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Anonymised retained fee ledger';
+      const note = document.createElement('p');
+      note.textContent = 'These entries are retained for financial reporting and are no longer linked to individual learners or staff.';
+      retainedSection.append(heading, note);
+      retainedSection.appendChild(renderTable([
+        { key: 'amount', label: 'Amount (KES)' },
+        { key: 'method', label: 'Method' },
+        { key: 'term', label: 'Term' },
+        { key: 'paidAt', label: 'Payment date' },
+        { label: 'Status', render: () => 'Anonymised — retained' }
+      ], retained));
+      listContainer.appendChild(retainedSection);
+    }
   }
   filters.element.addEventListener('filterschange', () => {
     const select = page.querySelector('select[name=studentId]');
