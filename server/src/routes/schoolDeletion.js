@@ -21,6 +21,15 @@ function requireSuperAdmin(req) {
   if (!req.tenant.isSuperAdmin) throw fail('Only Super Admin may perform this action.', 403);
 }
 
+router.get('/request', asyncHandler(async (req, res) => {
+  requireSchoolAdmin(req);
+  const request = await withTenantContext(req.tenant, client => client.query(
+    "SELECT id,reason,status,requested_at,processing_due_at,notice_started_at,access_blocked_at,recovery_expires_at FROM school_deletion_requests WHERE school_id=$1 ORDER BY requested_at DESC LIMIT 1",
+    [req.user.schoolId]
+  ).then(r => r.rows[0] || null));
+  res.json(request);
+}));
+
 router.post('/request', asyncHandler(async (req, res) => {
   requireSchoolAdmin(req);
   const reason = String(req.body?.reason || '').trim().slice(0, 2000);
