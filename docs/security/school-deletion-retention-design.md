@@ -86,7 +86,7 @@ The additive migration `20261230_payment_reversal_actor_identity.sql` preserves 
 
 The server creates the reversal and encrypted mapping in the same transaction. The related `payment_reversed` audit-log row stores a NULL `user_id` and the non-identifying `actor_ref` in metadata, so it does not leave a second direct staff-UUID link to the reversal. Idempotent retries resolve the actor through the mapping; missing mappings fail closed rather than being silently recreated. The one-year recovery archive retains mappings so attribution remains recoverable throughout the recovery period.
 
-Mapping erasure is not yet scheduled or exposed through an endpoint. It remains a separately authorised post-recovery operation requiring expiry checks, archive authentication, dry-run counts, tenant ownership validation, legal-hold checks, and second Super Admin confirmation.
+Mapping erasure is not yet scheduled or exposed through an endpoint. The new table has SELECT and INSERT policies for the owning tenant, no UPDATE policy, and a DELETE policy that requires both Super Admin context and the transaction-local `app.allow_payment_actor_mapping_erase=true` guard. Tenant contexts cannot erase mappings. A future separately authorised post-recovery operation must set that guard only after expiry checks, archive authentication, dry-run counts, tenant ownership validation, legal-hold checks, and second Super Admin confirmation.
 
 ## Mandatory pre-purge checks
 
