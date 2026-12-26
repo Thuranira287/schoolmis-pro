@@ -26,7 +26,7 @@ async function withReversalSummary(client, payments) {
   if (!payments.length) return payments;
   const paymentIds = payments.map(payment => payment.id);
   const { rows: reversalRows } = await client.query(
-    `SELECT id, school_id, payment_id, amount_enc, reversal_type, reason_code, created_at
+    `SELECT id, school_id, payment_id, amount_enc, reversal_type, reason_code, replacement_payment_id, created_at
        FROM payment_reversals
       WHERE payment_id = ANY($1::uuid[])
       ORDER BY created_at ASC, id ASC`,
@@ -42,6 +42,7 @@ async function withReversalSummary(client, payments) {
       amount,
       reversal_type: row.reversal_type,
       reason_code: row.reason_code,
+      replacement_payment_id: row.replacement_payment_id,
       created_at: row.created_at
     };
     const list = byPayment.get(row.payment_id) || [];
@@ -320,7 +321,7 @@ router.post(
   asyncHandler(async (req, res) => {
     if (req.user.role === 'super_admin') denySuperAdminWrite();
 
-    const { amount, reversalType, reasonCode, confirmPassword, idempotencyKey } = req.body || {};
+    const { amount, reversalType, reasonCode, confirmPassword, idempotencyKey, replacementPayment } = req.body || {};
     const numericAmount = Number(amount);
     const amountCents = Math.round(numericAmount * 100);
     const allowedTypes = new Set(['refund', 'void', 'correction']);
@@ -337,6 +338,39 @@ router.post(
     }
     if (!allowedTypes.has(reversalType) || !allowedReasons.has(reasonCode)) {
       throw httpError('Select a valid reversal type and reason code.', 400);
+    }
+
+    let replacement = null;
+    if (reversalType === 'correction') {
+      const replacementAmount = Number(replacementPayment?.amount);
+      const replacementCents = Math.round(replacementAmount * 100);
+      if (!replacementPayment || !Number.isFinite(replacementAmount) ||
+          replacementAmount <= 0 || !Number.isSafeInteger(replacementCents) ||
+          Math.abs(replacementAmount * 100 - replacementCents) > 0.000001 ||
+          replacementAmount > MAX_REASONABLE_AMOUNT) {
+        throw httpError('A corrected receipt amount with up to two decimal places is required.', 400);
+      }
+      if (!ALLOWED_METHODS.has(replacementPayment.method)) {
+        throw httpError('Select a valid method for the corrected receipt.', 400);
+      }
+      if (typeof replacementPayment.term !== 'string' ||
+          !replacementPayment.term.trim() || replacementPayment.term.trim().length > 100) {
+        throw httpError('A valid term is required for the corrected receipt.', 400);
+      }
+      if (replacementPayment.reference != null &&
+          (typeof replacementPayment.reference !== 'string' || replacementPayment.reference.length > 200)) {
+        throw httpError('Corrected receipt reference must be text of at most 200 characters.', 400);
+      }
+      replacement = {
+        amountCents: replacementCents,
+        method: replacementPayment.method,
+        term: replacementPayment.term.trim(),
+        reference: typeof replacementPayment.reference === 'string'
+          ? replacementPayment.reference.trim()
+          : ''
+      };
+    } else if (replacementPayment != null) {
+      throw httpError('Replacement receipt details are only valid for a correction.', 400);
     }
     if (typeof idempotencyKey !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
@@ -372,7 +406,7 @@ router.post(
       }
 
       const { rows: paymentRows } = await client.query(
-        `SELECT id, school_id, amount_enc, anonymized_at
+        `SELECT id, school_id, student_id, amount_enc, method, term, reference_enc, anonymized_at
            FROM payments
           WHERE id = $1 AND school_id = $2
           FOR UPDATE`,
@@ -382,7 +416,7 @@ router.post(
       if (!payment) throw httpError('Payment not found.', 404);
 
       const { rows: priorRequests } = await client.query(
-        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, created_at
+        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, replacement_payment_id, created_at
            FROM payment_reversals
           WHERE school_id = $1 AND idempotency_key = $2
           LIMIT 1`,
@@ -391,15 +425,43 @@ router.post(
       if (priorRequests.length) {
         const prior = priorRequests[0];
         const priorAmountCents = Math.round(Number(decryptForSchool(schoolId, prior.amount_enc)) * 100);
+        let replacementMatches = reversalType !== 'correction' && !prior.replacement_payment_id;
+        if (reversalType === 'correction' && prior.replacement_payment_id && replacement) {
+          const { rows: replacementRows } = await client.query(
+            `SELECT amount_enc, method, term, reference_enc
+               FROM payments
+              WHERE school_id = $1 AND id = $2
+              LIMIT 1`,
+            [schoolId, prior.replacement_payment_id]
+          );
+          const savedReplacement = replacementRows[0];
+          replacementMatches = Boolean(savedReplacement) &&
+            Math.round(Number(decryptForSchool(schoolId, savedReplacement.amount_enc)) * 100) === replacement.amountCents &&
+            savedReplacement.method === replacement.method &&
+            savedReplacement.term === replacement.term &&
+            (savedReplacement.reference_enc ? decryptForSchool(schoolId, savedReplacement.reference_enc) : '') === replacement.reference;
+        }
         if (String(prior.actor_user_id) !== String(req.user.id) || prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
-            prior.reversal_type !== reversalType || prior.reason_code !== reasonCode) {
+            prior.reversal_type !== reversalType || prior.reason_code !== reasonCode || !replacementMatches) {
           throw httpError('This idempotency key was already used for a different reversal request.', 409);
         }
         return { reversal: {
           id: prior.id, payment_id: prior.payment_id, amount: priorAmountCents / 100,
           reversal_type: prior.reversal_type, reason_code: prior.reason_code,
+          replacement_payment_id: prior.replacement_payment_id,
           created_at: prior.created_at
-        }, idempotentReplay: true };
+        }, replacementPayment: prior.replacement_payment_id ? {
+          id: prior.replacement_payment_id,
+          amount: replacement.amountCents / 100,
+          method: replacement.method,
+          term: replacement.term,
+          reference: replacement.reference
+        } : null, idempotentReplay: true };
+      }
+
+      if (reversalType === 'correction' &&
+          (payment.anonymized_at || !payment.student_id)) {
+        throw httpError('An anonymised or unlinked retained payment cannot be corrected into a learner-linked receipt. Use a refund or void instead.', 409);
       }
 
       const originalCents = Math.round(Number(decryptForSchool(schoolId, payment.amount_enc)) * 100);
@@ -426,15 +488,46 @@ router.post(
         );
       }
 
+      let replacementReceipt = null;
+      if (reversalType === 'correction') {
+        const { rows: replacementRows } = await client.query(
+          `INSERT INTO payments
+            (school_id, student_id, amount_enc, reference_enc, method, term, recorded_by, corrects_payment_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id, amount_enc, reference_enc, method, term, paid_at, corrects_payment_id`,
+          [
+            schoolId,
+            payment.student_id,
+            encryptForSchool(schoolId, (replacement.amountCents / 100).toFixed(2)),
+            replacement.reference ? encryptForSchool(schoolId, replacement.reference) : null,
+            replacement.method,
+            replacement.term,
+            req.user.id,
+            payment.id
+          ]
+        );
+        const saved = replacementRows[0];
+        replacementReceipt = {
+          id: saved.id,
+          amount: replacement.amountCents / 100,
+          method: saved.method,
+          term: saved.term,
+          reference: replacement.reference,
+          paid_at: saved.paid_at,
+          corrects_payment_id: saved.corrects_payment_id
+        };
+      }
+
       const { rows } = await client.query(
         `INSERT INTO payment_reversals
-          (school_id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, payment_id, amount_enc, reversal_type, reason_code, created_at`,
+          (school_id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, idempotency_key, replacement_payment_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, payment_id, amount_enc, reversal_type, reason_code, replacement_payment_id, created_at`,
         [
           schoolId, payment.id,
           encryptForSchool(schoolId, (amountCents / 100).toFixed(2)),
-          reversalType, reasonCode, req.user.id, idempotencyKey
+          reversalType, reasonCode, req.user.id, idempotencyKey,
+          replacementReceipt?.id || null
         ]
       );
       const reversal = rows[0];
@@ -446,6 +539,7 @@ router.post(
           reversalId: reversal.id,
           reversalType,
           reasonCode,
+          replacementPaymentId: replacementReceipt?.id || null,
           anonymizedPayment: Boolean(payment.anonymized_at)
         })]
       );
@@ -456,8 +550,9 @@ router.post(
         amount: amountCents / 100,
         reversal_type: reversal.reversal_type,
         reason_code: reversal.reason_code,
+        replacement_payment_id: reversal.replacement_payment_id,
         created_at: reversal.created_at
-      }, idempotentReplay: false };
+      }, replacementPayment: replacementReceipt, idempotentReplay: false };
     });
 
     if (outcome.reauthFailed) {
