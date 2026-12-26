@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 // subscription_audit_events is intentionally excluded and remains immutable.
 const TABLES = [
   'users','students','teachers','guardians','archived_students','marks',
-  'attendance','teacher_attendance','payments','school_settings',
+  'attendance','teacher_attendance','payments','payment_reversals','school_settings',
   'subscription_payments','staff_notices','revision_materials','quizzes',
   'quiz_attempts','audit_logs'
 ];
@@ -164,7 +164,7 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
   // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
   const order=['users','students','teachers','guardians','archived_students','school_settings',
     'subscription_payments','marks','attendance','teacher_attendance','payments',
-    'staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
+    'payment_reversals','staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
   let restoredRows=0;
   for(const table of order){
     for(const record of snapshot.tables[table]||[]){
