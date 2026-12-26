@@ -49,6 +49,20 @@ The schema also contains tenant-owned operational tables with a direct `school_i
 8. **Operational purge:** Purge only the explicitly approved school operational tables, in dependency order, after catalog-based FK checks. Keep platform-wide `subscription_plan_prices` untouched.
 9. **Archive disposal:** After the recovery period and a verified successful purge, archive ciphertext may be disposed of only under a separately approved retention schedule. Keep non-identifying deletion audit metadata as required.
 
+## Fee-ledger migration design (isolated proposal)
+
+The separate branch `feature/anonymised-fee-ledger-design` contains a candidate PostgreSQL migration and integration coverage. It is a proposal for review and CI only; it has not been merged, applied to production, or connected to a purge worker.
+
+- The candidate migration makes `payments.student_id` nullable and changes its foreign key to **ON DELETE RESTRICT**. This intentionally prevents student deletion while an identifiable payment still references that student. It does not automatically null the FK or silently orphan a payment.
+- It adds `anonymized_at` and `anonymization_version`, with a database check requiring a versioned anonymised row to have `student_id`, `recorded_by`, and `reference_enc` all null. Partial anonymisation is rejected.
+- The proposed anonymisation preserves `school_id`, encrypted `amount_enc`, `method`, `term`, and `paid_at`. It removes the student, staff-actor, and payment-reference links. The encrypted amount remains decryptable only with the existing school-derived payment key; `DATA_ENCRYPTION_KEY` and the stable school ID must therefore remain available for the retained ledger or a separately reviewed re-encryption must be completed.
+- The school-wide `GET /payments` register no longer inner-joins students, so anonymised ledger rows remain visible and are explicitly marked. The student-specific statement continues to return only payments still linked to that student.
+- The existing server `DELETE /payments/:id` endpoint is changed in the proposal to return HTTP 409 (`PAYMENT_RETENTION_REQUIRED`) after password re-authentication, write a minimal denial audit event, and leave the payment row untouched. A correction/reversal workflow is still needed for erroneous payments; permanent deletion is not an accounting correction.
+- This does not implement the one-year scheduler, the anonymisation operation, archive disposal, or school purge. It does not change existing RLS policies, tenant middleware/context, or subscription audit triggers.
+- The browser's offline IndexedDB payment module is separate from this server endpoint and is not changed by this proposal. Its deletion/reporting behavior requires a separately scoped offline-retention decision before the same guarantee can be made across offline-only schools.
+
+Candidate PostgreSQL tests cover the nullable FK and RESTRICT action, anonymisation metadata columns and consistency check, preservation of encrypted amount/financial fields in the school register, visibility of anonymised rows, and rejection of the existing permanent-delete request without removing its row. CI results must be checked on the proposal branch before considering adoption.
+
 ## Mandatory pre-purge checks
 
 - Confirm the request is in `blocked` state and `recovery_expires_at` is in the past.
