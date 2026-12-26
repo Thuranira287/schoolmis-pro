@@ -239,6 +239,63 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(list.status, 200);
     assert.equal(Number(list.body[0].amount), 15000);
+
+    const deleteAttempt = await request(app)
+      .delete(`/payments/${created.body.id}`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({ confirmPassword: 'Passw0rd1' });
+
+    assert.equal(deleteAttempt.status, 409);
+    assert.equal(deleteAttempt.body.code, 'PAYMENT_RETENTION_REQUIRED');
+
+    const retained = await withSuperAdminContext(client =>
+      client.query('SELECT id FROM payments WHERE id=$1 AND school_id=$2', [created.body.id, SCHOOL_A])
+    );
+    assert.equal(retained.rows.length, 1);
+  });
+
+  test('anonymised fee payments remain visible in the school ledger without identity links', async () => {
+    const created = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 8750,
+        method: 'cash',
+        reference: 'PRIVATE-REFERENCE-TO-REMOVE',
+        term: 'Term 3 2026'
+      });
+
+    assert.equal(created.status, 201);
+
+    await withSuperAdminContext(client =>
+      client.query(
+        `UPDATE payments
+            SET student_id=NULL,
+                recorded_by=NULL,
+                reference_enc=NULL,
+                anonymized_at=now(),
+                anonymization_version=1
+          WHERE id=$1 AND school_id=$2`,
+        [created.body.id, SCHOOL_A]
+      )
+    );
+
+    const register = await request(app)
+      .get('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`);
+
+    assert.equal(register.status, 200);
+    const anonymised = register.body.find(row => row.id === created.body.id);
+    assert.ok(anonymised);
+    assert.equal(anonymised.is_anonymized, true);
+    assert.equal(anonymised.student_id, null);
+    assert.equal(anonymised.recorded_by, null);
+    assert.equal(anonymised.reference, '');
+    assert.equal(anonymised.amount, 8750);
+    assert.equal(anonymised.method, 'cash');
+    assert.equal(anonymised.term, 'Term 3 2026');
+    assert.ok(anonymised.paid_at);
   });
 
   test('super_admin changes School A subscription plan', async () => {
