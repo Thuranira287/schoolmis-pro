@@ -307,10 +307,15 @@ export async function reversePayment(user, id, {
   if (!isConfigured()) {
     throw new Error('Payment reversals require an active cloud connection. Connect this account in Settings before continuing.');
   }
-  if (typeof idempotencyKey !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
-    throw new Error('A valid reversal request ID is required.');
+
+  const numericAmount = validateAmount(amount);
+  if (Math.abs(numericAmount * 100 - Math.round(numericAmount * 100)) > 0.000001) {
+    throw new Error('Reversal amounts may contain no more than two decimal places.');
   }
+
+  const localPayment = await dbGet('payments', id);
+  if (!localPayment) throw new Error('Payment is not available in this device register.');
+  assertSameSchool(localPayment, user);
 
   const verified = await verifyPassword(user.id, confirmPassword || '');
   if (!verified) {
@@ -329,36 +334,69 @@ export async function reversePayment(user, id, {
     throw new Error('The connected cloud account does not match your current School MIS Pro session. Reconnect using the same account and school.');
   }
 
-  const result = await apiFetch(`/payments/${encodeURIComponent(id)}/reversals`, {
-    method: 'POST',
-    body: JSON.stringify({
-      amount: validateAmount(amount),
-      reversalType,
-      reasonCode,
-      confirmPassword,
-      idempotencyKey
-    })
-  });
+  const requested = { amount: numericAmount, reversalType, reasonCode };
+  const pending = localPayment.pendingReversalRequest;
+  if (pending && (
+    Number(pending.amount) !== numericAmount ||
+    pending.reversalType !== reversalType ||
+    pending.reasonCode !== reasonCode
+  )) {
+    throw new Error('This receipt has an unfinished reversal request. Retry that same request first; do not start another reversal.');
+  }
 
-  // Refresh only the server-derived summary cache. The original local
-  // receipt fields and encrypted values are preserved unchanged.
+  const requestKey = pending?.idempotencyKey || idempotencyKey;
+  if (typeof requestKey !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) {
+    throw new Error('A valid reversal request ID is required.');
+  }
+
+  if (!pending) {
+    await dbPut('payments', {
+      ...localPayment,
+      pendingReversalRequest: { ...requested, idempotencyKey: requestKey }
+    });
+  }
+
+  let result;
   try {
-    const [serverPayments, localPayment] = await Promise.all([
-      apiFetch('/payments'),
-      dbGet('payments', id)
-    ]);
+    result = await apiFetch(`/payments/${encodeURIComponent(id)}/reversals`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...requested,
+        confirmPassword,
+        idempotencyKey: requestKey
+      })
+    });
+  } catch (error) {
+    // Definite HTTP rejection means the server did not commit the request.
+    // Network/5xx failures keep the same key so retries cannot duplicate it.
+    if (Number.isInteger(error.status) && error.status < 500) {
+      const latest = await dbGet('payments', id);
+      if (latest) {
+        const { pendingReversalRequest: _pending, ...withoutPending } = latest;
+        await dbPut('payments', withoutPending);
+      }
+    }
+    throw error;
+  }
+
+  // The server has committed the reversal. Clear the pending marker even if
+  // refreshing the server-derived summary cache subsequently fails.
+  const latest = await dbGet('payments', id) || localPayment;
+  const { pendingReversalRequest: _pending, ...withoutPending } = latest;
+  try {
+    const serverPayments = await apiFetch('/payments');
     const serverPayment = serverPayments.find(payment => String(payment.id) === String(id));
-    if (localPayment && serverPayment) {
-      await dbPut('payments', {
-        ...localPayment,
+    await dbPut('payments', {
+      ...withoutPending,
+      ...(serverPayment ? {
         reversals: serverPayment.reversals || [],
         reversedAmount: Number(serverPayment.reversed_amount || 0),
         netAmount: Number(serverPayment.net_amount ?? serverPayment.amount ?? 0)
-      });
-    }
+      } : {})
+    });
   } catch {
-    // The reversal is already committed by the API; a cache refresh failure
-    // must not be reported as if the financial action failed.
+    await dbPut('payments', withoutPending).catch(() => {});
   }
 
   return result;
