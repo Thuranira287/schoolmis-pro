@@ -91,6 +91,14 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
             [STUDENT_KEYS, SCHOOL_KEYS]
           );
 
+          // The admission-number reservation registry is a separate,
+          // protected table with a school foreign key. Remove only the
+          // reservations created for these disposable RLS fixtures.
+          await client.query(
+            'DELETE FROM admission_number_reservations WHERE school_id = ANY($1::text[])',
+            [SCHOOL_KEYS]
+          );
+
           await client.query(
             `DELETE FROM schools
              WHERE admin_key = ANY($1::text[])`,
@@ -169,7 +177,7 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
     );
   });
 
-  test('the schools table itself is RLS-protected — School A cannot see School B\'s row', async () => {
+  test('the schools table itself is RLS-protected — School A cannot see School B\\'s row', async () => {
     const rows = await withTenantContext(
       { schoolId: SCHOOL_A, isSuperAdmin: false },
       (client) =>
