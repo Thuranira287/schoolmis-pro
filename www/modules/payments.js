@@ -420,6 +420,27 @@ export async function reversePayment(user, id, {
         netAmount: Number(serverPayment.net_amount ?? serverPayment.amount ?? 0)
       } : {})
     });
+
+    if (result.replacementPayment?.id) {
+      const serverReplacement = serverPayments.find(
+        payment => String(payment.id) === String(result.replacementPayment.id)
+      );
+      if (serverReplacement) {
+        const replacementLocal = await sealPayment(serverReplacement.school_id, {
+          id: serverReplacement.id,
+          schoolId: serverReplacement.school_id,
+          studentId: serverReplacement.student_id,
+          amount: Number(serverReplacement.amount),
+          reference: serverReplacement.reference || '',
+          method: serverReplacement.method,
+          term: serverReplacement.term,
+          paidAt: serverReplacement.paid_at,
+          recordedBy: serverReplacement.recorded_by,
+          correctsPaymentId: serverReplacement.corrects_payment_id
+        });
+        await dbPut('payments', replacementLocal);
+      }
+    }
   } catch {
     await dbPut('payments', withoutPending).catch(() => {});
   }
