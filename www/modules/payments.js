@@ -239,6 +239,14 @@ export async function updatePayment(user, id, changes) {
     throw new Error('Anonymised financial ledger entries are immutable.');
   }
 
+  if (
+    (Array.isArray(existing.reversals) && existing.reversals.length > 0) ||
+    Number(existing.reversedAmount ?? existing.reversed_amount ?? 0) > 0 ||
+    existing.pendingReversalRequest
+  ) {
+    throw new Error('A payment with a reversal or pending reversal request cannot be edited. Use an authorised compensating reversal instead.');
+  }
+
   if (changes.method && !METHODS.includes(changes.method)) {
     throw new Error(`Method must be one of: ${METHODS.join(', ')}`);
   }
