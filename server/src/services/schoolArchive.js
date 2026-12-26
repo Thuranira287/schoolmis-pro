@@ -1,0 +1,119 @@
+import crypto from 'node:crypto';
+
+// Fixed allowlist: never derive SQL table names from request data.
+// subscription_audit_events is intentionally excluded and remains immutable.
+const TABLES = [
+  'users','students','teachers','guardians','archived_students','marks',
+  'attendance','teacher_attendance','payments','school_settings',
+  'subscription_payments','staff_notices','revision_materials','quizzes',
+  'quiz_attempts','audit_logs'
+];
+
+function archiveKey() {
+  const master = process.env.DATA_ENCRYPTION_KEY;
+  if (!master || Buffer.byteLength(master) < 32) {
+    const error = new Error('DATA_ENCRYPTION_KEY must contain at least 32 bytes for school archives.');
+    error.code = 'ARCHIVE_KEY_MISSING';
+    throw error;
+  }
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(master),
+    Buffer.from('school-mis-pro-school-archive-v1'), Buffer.from('aes-256-gcm'), 32));
+}
+function aad(schoolId, requestId) {
+  return Buffer.from(`school-mis-pro|archive-v1|${schoolId}|${requestId}`, 'utf8');
+}
+function encryptSnapshot(schoolId, requestId, snapshot) {
+  const cipher = crypto.createCipheriv('aes-256-gcm', archiveKey(), crypto.randomBytes(12));
+  const iv = cipher.getAuthTag ? null : null;
+  const nonce = crypto.randomBytes(12);
+  const actualCipher = crypto.createCipheriv('aes-256-gcm', archiveKey(), nonce);
+  actualCipher.setAAD(aad(schoolId, requestId));
+  const ciphertext = Buffer.concat([actualCipher.update(JSON.stringify(snapshot), 'utf8'), actualCipher.final()]);
+  return { iv: nonce, authTag: actualCipher.getAuthTag(), ciphertext };
+}
+function decryptSnapshot(archive) {
+  const decipher = crypto.createDecipheriv('aes-256-gcm', archiveKey(), archive.iv);
+  decipher.setAAD(aad(archive.school_id, archive.request_id));
+  decipher.setAuthTag(archive.auth_tag);
+  const plaintext = Buffer.concat([decipher.update(archive.ciphertext), decipher.final()]).toString('utf8');
+  return JSON.parse(plaintext);
+}
+function identifier(name) {
+  if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error('Invalid database identifier.');
+  return `"${name}"`;
+}
+
+export async function createSchoolArchive(client, requestId) {
+  const { rows } = await client.query(
+    'SELECT id,school_id,status,access_blocked_at FROM school_deletion_requests WHERE id=$1 FOR UPDATE',
+    [requestId]
+  );
+  const request = rows[0];
+  if (!request) { const e = new Error('Deletion request not found.'); e.statusCode=404; throw e; }
+  if (request.status !== 'blocked' || !request.access_blocked_at ||
+      new Date(request.access_blocked_at).getTime() > Date.now()) {
+    const e = new Error('Archive creation is permitted only after the access-block deadline.'); e.statusCode=409; throw e;
+  }
+  const existing = await client.query('SELECT id,created_at,record_counts FROM school_deletion_archives WHERE request_id=$1',[requestId]);
+  if (existing.rows[0]) return { id: existing.rows[0].id, createdAt: existing.rows[0].created_at, recordCounts: existing.rows[0].record_counts, alreadyArchived:true };
+
+  const snapshot={formatVersion:1,schoolId:request.school_id,requestId,tables:{}};
+  const counts={};
+  for (const table of TABLES) {
+    const result=await client.query(`SELECT * FROM ${identifier(table)} WHERE school_id=$1 ORDER BY 1`,[request.school_id]);
+    snapshot.tables[table]=result.rows;
+    counts[table]=result.rowCount;
+  }
+  const encrypted=encryptSnapshot(request.school_id,requestId,snapshot);
+  const inserted=await client.query(
+    `INSERT INTO school_deletion_archives(request_id,school_id,key_version,iv,auth_tag,ciphertext,record_counts)
+     VALUES($1,$2,'archive-v1',$3,$4,$5,$6::jsonb) RETURNING id,created_at`,
+    [requestId,request.school_id,encrypted.iv,encrypted.authTag,encrypted.ciphertext,JSON.stringify(counts)]
+  );
+  await client.query(
+    `INSERT INTO school_deletion_audit(school_id,request_id,event_type,event_data)
+     VALUES($1,$2,'encrypted_archive_created',$3::jsonb)`,
+    [request.school_id,requestId,JSON.stringify({archiveId:inserted.rows[0].id,recordCounts:counts})]
+  );
+  return {id:inserted.rows[0].id,createdAt:inserted.rows[0].created_at,recordCounts:counts};
+}
+
+export async function restoreSchoolArchive(client,requestId,actorUserId) {
+  const {rows}=await client.query(
+    `SELECT a.*,r.status AS request_status,r.recovery_expires_at
+     FROM school_deletion_archives a JOIN school_deletion_requests r ON r.id=a.request_id
+     WHERE a.request_id=$1 FOR UPDATE OF a,r`,[requestId]);
+  const archive=rows[0];
+  if(!archive){const e=new Error('Encrypted school archive not found.');e.statusCode=404;throw e;}
+  if(archive.restored_at)return {archiveId:archive.id,alreadyRestored:true};
+  if(archive.request_status!=='blocked'){const e=new Error('Only a blocked deletion request can be restored.');e.statusCode=409;throw e;}
+  if(archive.recovery_expires_at&&new Date(archive.recovery_expires_at).getTime()<=Date.now()){
+    const e=new Error('Archive recovery period has expired.');e.statusCode=410;throw e;
+  }
+  const snapshot=decryptSnapshot(archive);
+  if(snapshot.schoolId!==archive.school_id||snapshot.requestId!==requestId||snapshot.formatVersion!==1)
+    throw new Error('Archive identity or format validation failed.');
+
+  // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
+  const order=['users','students','teachers','guardians','archived_students','school_settings',
+    'subscription_payments','marks','attendance','teacher_attendance','payments',
+    'staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
+  let restoredRows=0;
+  for(const table of order){
+    for(const record of snapshot.tables[table]||[]){
+      const columns=Object.keys(record);
+      if(!columns.length||!columns.every(c=>/^[a-z_][a-z0-9_]*$/.test(c)))throw new Error(`Invalid archived columns for ${table}.`);
+      const values=columns.map(c=>record[c]);
+      const placeholders=values.map((_,i)=>`$${i+1}`).join(',');
+      const result=await client.query(
+        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT DO NOTHING`,values);
+      restoredRows+=result.rowCount;
+    }
+  }
+  await client.query('UPDATE school_deletion_archives SET restored_at=now(),restored_by=$1 WHERE id=$2',[actorUserId,archive.id]);
+  await client.query(
+    `INSERT INTO school_deletion_audit(school_id,request_id,actor_user_id,event_type,event_data)
+     VALUES($1,$2,$3,'encrypted_archive_restored',$4::jsonb)`,
+    [archive.school_id,requestId,actorUserId,JSON.stringify({archiveId:archive.id,restoredRows})]);
+  return {archiveId:archive.id,restoredRows};
+}
