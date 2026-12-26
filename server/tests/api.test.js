@@ -436,7 +436,12 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(actorLedger.rows.length, 1);
     assert.equal(actorLedger.rows[0].actor_user_id, null);
     assert.ok(actorLedger.rows[0].actor_ref);
-    assert.notEqual(actorLedger.rows[0].actor_user_id_enc, accountantUserId);
+    const accountantActor = await withSuperAdminContext(client => client.query(
+      'SELECT id FROM users WHERE email=$1 AND school_id=$2 LIMIT 1',
+      ['accountant@api.test', SCHOOL_A]
+    ));
+    assert.equal(accountantActor.rows.length, 1);
+    assert.notEqual(actorLedger.rows[0].actor_user_id_enc, accountantActor.rows[0].id);
     const crossTenantActorMap = await withTenantContext(
       { schoolId: SCHOOL_B, isSuperAdmin: false },
       client => client.query(
@@ -448,7 +453,7 @@ describe('School MIS Pro API — end-to-end', () => {
     const { decryptForSchool } = await import('../src/utils/encryption.js');
     assert.equal(
       decryptForSchool(SCHOOL_A, actorLedger.rows[0].actor_user_id_enc),
-      accountantUserId
+      accountantActor.rows[0].id
     );
 
     const replay = await request(app)
