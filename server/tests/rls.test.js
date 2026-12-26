@@ -177,7 +177,7 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
     );
   });
 
-  test('the schools table itself is RLS-protected — School A cannot see School B\\'s row', async () => {
+  test('the schools table itself is RLS-protected — School A cannot see School B\'s row', async () => {
     const rows = await withTenantContext(
       { schoolId: SCHOOL_A, isSuperAdmin: false },
       (client) =>
