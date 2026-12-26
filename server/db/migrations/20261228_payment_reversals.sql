@@ -59,3 +59,53 @@ $$;
 CREATE TRIGGER payment_reversals_immutable
   BEFORE UPDATE OR DELETE ON payment_reversals
   FOR EACH ROW EXECUTE FUNCTION prevent_payment_reversal_mutation();
+
+-- Once a payment has reversals, protect its original financial facts from
+-- edits through any future sync or administrative write path. The only
+-- permitted identity change is the one-way, fully validated anonymisation.
+CREATE OR REPLACE FUNCTION prevent_reversed_payment_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM payment_reversals
+     WHERE school_id = OLD.school_id
+       AND payment_id = OLD.id
+  ) THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.school_id IS DISTINCT FROM OLD.school_id
+       OR NEW.amount_enc IS DISTINCT FROM OLD.amount_enc
+       OR NEW.method IS DISTINCT FROM OLD.method
+       OR NEW.term IS DISTINCT FROM OLD.term
+       OR NEW.paid_at IS DISTINCT FROM OLD.paid_at THEN
+      RAISE EXCEPTION 'Original payment facts are immutable after a reversal'
+        USING ERRCODE = '55000';
+    END IF;
+
+    IF OLD.anonymized_at IS NULL AND NEW.anonymized_at IS NOT NULL THEN
+      IF NEW.student_id IS NOT NULL
+         OR NEW.recorded_by IS NOT NULL
+         OR NEW.reference_enc IS NOT NULL
+         OR NEW.anonymization_version IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'Reversed payments may only transition through complete anonymisation'
+          USING ERRCODE = '55000';
+      END IF;
+    ELSIF NEW.student_id IS DISTINCT FROM OLD.student_id
+       OR NEW.recorded_by IS DISTINCT FROM OLD.recorded_by
+       OR NEW.reference_enc IS DISTINCT FROM OLD.reference_enc
+       OR NEW.anonymized_at IS DISTINCT FROM OLD.anonymized_at
+       OR NEW.anonymization_version IS DISTINCT FROM OLD.anonymization_version THEN
+      RAISE EXCEPTION 'Payment identity fields are immutable after a reversal except for complete anonymisation'
+        USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER payments_reversed_row_immutable
+  BEFORE UPDATE ON payments
+  FOR EACH ROW EXECUTE FUNCTION prevent_reversed_payment_mutation();
