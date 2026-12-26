@@ -166,6 +166,9 @@ router.post('/requests/:id/restore', asyncHandler(async (req, res) => {
 }));
 
 router.get('/notifications', asyncHandler(async (req, res) => {
+  if (!req.tenant.isSuperAdmin && req.user.role !== 'admin') {
+    throw fail('Only school Admins may access school administration notifications.', 403);
+  }
   const scope = req.tenant.isSuperAdmin ? 'super_admin' : 'school_admin';
   const rows = await withTenantContext(req.tenant, client => client.query(
     "SELECT id,school_id,notification_type,title,message,reference_id,read_at,created_at FROM platform_notifications WHERE recipient_scope=$1 AND ($1='super_admin' OR school_id=$2) ORDER BY created_at DESC LIMIT 100",
@@ -175,6 +178,9 @@ router.get('/notifications', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/notifications/:id/read', asyncHandler(async (req, res) => {
+  if (!req.tenant.isSuperAdmin && req.user.role !== 'admin') {
+    throw fail('Only school Admins may update school administration notifications.', 403);
+  }
   const scope = req.tenant.isSuperAdmin ? 'super_admin' : 'school_admin';
   const updated = await withTenantContext(req.tenant, client => client.query(
     "UPDATE platform_notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1 AND recipient_scope=$2 AND ($2='super_admin' OR school_id=$3) RETURNING id,read_at",
