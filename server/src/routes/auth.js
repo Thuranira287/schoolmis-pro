@@ -133,7 +133,7 @@ router.post('/login', asyncHandler(async (req, res) => {
 router.get('/me', requireAuth, applyTenant, asyncHandler(async (req, res) => {
   const user = await withTenantContext(req.tenant, async (client) => {
     const { rows } = await client.query(
-      `SELECT id, email, role, school_id, active
+      `SELECT id, role, school_id, active
          FROM users
         WHERE id = $1
         LIMIT 1`,
@@ -150,7 +150,6 @@ router.get('/me', requireAuth, applyTenant, asyncHandler(async (req, res) => {
   res.json({
     user: {
       id: user.id,
-      email: user.email,
       role: user.role,
       schoolId: user.school_id
     }
