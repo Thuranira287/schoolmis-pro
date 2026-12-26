@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { withSuperAdminContext } from '../src/db.js';
+import { seedIntegrationFixtures } from './fixtures.js';
 
 export async function resetTestEnvironment() {
   assert.equal(
@@ -14,7 +15,7 @@ export async function resetTestEnvironment() {
   );
 
   const configuredUrl = new URL(process.env.TEST_DATABASE_URL);
-  const expectedDatabase = configuredUrl.pathname.replace(/^\/+/, '');
+  const expectedDatabase = configuredUrl.pathname.replace(/^\\/+/, '');
 
   assert.match(
     expectedDatabase,
@@ -58,5 +59,6 @@ export async function resetTestEnvironment() {
     'Test role must not bypass row-level security'
   );
 
+  await seedIntegrationFixtures();
   return database;
 }
