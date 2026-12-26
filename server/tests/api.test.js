@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import dotenv from 'dotenv';
 import request from 'supertest';
 import { resetTestEnvironment } from './setup.js';
+import { hasPermission } from '../../www/core/permissions-matrix.js';
 
 dotenv.config();
 
@@ -442,6 +443,14 @@ describe('School MIS Pro API — end-to-end', () => {
     await assert.rejects(() => withSuperAdminContext(client =>
       client.query('DELETE FROM payment_reversals WHERE id=$1', [first.body.reversal.id])
     ));
+  });
+
+  test('only Principal and Accountant have the payment reversal capability', () => {
+    assert.equal(hasPermission({ role: 'principal' }, 'payments', 'reverse'), true);
+    assert.equal(hasPermission({ role: 'accountant' }, 'payments', 'reverse'), true);
+    for (const role of ['admin', 'deputy_principal', 'teacher', 'student', 'super_admin']) {
+      assert.equal(hasPermission({ role }, 'payments', 'reverse'), false);
+    }
   });
 
   test('payment reversal permission is limited to principal and accountant roles', async () => {
