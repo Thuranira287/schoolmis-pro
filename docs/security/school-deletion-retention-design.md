@@ -84,7 +84,7 @@ New reversal rows use a random `actor_ref` and leave `actor_user_id` null. The c
 
 The additive migration `20261230_payment_reversal_actor_identity.sql` preserves legacy rows as-is. Historical rows with `actor_user_id` populated and `actor_ref` null remain an explicit legacy exception: they cannot be anonymised without an independently approved, versioned ledger-reconstruction decision. Do not update or delete immutable reversal rows.
 
-The server creates the reversal and encrypted mapping in the same transaction. Idempotent retries resolve the actor through the mapping; missing mappings fail closed rather than being silently recreated. The one-year recovery archive retains mappings so attribution remains recoverable throughout the recovery period.
+The server creates the reversal and encrypted mapping in the same transaction. The related `payment_reversed` audit-log row stores a NULL `user_id` and the non-identifying `actor_ref` in metadata, so it does not leave a second direct staff-UUID link to the reversal. Idempotent retries resolve the actor through the mapping; missing mappings fail closed rather than being silently recreated. The one-year recovery archive retains mappings so attribution remains recoverable throughout the recovery period.
 
 Mapping erasure is not yet scheduled or exposed through an endpoint. It remains a separately authorised post-recovery operation requiring expiry checks, archive authentication, dry-run counts, tenant ownership validation, legal-hold checks, and second Super Admin confirmation.
 
