@@ -114,6 +114,13 @@ export async function renderPaymentsPage(user) {
 
     const pending = payment.pendingReversalRequest || null;
     const initialAmount = pending ? Number(pending.amount) : remaining;
+    const isAnonymizedPayment = Boolean(payment.isAnonymized || payment.anonymizedAt || payment.anonymized_at || payment.is_anonymized);
+    const initialReplacement = pending?.replacementPayment || {
+      amount: remaining,
+      method: payment.method || 'cash',
+      reference: payment.reference || '',
+      term: payment.term || ''
+    };
     const body = document.createElement('div');
     const form = document.createElement('form');
     form.className = 'inline-form';
@@ -126,7 +133,7 @@ export async function renderPaymentsPage(user) {
         <select name="reversalType" required>
           <option value="refund" ${!pending || pending.reversalType === 'refund' ? 'selected' : ''}>Refund (partial or full)</option>
           <option value="void" ${pending?.reversalType === 'void' ? 'selected' : ''}>Void receipt (full remaining balance)</option>
-          <option value="correction" ${pending?.reversalType === 'correction' ? 'selected' : ''}>Correct data entry (full remaining balance)</option>
+          <option value="correction" ${pending?.reversalType === 'correction' ? 'selected' : ''} ${isAnonymizedPayment ? 'disabled' : ''}>Correct data entry (full remaining balance)</option>
         </select></label>
       <label><span class="field-label">Reason</span>
         <select name="reasonCode" required>
@@ -137,6 +144,21 @@ export async function renderPaymentsPage(user) {
           <option value="data_entry_error" ${pending?.reasonCode === 'data_entry_error' ? 'selected' : ''}>Data-entry error</option>
           <option value="other" ${pending?.reasonCode === 'other' ? 'selected' : ''}>Other</option>
         </select></label>
+      <div data-correction-fields ${pending?.reversalType === 'correction' ? '' : 'hidden'}>
+        <p class="hint">The original receipt will be fully reversed and a new receipt will be created for the same learner in the same transaction.</p>
+        <label><span class="field-label">Corrected receipt amount (KES)</span>
+          <input name="replacementAmount" type="number" min="0.01" max="10000000" step="0.01" value="${Number(initialReplacement.amount).toFixed(2)}"></label>
+        <label><span class="field-label">Corrected payment method</span>
+          <select name="replacementMethod">
+            <option value="mpesa" ${initialReplacement.method === 'mpesa' ? 'selected' : ''}>M-Pesa</option>
+            <option value="cash" ${initialReplacement.method === 'cash' ? 'selected' : ''}>Cash</option>
+            <option value="bank" ${initialReplacement.method === 'bank' ? 'selected' : ''}>Bank</option>
+          </select></label>
+        <label><span class="field-label">Corrected reference</span>
+          <input name="replacementReference" maxlength="200" value="${sanitize(initialReplacement.reference || '')}"></label>
+        <label><span class="field-label">Corrected term</span>
+          <input name="replacementTerm" maxlength="100" required value="${sanitize(initialReplacement.term || '')}"></label>
+      </div>
       <label><span class="field-label">Confirm your password</span>
         <input name="confirmPassword" type="password" autocomplete="current-password" required></label>
       <p class="hint">This action is sent to the school’s cloud ledger. It cannot be completed offline and the original receipt will remain unchanged.</p>
@@ -145,15 +167,20 @@ export async function renderPaymentsPage(user) {
     const amountInput = form.querySelector('[name="amount"]');
     const typeSelect = form.querySelector('[name="reversalType"]');
     const reasonSelect = form.querySelector('[name="reasonCode"]');
+    const correctionFields = form.querySelector('[data-correction-fields]');
+    const replacementInputs = [...correctionFields.querySelectorAll('input, select')];
     if (pending) {
       amountInput.readOnly = true;
       typeSelect.disabled = true;
       reasonSelect.disabled = true;
+      replacementInputs.forEach(input => { input.disabled = true; });
     }
     typeSelect.addEventListener('change', () => {
       const fullOnly = typeSelect.value !== 'refund';
       if (fullOnly) amountInput.value = remaining.toFixed(2);
       amountInput.readOnly = fullOnly;
+      correctionFields.hidden = typeSelect.value !== 'correction';
+      replacementInputs.forEach(input => { input.required = typeSelect.value === 'correction' && input.name === 'replacementTerm'; });
     });
     body.appendChild(form);
     const overlay = openModal({ title: 'Reverse fee payment', bodyEl: body });
@@ -172,10 +199,23 @@ export async function renderPaymentsPage(user) {
           amount: pending?.amount ?? Number(fd.get('amount')),
           reversalType: pending?.reversalType ?? fd.get('reversalType'),
           reasonCode: pending?.reasonCode ?? fd.get('reasonCode'),
+          replacementPayment: (pending?.reversalType ?? fd.get('reversalType')) === 'correction'
+            ? (pending?.replacementPayment || {
+                amount: Number(fd.get('replacementAmount')),
+                method: fd.get('replacementMethod'),
+                reference: fd.get('replacementReference'),
+                term: fd.get('replacementTerm')
+              })
+            : null,
           confirmPassword: fd.get('confirmPassword'),
           idempotencyKey
         });
-        showToast(`Reversal of KES ${Number(result.reversal.amount).toLocaleString('en-KE')} recorded`, 'success');
+        showToast(
+          result.replacementPayment
+            ? `Correction saved. New receipt: ${result.replacementPayment.id}`
+            : `Reversal of KES ${Number(result.reversal.amount).toLocaleString('en-KE')} recorded`,
+          'success'
+        );
         overlay.remove();
         await renderList();
       } catch (err) {
