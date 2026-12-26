@@ -15,6 +15,7 @@ function archiveKey() {
   if (!master || Buffer.byteLength(master) < 32) {
     const error = new Error('SCHOOL_ARCHIVE_ENCRYPTION_KEY_V1 must contain at least 32 bytes for school archives.');
     error.code = 'ARCHIVE_KEY_MISSING';
+    error.statusCode = 503;
     throw error;
   }
   return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(master),
@@ -31,11 +32,22 @@ function encryptSnapshot(schoolId, requestId, snapshot) {
   return { iv: nonce, authTag: actualCipher.getAuthTag(), ciphertext };
 }
 function decryptSnapshot(archive) {
-  const decipher = crypto.createDecipheriv('aes-256-gcm', archiveKey(), archive.iv);
-  decipher.setAAD(aad(archive.school_id, archive.request_id));
-  decipher.setAuthTag(archive.auth_tag);
-  const plaintext = Buffer.concat([decipher.update(archive.ciphertext), decipher.final()]).toString('utf8');
-  return JSON.parse(plaintext);
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', archiveKey(), archive.iv);
+    decipher.setAAD(aad(archive.school_id, archive.request_id));
+    decipher.setAuthTag(archive.auth_tag);
+    const plaintext = Buffer.concat([
+      decipher.update(archive.ciphertext),
+      decipher.final()
+    ]).toString('utf8');
+    return JSON.parse(plaintext);
+  } catch (cause) {
+    const error = new Error('Encrypted archive integrity validation failed.');
+    error.code = 'ARCHIVE_INTEGRITY_FAILURE';
+    error.statusCode = cause.statusCode || 500;
+    error.cause = cause;
+    throw error;
+  }
 }
 function identifier(name) {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error('Invalid database identifier.');
@@ -89,10 +101,18 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
   if(archive.recovery_expires_at&&new Date(archive.recovery_expires_at).getTime()<=Date.now()){
     const e=new Error('Archive recovery period has expired.');e.statusCode=410;throw e;
   }
-  if (archive.key_version !== 'archive-v1') throw new Error('Unsupported archive key version.');
+  if (archive.key_version !== 'archive-v1') {
+    const error = new Error('Unsupported archive key version.');
+    error.code = 'ARCHIVE_KEY_VERSION_UNSUPPORTED';
+    error.statusCode = 500;
+    throw error;
+  }
   const snapshot=decryptSnapshot(archive);
   if(snapshot.schoolId!==archive.school_id||snapshot.requestId!==requestId||snapshot.formatVersion!==1)
-    throw new Error('Archive identity or format validation failed.');
+    const error = new Error('Archive identity or format validation failed.');
+    error.code = 'ARCHIVE_IDENTITY_INVALID';
+    error.statusCode = 500;
+    throw error;
 
   // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
   const order=['users','students','teachers','guardians','archived_students','school_settings',
