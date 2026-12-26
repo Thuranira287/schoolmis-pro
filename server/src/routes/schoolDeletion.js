@@ -88,11 +88,11 @@ router.post('/requests/:id/initiate', asyncHandler(async (req, res) => {
     if (!request) throw fail('Deletion request not found.', 404);
     if (request.status !== 'requested') throw fail('Only a pending request can be initiated.', 409);
     const { rows: updated } = await client.query(
-      "UPDATE school_deletion_requests SET status='notice_period', initiated_by=$1, notice_started_at=now(), access_blocked_at=now()+interval '3 days', recovery_expires_at=now()+interval '3 days 1 year', updated_at=now() WHERE id=$2 RETURNING *",
+      "UPDATE school_deletion_requests SET status='notice_period', initiated_by=$1, notice_started_at=now(), access_blocked_at=now()+interval '3 days', recovery_expires_at=NULL, updated_at=now() WHERE id=$2 RETURNING *",
       [req.user.id, request.id]
     );
     await client.query(
-      "UPDATE schools SET deletion_status='notice_period', deletion_blocked_at=now()+interval '3 days', deletion_recovery_expires_at=now()+interval '3 days 1 year', updated_at=now() WHERE admin_key=$1",
+      "UPDATE schools SET deletion_status='notice_period', deletion_blocked_at=now()+interval '3 days', deletion_recovery_expires_at=NULL, updated_at=now() WHERE admin_key=$1",
       [request.school_id]
     );
     await client.query(
