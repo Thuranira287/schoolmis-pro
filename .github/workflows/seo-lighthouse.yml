@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "www/**"
+      - "scripts/**"
       - "tests/seo-public-pages.test.js"
       - ".lighthouserc.json"
       - ".github/workflows/seo-lighthouse.yml"
