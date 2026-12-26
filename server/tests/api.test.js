@@ -834,6 +834,28 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(login.status, 200);
   });
   test('school deletion request is notified, scheduled, enforced, and restorable', async () => {
+    const archivedPayment = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 2600,
+        method: 'cash',
+        reference: 'ARCHIVE-REVERSAL-FIXTURE',
+        term: 'Term 1 2027'
+      });
+    assert.equal(archivedPayment.status, 201);
+    const archivedReversal = await request(app)
+      .post(`/payments/${archivedPayment.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 600,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(archivedReversal.status, 201);
     const submitted = await request(app)
       .post('/school-deletion/request')
       .set('Authorization', `Bearer ${adminAToken}`)
@@ -899,28 +921,6 @@ describe('School MIS Pro API — end-to-end', () => {
     ));
     const guardianId = archiveGuardian.rows[0].id;
 
-    const archivedPayment = await request(app)
-      .post('/payments')
-      .set('Authorization', `Bearer ${accountantToken}`)
-      .send({
-        studentId: studentAId,
-        amount: 2600,
-        method: 'cash',
-        reference: 'ARCHIVE-REVERSAL-FIXTURE',
-        term: 'Term 1 2027'
-      });
-    assert.equal(archivedPayment.status, 201);
-    const archivedReversal = await request(app)
-      .post(`/payments/${archivedPayment.body.id}/reversals`)
-      .set('Authorization', `Bearer ${accountantToken}`)
-      .send({
-        amount: 600,
-        reversalType: 'refund',
-        reasonCode: 'other',
-        idempotencyKey: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
-        confirmPassword: 'Passw0rd1'
-      });
-    assert.equal(archivedReversal.status, 201);
     const reversalCountBeforeArchive = await withSuperAdminContext(client => client.query(
       'SELECT count(*)::int AS count FROM payment_reversals WHERE school_id=$1',
       [SCHOOL_A]
