@@ -1077,6 +1077,20 @@ describe('School MIS Pro API — end-to-end', () => {
       'DELETE FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
     ));
 
+    const archivedActorMap = await withSuperAdminContext(client => client.query(
+      `SELECT actor_ref, actor_user_id_enc
+         FROM payment_reversal_actor_identity
+        WHERE school_id=$1 AND actor_ref=(
+          SELECT actor_ref FROM payment_reversals WHERE id=$2 AND school_id=$1
+        )`,
+      [SCHOOL_A, archivedReversal.body.reversal.id]
+    ));
+    assert.equal(archivedActorMap.rows.length, 1);
+    await withSuperAdminContext(client => client.query(
+      'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
+      [SCHOOL_A, archivedActorMap.rows[0].actor_ref]
+    ));
+
     const restored = await request(app)
       .post(`/school-deletion/requests/${requestId}/restore`)
       .set('Authorization', `Bearer ${superToken}`)
@@ -1085,6 +1099,18 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(restored.body.status, 'restored');
     assert.ok(restored.body.recovery.archiveId);
     assert.ok(restored.body.recovery.restoredRows >= 1);
+    const recoveredActorMap = await withSuperAdminContext(client => client.query(
+      'SELECT actor_user_id_enc FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
+      [SCHOOL_A, archivedActorMap.rows[0].actor_ref]
+    ));
+    assert.equal(recoveredActorMap.rows.length, 1);
+    const { decryptForSchool: decryptRecoveredActor } = await import('../src/utils/encryption.js');
+    const recoveredReversalActor = await withSuperAdminContext(client => client.query(
+      'SELECT id FROM payment_reversals WHERE id=$1 AND school_id=$2',
+      [archivedReversal.body.reversal.id, SCHOOL_A]
+    ));
+    assert.equal(recoveredReversalActor.rows.length, 1);
+    assert.ok(decryptRecoveredActor(SCHOOL_A, recoveredActorMap.rows[0].actor_user_id_enc));
     const recoveredGuardian = await withSuperAdminContext(client => client.query(
       'SELECT name,phone FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
     ));
