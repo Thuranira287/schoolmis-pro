@@ -225,6 +225,7 @@ export async function renderPaymentsPage(user) {
           amountInput.readOnly = false;
           typeSelect.disabled = false;
           reasonSelect.disabled = false;
+          replacementInputs.forEach(input => { input.disabled = false; });
         }
       }
     };
