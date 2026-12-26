@@ -74,6 +74,12 @@ The separate branch `feature/anonymised-fee-ledger-design` contains a candidate 
 
 Candidate PostgreSQL tests cover the nullable FK and RESTRICT action, anonymisation metadata columns and consistency check, preservation of encrypted amount/financial fields in the school register, visibility of anonymised rows, and rejection of the existing permanent-delete request without removing its row. CI results must be checked on the proposal branch before considering adoption.
 
+## Reversal-ledger retention dependency
+
+The archive allowlist now includes `payment_reversals`, and restore inserts those rows after their referenced `payments` rows. This is necessary because reversal entries are part of the retained accounting history and reference their original payment through a restrictive same-school foreign key. Archive metadata records the reversal row count.
+
+One anonymisation issue remains open: `payment_reversals.actor_user_id` currently stores a staff user UUID directly, while reversal rows are intentionally immutable. The future post-recovery anonymisation design must not promise removal of every staff identity link until this attribution is addressed. A safe design should separate the immutable reversal facts from a separately protected, erasable actor-identity mapping (or otherwise prove an approved non-identifying attribution model), then test that removing the mapping cannot alter the reversal ledger or weaken tenant isolation. Do not update or delete reversal rows to work around the immutability trigger.
+
 ## Mandatory pre-purge checks
 
 - Confirm the request is in `blocked` state and `recovery_expires_at` is in the past.
