@@ -108,11 +108,14 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
     throw error;
   }
   const snapshot=decryptSnapshot(archive);
-  if(snapshot.schoolId!==archive.school_id||snapshot.requestId!==requestId||snapshot.formatVersion!==1)
+  if (snapshot.schoolId !== archive.school_id ||
+      snapshot.requestId !== requestId ||
+      snapshot.formatVersion !== 1) {
     const error = new Error('Archive identity or format validation failed.');
     error.code = 'ARCHIVE_IDENTITY_INVALID';
     error.statusCode = 500;
     throw error;
+  }
 
   // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
   const order=['users','students','teachers','guardians','archived_students','school_settings',
