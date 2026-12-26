@@ -24,6 +24,13 @@ import {
 } from './settings-common.js';
 
 import { showToast } from '../components.js';
+import {
+  getSchoolDeletionRequests,
+  initiateSchoolDeletion,
+  restoreSchoolDeletion,
+  getPlatformNotifications,
+  markPlatformNotificationRead,
+} from '../../modules/school-deletion.js';
 import { sanitize } from '../../security/sanitize.js';
 import {
   verifyLicenceSignature,
@@ -556,6 +563,127 @@ export async function renderAdminSettingsPage(user) {
   }
 
   await renderPlatformBilling();
+
+  const deletionCard = document.createElement('section');
+  deletionCard.className = 'settings-card';
+  deletionCard.innerHTML = `
+    <h3>School Data Deletion Requests</h3>
+    <p class="hint">Review requests, issue the mandatory three-day final notice, and restore schools during the recovery period.</p>
+    <div data-deletion-requests><p class="hint">Loading deletion requests...</p></div>
+  `;
+  page.appendChild(deletionCard);
+  const deletionHost = deletionCard.querySelector('[data-deletion-requests]');
+
+  async function renderDeletionRequests() {
+    deletionHost.replaceChildren();
+    try {
+      const requests = await getSchoolDeletionRequests();
+      if (!requests?.length) {
+        deletionHost.textContent = 'No active school deletion requests.';
+        return;
+      }
+      const table = document.createElement('table');
+      table.className = 'data-table';
+      table.innerHTML = '<thead><tr><th>School</th><th>Request date</th><th>Processing target</th><th>Status</th><th>Action</th></tr></thead>';
+      const tbody = document.createElement('tbody');
+      for (const request of requests) {
+        const row = document.createElement('tr');
+        const school = document.createElement('td');
+        school.textContent = request.school_name || request.school_id;
+        const requested = document.createElement('td');
+        requested.textContent = formatDate(request.requested_at);
+        const due = document.createElement('td');
+        due.textContent = formatDate(request.processing_due_at);
+        const state = document.createElement('td');
+        state.textContent = request.status === 'notice_period'
+          ? `Notice until ${formatDate(request.access_blocked_at)}`
+          : request.status;
+        const action = document.createElement('td');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        if (request.status === 'requested') {
+          button.textContent = 'Initiate 3-day notice';
+          button.addEventListener('click', async () => {
+            if (!confirm(`Start the three-day final access notice for ${request.school_name || request.school_id}? This will block access after the deadline, regardless of subscription.`)) return;
+            try {
+              await initiateSchoolDeletion(request.id);
+              showToast('Three-day deletion notice initiated.', 'success');
+              await renderDeletionRequests();
+            } catch (error) {
+              showToast(error.message || 'Unable to initiate deletion.', 'danger');
+            }
+          });
+        } else {
+          button.textContent = 'Restore school';
+          button.addEventListener('click', async () => {
+            if (!confirm(`Restore ${request.school_name || request.school_id} and cancel the deletion restriction?`)) return;
+            try {
+              await restoreSchoolDeletion(request.id);
+              showToast('School restored. Subscription eligibility still applies.', 'success');
+              await renderDeletionRequests();
+            } catch (error) {
+              showToast(error.message || 'Unable to restore school.', 'danger');
+            }
+          });
+        }
+        action.appendChild(button);
+        row.append(school, requested, due, state, action);
+        tbody.appendChild(row);
+      }
+      table.appendChild(tbody);
+      deletionHost.appendChild(table);
+    } catch (error) {
+      deletionHost.textContent = error.message || 'Deletion requests could not be loaded.';
+    }
+  }
+  await renderDeletionRequests();
+
+  const notificationsCard = document.createElement('section');
+  notificationsCard.className = 'settings-card';
+  notificationsCard.innerHTML = '<h3>Platform Notifications</h3><div data-platform-notifications><p class="hint">Loading notifications...</p></div>';
+  page.appendChild(notificationsCard);
+  const notificationsHost = notificationsCard.querySelector('[data-platform-notifications]');
+  try {
+    const notifications = await getPlatformNotifications();
+    notificationsHost.replaceChildren();
+    if (!notifications?.length) {
+      notificationsHost.textContent = 'No platform notifications.';
+    } else {
+      for (const notification of notifications) {
+        const item = document.createElement('article');
+        item.className = 'school-subscription-payment-review';
+        const details = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = notification.title;
+        const message = document.createElement('p');
+        message.textContent = notification.message;
+        const meta = document.createElement('p');
+        meta.className = 'hint';
+        meta.textContent = formatDate(notification.created_at);
+        details.append(title, message, meta);
+        item.appendChild(details);
+        if (!notification.read_at) {
+          const markRead = document.createElement('button');
+          markRead.type = 'button';
+          markRead.className = 'btn-secondary';
+          markRead.textContent = 'Mark read';
+          markRead.addEventListener('click', async () => {
+            try {
+              await markPlatformNotificationRead(notification.id);
+              item.remove();
+            } catch (error) {
+              showToast(error.message || 'Unable to update notification.', 'danger');
+            }
+          });
+          item.appendChild(markRead);
+        }
+        notificationsHost.appendChild(item);
+      }
+    }
+  } catch (error) {
+    notificationsHost.textContent = error.message || 'Platform notifications could not be loaded.';
+  }
 
   return page;
 }
