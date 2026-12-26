@@ -34,7 +34,7 @@ export function calculateTermFees(payments, selectedTerm, termFee) {
     if (!key) continue;
     if (!groups.has(key)) groups.set(key, { label, paid: 0, firstPaidAt: null });
     const group = groups.get(key);
-    const amount = Number(payment?.amount);
+    const amount = Number(payment?.net_amount ?? payment?.netAmount ?? payment?.amount);
     if (Number.isFinite(amount) && amount > 0) group.paid += amount;
     const date = paymentDate(payment);
     if (date !== null && (group.firstPaidAt === null || date < group.firstPaidAt)) group.firstPaidAt = date;
