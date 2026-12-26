@@ -382,7 +382,7 @@ router.post(
       if (!payment) throw httpError('Payment not found.', 404);
 
       const { rows: priorRequests } = await client.query(
-        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, created_at
+        `SELECT id, payment_id, amount_enc, reversal_type, reason_code, actor_user_id, created_at
            FROM payment_reversals
           WHERE school_id = $1 AND idempotency_key = $2
           LIMIT 1`,
@@ -391,7 +391,7 @@ router.post(
       if (priorRequests.length) {
         const prior = priorRequests[0];
         const priorAmountCents = Math.round(Number(decryptForSchool(schoolId, prior.amount_enc)) * 100);
-        if (prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
+        if (String(prior.actor_user_id) !== String(req.user.id) || prior.payment_id !== payment.id || priorAmountCents !== amountCents ||
             prior.reversal_type !== reversalType || prior.reason_code !== reasonCode) {
           throw httpError('This idempotency key was already used for a different reversal request.', 409);
         }
