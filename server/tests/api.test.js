@@ -475,6 +475,11 @@ describe('School MIS Pro API — end-to-end', () => {
       });
     assert.equal(excessive.status, 409);
 
+    await assert.rejects(() => withSuperAdminContext(client =>
+      client.query('UPDATE payments SET amount_enc=$1 WHERE id=$2',
+        ['tampered-encrypted-amount', created.body.id])
+    ));
+
     const statement = await request(app)
       .get(`/payments/student/${studentAId}`)
       .set('Authorization', `Bearer ${accountantToken}`);
