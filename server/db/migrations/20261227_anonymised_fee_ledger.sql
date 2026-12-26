@@ -42,7 +42,7 @@ ALTER TABLE payments
     OR
     (
       anonymized_at IS NOT NULL
-      AND anonymization_version = 1
+      AND anonymization_version IS NOT DISTINCT FROM 1
       AND student_id IS NULL
       AND recorded_by IS NULL
       AND reference_enc IS NULL
