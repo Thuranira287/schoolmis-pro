@@ -238,6 +238,9 @@ export async function updatePayment(user, id, changes) {
   if (existing.anonymizedAt || existing.anonymized_at || existing.is_anonymized) {
     throw new Error('Anonymised financial ledger entries are immutable.');
   }
+  if (existing.correctsPaymentId || existing.corrects_payment_id) {
+    throw new Error('A corrected replacement receipt is linked to its source reversal and cannot be edited.');
+  }
 
   if (
     (Array.isArray(existing.reversals) && existing.reversals.length > 0) ||
@@ -307,7 +310,7 @@ export async function updatePayment(user, id, changes) {
  * remaining balance across all devices.
  */
 export async function reversePayment(user, id, {
-  amount, reversalType, reasonCode, confirmPassword, idempotencyKey
+  amount, reversalType, reasonCode, replacementPayment, confirmPassword, idempotencyKey
 }) {
   await requirePermission(user, 'payments', 'reverse');
   requirePaymentManager(user);
@@ -342,12 +345,26 @@ export async function reversePayment(user, id, {
     throw new Error('The connected cloud account does not match your current School MIS Pro session. Reconnect using the same account and school.');
   }
 
-  const requested = { amount: numericAmount, reversalType, reasonCode };
+  const normalizedReplacement = reversalType === 'correction'
+    ? {
+        amount: validateAmount(replacementPayment?.amount),
+        method: replacementPayment?.method,
+        reference: String(replacementPayment?.reference || ''),
+        term: String(replacementPayment?.term || '').trim()
+      }
+    : null;
+  const requested = {
+    amount: numericAmount,
+    reversalType,
+    reasonCode,
+    replacementPayment: normalizedReplacement
+  };
   const pending = localPayment.pendingReversalRequest;
   if (pending && (
     Number(pending.amount) !== numericAmount ||
     pending.reversalType !== reversalType ||
-    pending.reasonCode !== reasonCode
+    pending.reasonCode !== reasonCode ||
+    JSON.stringify(pending.replacementPayment || null) !== JSON.stringify(normalizedReplacement)
   )) {
     throw new Error('This receipt has an unfinished reversal request. Retry that same request first; do not start another reversal.');
   }
