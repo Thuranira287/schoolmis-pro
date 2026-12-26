@@ -1,0 +1,37 @@
+name: SEO and Lighthouse
+
+on:
+  pull_request:
+    paths:
+      - "www/**"
+      - "tests/seo-public-pages.test.js"
+      - ".lighthouserc.json"
+      - ".github/workflows/seo-lighthouse.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seo-and-lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run public SEO and AEO regression tests
+        run: node --test tests/seo-public-pages.test.js
+      - name: Run Lighthouse audits (3 mobile runs)
+        run: npx --yes @lhci/cli@0.14.0 autorun --config=./.lighthouserc.json
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-mis-pro-lighthouse-reports
+          path: lighthouse-reports/
+          if-no-files-found: ignore
+          retention-days: 14
