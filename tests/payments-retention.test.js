@@ -21,7 +21,9 @@ test('offline payment deletion is blocked and anonymised payments remain in the 
     active: true
   });
 
-  await dbPut('students', { id: 'student-1', schoolId, firstName: 'Test', lastName: 'Learner' });\n\n  const linkedPayment = await dbPut('payments', {
+  await dbPut('students', { id: 'student-1', schoolId, firstName: 'Test', lastName: 'Learner' });
+
+  const linkedPayment = await dbPut('payments', {
     id: 'offline-linked-payment',
     schoolId,
     studentId: 'student-1',
@@ -56,7 +58,15 @@ test('offline payment deletion is blocked and anonymised payments remain in the 
     anonymizationVersion: 1
   });
 
-  await assert.rejects(\n    () => updatePayment(user, 'offline-anonymised-payment', { amount: 9999 }),\n    /Anonymised financial ledger entries are immutable/\n  );\n\n  const studentStatement = await getPaymentsForStudent(user, 'student-1');\n  assert.ok(studentStatement.every(payment => payment.id !== 'offline-anonymised-payment'));\n\n  const register = await getPaymentsForSchool(user);
+  await assert.rejects(
+    () => updatePayment(user, 'offline-anonymised-payment', { amount: 9999 }),
+    /Anonymised financial ledger entries are immutable/
+  );
+
+  const studentStatement = await getPaymentsForStudent(user, 'student-1');
+  assert.ok(studentStatement.every(payment => payment.id !== 'offline-anonymised-payment'));
+
+  const register = await getPaymentsForSchool(user);
   const retained = register.find(payment => payment.id === 'offline-anonymised-payment');
   assert.ok(retained);
   assert.equal(retained.amount, 8750);
