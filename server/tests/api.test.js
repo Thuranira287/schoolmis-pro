@@ -548,10 +548,23 @@ describe('School MIS Pro API — end-to-end', () => {
       client.query('DELETE FROM payment_reversals WHERE id=$1', [first.body.reversal.id])
     ));
 
-    await withSuperAdminContext(client => client.query(
-      'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
-      [SCHOOL_A, actorLedger.rows[0].actor_ref]
-    ));
+    const tenantEraseAttempt = await withTenantContext(
+      { schoolId: SCHOOL_A, isSuperAdmin: false },
+      client => client.query(
+        'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2 RETURNING actor_ref',
+        [SCHOOL_A, actorLedger.rows[0].actor_ref]
+      )
+    );
+    assert.equal(tenantEraseAttempt.rows.length, 0);
+    await withSuperAdminContext(async client => {
+      await client.query(
+        "SELECT set_config('app.allow_payment_actor_mapping_erase','true',true)"
+      );
+      await client.query(
+        'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
+        [SCHOOL_A, actorLedger.rows[0].actor_ref]
+      );
+    });
     const retainedReversal = await withSuperAdminContext(client => client.query(
       'SELECT actor_user_id, actor_ref, amount_enc FROM payment_reversals WHERE id=$1',
       [first.body.reversal.id]
@@ -1097,10 +1110,15 @@ describe('School MIS Pro API — end-to-end', () => {
       [SCHOOL_A, archivedReversal.body.reversal.id]
     ));
     assert.equal(archivedActorMap.rows.length, 1);
-    await withSuperAdminContext(client => client.query(
-      'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
-      [SCHOOL_A, archivedActorMap.rows[0].actor_ref]
-    ));
+    await withSuperAdminContext(async client => {
+      await client.query(
+        "SELECT set_config('app.allow_payment_actor_mapping_erase','true',true)"
+      );
+      await client.query(
+        'DELETE FROM payment_reversal_actor_identity WHERE school_id=$1 AND actor_ref=$2',
+        [SCHOOL_A, archivedActorMap.rows[0].actor_ref]
+      );
+    });
 
     const restored = await request(app)
       .post(`/school-deletion/requests/${requestId}/restore`)
