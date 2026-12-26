@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import authRoutes from './routes/auth.js';
 import schoolsRoutes from './routes/schools.js';
+import schoolDeletionRoutes from './routes/schoolDeletion.js';
 import usersRoutes from './routes/users.js';
 import studentsRoutes from './routes/students.js';
 import revisionRoutes from './routes/revision.js';
@@ -108,6 +109,7 @@ app.use('/onboarding', onboardingRoutes);
 app.use('/subscriptions', darajaCallbackRoutes);
 app.use('/subscriptions', subscriptionsRoutes);
 app.use('/schools', schoolsRoutes);
+app.use('/school-deletion', schoolDeletionRoutes);
 app.use('/users', usersRoutes);
 app.use('/students', studentsRoutes);
 app.use('/revision', revisionRoutes);
