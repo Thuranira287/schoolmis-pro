@@ -368,6 +368,26 @@ describe('School MIS Pro API — end-to-end', () => {
       )
     );
 
+    const failedReauth = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1500,
+        reversalType: 'correction',
+        reasonCode: 'data_entry_error',
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+        confirmPassword: 'incorrect-password'
+      });
+    assert.equal(failedReauth.status, 401);
+    const failedReauthAudit = await withSuperAdminContext(client =>
+      client.query(
+        `SELECT count(*)::int AS count FROM audit_logs
+          WHERE school_id=$1 AND action='payment_reversal_reauth_failed'`,
+        [SCHOOL_A]
+      )
+    );
+    assert.ok(failedReauthAudit.rows[0].count >= 1);
+
     const first = await request(app)
       .post(`/payments/${created.body.id}/reversals`)
       .set('Authorization', `Bearer ${accountantToken}`)
