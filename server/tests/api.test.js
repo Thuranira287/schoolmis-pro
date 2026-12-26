@@ -368,13 +368,25 @@ describe('School MIS Pro API — end-to-end', () => {
       )
     );
 
-    const failedReauth = await request(app)
+    const partialCorrection = await request(app)
       .post(`/payments/${created.body.id}/reversals`)
       .set('Authorization', `Bearer ${accountantToken}`)
       .send({
         amount: 1500,
         reversalType: 'correction',
         reasonCode: 'data_entry_error',
+        idempotencyKey: '99999999-9999-4999-8999-999999999999',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(partialCorrection.status, 400);
+
+    const failedReauth = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1500,
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
         idempotencyKey: '33333333-3333-4333-8333-333333333333',
         confirmPassword: 'incorrect-password'
       });
@@ -393,8 +405,8 @@ describe('School MIS Pro API — end-to-end', () => {
       .set('Authorization', `Bearer ${accountantToken}`)
       .send({
         amount: 1500,
-        reversalType: 'correction',
-        reasonCode: 'data_entry_error',
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
         idempotencyKey: '33333333-3333-4333-8333-333333333333',
         confirmPassword: 'Passw0rd1'
       });
@@ -406,8 +418,8 @@ describe('School MIS Pro API — end-to-end', () => {
       .set('Authorization', `Bearer ${accountantToken}`)
       .send({
         amount: 1500,
-        reversalType: 'correction',
-        reasonCode: 'data_entry_error',
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
         idempotencyKey: '33333333-3333-4333-8333-333333333333',
         confirmPassword: 'Passw0rd1'
       });
