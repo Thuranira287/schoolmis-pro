@@ -45,7 +45,7 @@ The pull-request workflow runs Lighthouse three times using its default mobile e
 
 | Category | Minimum |
 | --- | ---: |
-| Performance | 90 |
+| Performance | 95 |
 | Accessibility | 95 |
 | Best Practices | 95 |
 | SEO | 95 |
