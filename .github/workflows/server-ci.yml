@@ -23,7 +23,8 @@ jobs:
           --health-retries 10
     env:
       MIGRATION_DATABASE_URL: postgres://schoolmis_dev_owner:ci-only-password@127.0.0.1:55432/schoolmis_dev
-      TEST_DATABASE_URL: postgres://schoolmis_dev_owner:ci-only-password@127.0.0.1:55432/schoolmis_dev
+      TEST_ADMIN_DATABASE_URL: postgres://schoolmis_dev_owner:ci-only-password@127.0.0.1:55432/schoolmis_dev_test
+      TEST_DATABASE_URL: postgres://schoolmis_dev_app:ci-test-password@127.0.0.1:55432/schoolmis_dev_test
       JWT_SECRET: ci-test-secret-not-for-production
       NODE_ENV: test
     steps:
@@ -33,17 +34,28 @@ jobs:
       - name: Install server dependencies
         working-directory: server
         run: npm ci
-      - name: Prepare restricted migration role
+      - name: Create isolated non-superuser test role and database
         env:
           PGPASSWORD: ci-only-password
         run: |
-          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE schoolmis_dev_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-          ALTER ROLE schoolmis_dev_owner NOSUPERUSER NOBYPASSRLS;
-          SQL
-      - name: Apply schema and migrations
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE schoolmis_dev_app LOGIN PASSWORD 'ci-test-password' NOSUPERUSER NOBYPASSRLS;"
+          createdb --maintenance-db="$MIGRATION_DATABASE_URL" --owner=schoolmis_dev_owner schoolmis_dev_test
+      - name: Verify guarded local migration runner
         working-directory: server
         run: npm run migrate
-      - name: Run server unit and integration tests
+      - name: Build isolated integration-test schema
+        env:
+          PGPASSWORD: ci-only-password
+        run: |
+          psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/db/schema.sql
+          for migration in server/db/migrations/[0-9]*.sql; do
+            psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT USAGE ON SCHEMA public TO schoolmis_dev_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO schoolmis_dev_app;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO schoolmis_dev_app;
+          SQL
+      - name: Run PostgreSQL integration and unit tests as restricted role
         working-directory: server
         run: npm run test:integration && npm test
