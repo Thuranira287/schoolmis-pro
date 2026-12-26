@@ -342,6 +342,9 @@ router.post(
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
       throw httpError('A valid UUID idempotencyKey is required.', 400);
     }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+      throw httpError('A valid payment ID is required.', 400);
+    }
 
     const outcome = await withTenantContext(req.tenant, async (client) => {
       const schoolId = req.tenant.schoolId;
@@ -414,6 +417,12 @@ router.post(
         throw httpError(
           `Reversal exceeds the remaining refundable balance of KES ${(remainingCents / 100).toFixed(2)}.`,
           409
+        );
+      }
+      if (reversalType !== 'refund' && amountCents !== remainingCents) {
+        throw httpError(
+          'Void and correction entries must reverse the full remaining payment balance. Use refund for a partial reversal.',
+          400
         );
       }
 
