@@ -40,3 +40,29 @@ test('private application shell is not the SEO landing page', () => {
   assert.match(appShell, /<meta name="robots" content="noindex,follow">/);
   assert.match(appShell, /<title>School MIS Pro application sign in<\/title>/);
 });
+
+const redirects = await readFile(new URL('../www/_redirects', import.meta.url), 'utf8');
+const legalPages = [
+  ['about', 'about.html'],
+  ['privacy-policy', 'privacy-policy.html'],
+  ['terms-of-service', 'terms-of-service.html'],
+  ['contact', 'contact.html'],
+];
+
+test('public brand uses the same app logo across the landing and legal pages', async () => {
+  assert.match(landing, /src="\/icons\/icon-192\.png"/);
+  for (const [, filename] of legalPages) {
+    const page = await readFile(new URL(`../www/legal/${filename}`, import.meta.url), 'utf8');
+    assert.match(page, /\.\.\/icons\/icon-192\.png/);
+    assert.match(page, /name="robots" content="index,follow"/);
+    assert.match(page, /rel="canonical"/);
+  }
+});
+
+test('all public information pages are listed in the sitemap and have clean URL redirects', () => {
+  for (const [slug, filename] of legalPages) {
+    const canonicalPath = filename;
+    assert.match(sitemap, new RegExp(`<loc>https:\\/\\/schoolmis-pro\\.pages\\.dev\\/legal\\/${canonicalPath}<\\/loc>`));
+    assert.match(redirects, new RegExp(`^\\/${slug.replace('-policy','').replace('-of-service','')}\\/?\\s+\\/legal\\/${canonicalPath.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}\\s+301$`, 'm'));
+  }
+});
