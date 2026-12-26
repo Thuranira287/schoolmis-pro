@@ -25,42 +25,41 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
     await resetTestEnvironment();
 
     await withSuperAdminContext(async (client) => {
-      // Reuse deterministic fixtures so repeated runs remain safe.
-      const existingSchools = await client.query(
-        `SELECT admin_key
-         FROM schools
-         WHERE admin_key = ANY($1::text[])`,
-        [SCHOOL_KEYS]
-      );
+      // Reuse deterministic fixtures without invoking admission-number
+      // reservation triggers for rows that already exist.
+      for (const [schoolId, name] of [
+        [SCHOOL_A, 'RLS Test School A'],
+        [SCHOOL_B, 'RLS Test School B']
+      ]) {
+        const existing = await client.query(
+          'SELECT 1 FROM schools WHERE admin_key = $1',
+          [schoolId]
+        );
+        if (existing.rowCount === 0) {
+          await client.query(
+            'INSERT INTO schools (admin_key, name) VALUES ($1, $2)',
+            [schoolId, name]
+          );
+        }
+      }
 
-      const existingStudents = await client.query(
-        `SELECT adm_no
-         FROM students
-         WHERE adm_no = ANY($1::text[])`,
-        [STUDENT_KEYS]
-      );
-
-      // withSuperAdminContext uses a transaction. Both schools and
-      // both learners are committed together.
-      await client.query(
-        `INSERT INTO schools (admin_key, name)
-         VALUES ($1, $2), ($3, $4)
-         ON CONFLICT (admin_key) DO NOTHING`,
-        [
-          SCHOOL_A, 'RLS Test School A',
-          SCHOOL_B, 'RLS Test School B'
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO students
-          (school_id, adm_no, first_name, last_name, grade, level, class)
-         VALUES
-          ($1, $2, 'Alice', 'Anderson', 8, 'junior', '8 East'),
-          ($3, $4, 'Bob', 'Brown', 8, 'junior', '8 East')
-         ON CONFLICT (school_id, adm_no) DO NOTHING`,
-        [SCHOOL_A, STUDENT_A, SCHOOL_B, STUDENT_B]
-      );
+      for (const [schoolId, admissionNumber, firstName, lastName] of [
+        [SCHOOL_A, STUDENT_A, 'Alice', 'Anderson'],
+        [SCHOOL_B, STUDENT_B, 'Bob', 'Brown']
+      ]) {
+        const existing = await client.query(
+          'SELECT 1 FROM students WHERE school_id = $1 AND adm_no = $2',
+          [schoolId, admissionNumber]
+        );
+        if (existing.rowCount === 0) {
+          await client.query(
+            `INSERT INTO students
+              (school_id, adm_no, first_name, last_name, grade, level, class)
+             VALUES ($1, $2, $3, $4, 8, 'junior', '8 East')`,
+            [schoolId, admissionNumber, firstName, lastName]
+          );
+        }
+      }
     });
 
   });
