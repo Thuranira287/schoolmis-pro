@@ -91,3 +91,8 @@ This review does not:
 - change or bypass append-only audit triggers;
 - implement a purge, anonymization job, or production migration;
 - authorize production execution, deployment, or PR merge.
+
+
+### Offline payment-ledger safeguard (candidate follow-up)
+
+The browser IndexedDB payment module is a separate execution path from the server API. The candidate follow-up blocks local physical deletion, records a `payment_delete_blocked` audit event, and surfaces anonymised entries in a separate school-register section without learner/staff/reference columns. Anonymised rows are not editable and remain excluded from student-specific payment statements. This is not an offline-to-server sync or cross-device reconciliation solution; local IndexedDB records remain device-local and must not be treated as the canonical retained ledger.
