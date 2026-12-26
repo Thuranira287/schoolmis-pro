@@ -899,6 +899,29 @@ describe('School MIS Pro API — end-to-end', () => {
     ));
     const guardianId = archiveGuardian.rows[0].id;
 
+    const archivedPayment = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        studentId: studentAId,
+        amount: 2600,
+        method: 'cash',
+        reference: 'ARCHIVE-REVERSAL-FIXTURE',
+        term: 'Term 1 2027'
+      });
+    assert.equal(archivedPayment.status, 201);
+    const archivedReversal = await request(app)
+      .post(`/payments/${archivedPayment.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 600,
+        reversalType: 'refund',
+        reasonCode: 'other',
+        idempotencyKey: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(archivedReversal.status, 201);
+
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
 
@@ -947,6 +970,7 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(archived.body.archive.alreadyArchived, true);
     assert.ok(archived.body.archive.id);
     assert.ok(archived.body.archive.recordCounts.students >= 1);
+    assert.equal(archived.body.archive.recordCounts.payment_reversals, 1);
 
     const duplicateArchive = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
