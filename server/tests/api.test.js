@@ -558,6 +558,17 @@ describe('School MIS Pro API — end-to-end', () => {
     ));
     assert.equal(retainedReversal.rows[0].actor_user_id, null);
     assert.equal(retainedReversal.rows[0].actor_ref, actorLedger.rows[0].actor_ref);
+    const replayWithoutMapping = await request(app)
+      .post(`/payments/${created.body.id}/reversals`)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({
+        amount: 1500,
+        reversalType: 'refund',
+        reasonCode: 'overpayment',
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(replayWithoutMapping.status, 409);
   });
 
   test('full payment correction atomically creates and links one replacement receipt', async () => {
