@@ -105,9 +105,20 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
       if(!columns.length||!columns.every(c=>/^[a-z_][a-z0-9_]*$/.test(c)))throw new Error(`Invalid archived columns for ${table}.`);
       const values=columns.map(c=>record[c]);
       const placeholders=values.map((_,i)=>`$${i+1}`).join(',');
+      const conflictColumn = table === 'school_settings' ? 'school_id' : 'id';
+      if (!columns.includes(conflictColumn)) throw new Error(`Archive identity column missing for ${table}.`);
       const result=await client.query(
-        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT DO NOTHING`,values);
+        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT (${identifier(conflictColumn)}) DO NOTHING`,values);
       restoredRows+=result.rowCount;
+      if (result.rowCount === 0 && table !== 'school_settings') {
+        const existing = await client.query(
+          `SELECT school_id FROM ${identifier(table)} WHERE id=$1`,
+          [record.id]
+        );
+        if (existing.rows[0] && existing.rows[0].school_id !== archive.school_id) {
+          throw new Error(`Restore identity conflict detected in ${table}; cross-tenant data was not modified.`);
+        }
+      }
     }
   }
   await client.query('UPDATE school_deletion_archives SET restored_at=now(),restored_by=$1 WHERE id=$2',[actorUserId,archive.id]);
