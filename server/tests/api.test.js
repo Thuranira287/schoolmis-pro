@@ -462,6 +462,14 @@ describe('School MIS Pro API — end-to-end', () => {
       [requestId]
     ));
 
+    const archiveGuardian = await withSuperAdminContext(client => client.query(
+      `INSERT INTO guardians(school_id,name,phone,email,relation)
+       VALUES($1,'Archive Recovery Fixture','+254700009991','archive-fixture@api.test','Parent')
+       RETURNING id`,
+      [SCHOOL_A]
+    ));
+    const guardianId = archiveGuardian.rows[0].id;
+
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
 
@@ -470,14 +478,6 @@ describe('School MIS Pro API — end-to-end', () => {
       .set('Authorization', `Bearer ${adminAToken}`);
     assert.equal(blocked.status, 403);
     assert.equal(blocked.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
-
-    const archiveGuardian = await withSuperAdminContext(client => client.query(
-      `INSERT INTO guardians(school_id,name,phone,email,relation)
-       VALUES($1,'Archive Recovery Fixture','+254700009991','archive-fixture@api.test','Parent')
-       RETURNING id`,
-      [SCHOOL_A]
-    ));
-    const guardianId = archiveGuardian.rows[0].id;
 
     const forbiddenArchive = await request(app)
       .post(`/school-deletion/requests/${requestId}/archive`)
