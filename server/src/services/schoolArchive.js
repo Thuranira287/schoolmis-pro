@@ -23,8 +23,6 @@ function aad(schoolId, requestId) {
   return Buffer.from(`school-mis-pro|archive-v1|${schoolId}|${requestId}`, 'utf8');
 }
 function encryptSnapshot(schoolId, requestId, snapshot) {
-  const cipher = crypto.createCipheriv('aes-256-gcm', archiveKey(), crypto.randomBytes(12));
-  const iv = cipher.getAuthTag ? null : null;
   const nonce = crypto.randomBytes(12);
   const actualCipher = crypto.createCipheriv('aes-256-gcm', archiveKey(), nonce);
   actualCipher.setAAD(aad(schoolId, requestId));
