@@ -45,6 +45,17 @@ test('offline payment deletion is blocked and anonymised payments remain in the 
   assert.ok(blockedEvent, 'blocked deletion must be audited');
 
   await dbPut('payments', {
+    ...linkedPayment,
+    reversals: [{ id: 'reversal-1', amount: 250, reversal_type: 'refund' }],
+    reversedAmount: 250,
+    netAmount: 1000
+  });
+  await assert.rejects(
+    () => updatePayment(user, linkedPayment.id, { amount: 2000 }),
+    /payment with a reversal or pending reversal request cannot be edited/i
+  );
+
+  await dbPut('payments', {
     id: 'offline-anonymised-payment',
     schoolId,
     studentId: null,
