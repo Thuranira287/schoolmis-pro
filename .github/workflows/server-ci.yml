@@ -60,6 +60,8 @@ jobs:
           GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO schoolmis_dev_app;
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO schoolmis_dev_app;
           SQL
+      - name: Validate read-only school deletion catalog audit
+        run: psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/db/diagnostics/school-deletion-catalog-audit.sql
       - name: Run PostgreSQL integration and unit tests as restricted role
         working-directory: server
         run: npm run test:integration && npm test
