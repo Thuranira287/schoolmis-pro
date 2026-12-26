@@ -15,6 +15,7 @@ import {
   decryptForSchool
 } from '../security/tenant-encryption.js';
 import { verifyPassword } from '../core/auth.js';
+import { apiFetch, isConfigured } from '../sync/postgres-client.js';
 
 const METHODS = ['mpesa', 'cash', 'bank'];
 const PAYMENT_MANAGERS = new Set(['principal', 'accountant']);
@@ -289,6 +290,78 @@ export async function updatePayment(user, id, changes) {
   });
 
   return unsealPayment(saved);
+}
+
+
+/**
+ * Record a server-authoritative reversal. This operation is deliberately
+ * online-only: the API locks the canonical payment row and enforces the
+ * remaining balance across all devices.
+ */
+export async function reversePayment(user, id, {
+  amount, reversalType, reasonCode, confirmPassword, idempotencyKey
+}) {
+  await requirePermission(user, 'payments', 'reverse');
+  requirePaymentManager(user);
+
+  if (!isConfigured()) {
+    throw new Error('Payment reversals require an active cloud connection. Connect this account in Settings before continuing.');
+  }
+  if (typeof idempotencyKey !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    throw new Error('A valid reversal request ID is required.');
+  }
+
+  const verified = await verifyPassword(user.id, confirmPassword || '');
+  if (!verified) {
+    await writeAuditLog(user.id, 'payment_reversal_reauth_failed', { paymentId: id });
+    throw new Error('Password confirmation failed — no reversal was recorded.');
+  }
+
+  const session = await apiFetch('/auth/me');
+  const cloudUser = session?.user;
+  if (
+    !cloudUser ||
+    String(cloudUser.id) !== String(user.id) ||
+    String(cloudUser.schoolId || '') !== String(user.schoolId || '') ||
+    cloudUser.role !== user.role
+  ) {
+    throw new Error('The connected cloud account does not match your current School MIS Pro session. Reconnect using the same account and school.');
+  }
+
+  const result = await apiFetch(`/payments/${encodeURIComponent(id)}/reversals`, {
+    method: 'POST',
+    body: JSON.stringify({
+      amount: validateAmount(amount),
+      reversalType,
+      reasonCode,
+      confirmPassword,
+      idempotencyKey
+    })
+  });
+
+  // Refresh only the server-derived summary cache. The original local
+  // receipt fields and encrypted values are preserved unchanged.
+  try {
+    const [serverPayments, localPayment] = await Promise.all([
+      apiFetch('/payments'),
+      dbGet('payments', id)
+    ]);
+    const serverPayment = serverPayments.find(payment => String(payment.id) === String(id));
+    if (localPayment && serverPayment) {
+      await dbPut('payments', {
+        ...localPayment,
+        reversals: serverPayment.reversals || [],
+        reversedAmount: Number(serverPayment.reversed_amount || 0),
+        netAmount: Number(serverPayment.net_amount ?? serverPayment.amount ?? 0)
+      });
+    }
+  } catch {
+    // The reversal is already committed by the API; a cache refresh failure
+    // must not be reported as if the financial action failed.
+  }
+
+  return result;
 }
 
 export async function deletePayment(user, id, confirmPassword) {
