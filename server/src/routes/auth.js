@@ -128,6 +128,35 @@ router.post('/login', asyncHandler(async (req, res) => {
   res.json({ token, user: safeUser, billingOnly, subscriptionExpired: billingOnly });
 }));
 
+// CURRENT CLOUD SESSION IDENTITY — used to bind sensitive online-only actions
+// to the same account currently signed in to the offline-first client.
+router.get('/me', requireAuth, applyTenant, asyncHandler(async (req, res) => {
+  const user = await withTenantContext(req.tenant, async (client) => {
+    const { rows } = await client.query(
+      `SELECT id, email, role, school_id, active
+         FROM users
+        WHERE id = $1
+        LIMIT 1`,
+      [req.user.id]
+    );
+    return rows[0] || null;
+  });
+
+  if (!user || user.active !== true) {
+    return res.status(401).json({ error: 'Cloud account is unavailable or inactive.' });
+  }
+
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      schoolId: user.school_id
+    }
+  });
+}));
+
 // REGISTER
 router.post('/register', requireAuth, applyTenant, requirePermission('users', 'create'), asyncHandler(async (req, res) => {
   let { email, password, role, schoolId, name } = req.body;
