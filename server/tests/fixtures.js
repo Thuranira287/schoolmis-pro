@@ -19,8 +19,8 @@ export async function seedIntegrationFixtures() {
   await withSuperAdminContext(async (client) => {
     for (const [adminKey, name] of SCHOOL_FIXTURES) {
       await client.query(
-        `INSERT INTO schools (admin_key, name)
-         VALUES ($1, $2)
+        `INSERT INTO schools (admin_key, name, plan, subscription_expires_at)
+         VALUES ($1, $2, 'premium', now() + interval '365 days')
          ON CONFLICT (admin_key) DO NOTHING`,
         [adminKey, name]
       );
