@@ -39,6 +39,8 @@ jobs:
           PGPASSWORD: ci-only-password
         run: |
           psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE schoolmis_dev_app LOGIN PASSWORD 'ci-test-password' NOSUPERUSER NOBYPASSRLS;"
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public GRANT ALL ON TABLES TO schoolmis_dev_app;"
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO schoolmis_dev_app;"
           createdb --maintenance-db="$MIGRATION_DATABASE_URL" --owner=schoolmis_dev_owner schoolmis_dev_test
       - name: Verify guarded local migration runner
         working-directory: server
@@ -47,6 +49,8 @@ jobs:
         env:
           PGPASSWORD: ci-only-password
         run: |
+          psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public GRANT ALL ON TABLES TO schoolmis_dev_app;"
+          psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE schoolmis_dev_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO schoolmis_dev_app;"
           psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/db/schema.sql
           for migration in server/db/migrations/[0-9]*.sql; do
             psql "$TEST_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
