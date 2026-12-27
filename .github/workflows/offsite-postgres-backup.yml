@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   backup:
-    if: ${{ inputs.confirm_live_backup == true }}
+    if: ${{ inputs.confirm_live_backup == true && github.ref == 'refs/heads/v2-19-development' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: offsite-backup
@@ -26,6 +26,7 @@ jobs:
       contents: read
     env:
       BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_EXPECTED_HOST: ${{ vars.BACKUP_EXPECTED_HOST }}
       BACKUP_EXPECTED_DATABASE: ${{ vars.BACKUP_EXPECTED_DATABASE }}
       BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
       BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
@@ -35,11 +36,9 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
       AWS_EC2_METADATA_DISABLED: "true"
-
     steps:
       - name: Check out backup implementation
         uses: actions/checkout@v4
-
       - name: Install PostgreSQL 18 client and age
         shell: bash
         run: |
@@ -55,10 +54,8 @@ jobs:
           pg_restore --version
           age --version
           aws --version
-
       - name: Validate script syntax
         run: bash -n scripts/backup-postgres-offsite.sh
-
       - name: Create, encrypt, and upload backup
         shell: bash
         run: bash scripts/backup-postgres-offsite.sh
