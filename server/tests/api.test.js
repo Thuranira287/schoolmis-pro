@@ -167,6 +167,26 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(res.body.adm_no, 'API-TEST-A1');
   });
 
+  test('School A records learner marks and attendance before archive transition', async () => {
+    await withSuperAdminContext(async client => {
+      const { rows: users } = await client.query(
+        'SELECT id FROM users WHERE email = $1 LIMIT 1',
+        ['admina@api.test']
+      );
+      assert.equal(users.length, 1);
+      await client.query(
+        `INSERT INTO marks (school_id, student_id, subject, score, grade, term, recorded_by)
+         VALUES ($1,$2,'Mathematics',85,'EE','Term 1',$3)`,
+        [SCHOOL_A, studentAId, users[0].id]
+      );
+      await client.query(
+        `INSERT INTO attendance (school_id, student_id, date, status, recorded_by)
+         VALUES ($1,$2,'2026-12-26','present',$3)`,
+        [SCHOOL_A, studentAId, users[0].id]
+      );
+    });
+  });
+
   test('archiving a learner in cloud sync removes the active cloud row', async () => {
     const archivedAt = new Date().toISOString();
     const res = await request(app)
@@ -203,6 +223,19 @@ describe('School MIS Pro API — end-to-end', () => {
       return { active: active.rows.length, archived: archived.rows.length };
     });
     assert.deepEqual(state, { active: 1, archived: 1 });
+
+    const history = await withSuperAdminContext(async client => {
+      const marks = await client.query(
+        'SELECT COUNT(*)::int AS count FROM marks WHERE student_id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      const attendance = await client.query(
+        'SELECT COUNT(*)::int AS count FROM attendance WHERE student_id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      return { marks: marks.rows[0].count, attendance: attendance.rows[0].count };
+    });
+    assert.deepEqual(history, { marks: 1, attendance: 1 });
 
     const activeList = await request(app)
       .get('/students')
