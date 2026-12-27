@@ -104,7 +104,9 @@ Complete each item from the actual console. Do not treat the register's discover
 
 **Evidence limitation:** One representative artifact was downloaded and inspected. The ZIP was held in the working session for inspection; it has not been placed in the organisation's designated evidence repository. Preserve the digest and inspection notes in the approved evidence location if required. No artifact was deleted or modified.
 
-**Current GitHub finding:** Metadata for 151 artifacts observed; content of one representative artifact verified. Continue classifying GitHub artifact scope as **PARTIALLY VERIFIED** until the workflow upload configuration and representative artifacts from materially different workflow branches/runs are checked. Do not infer that artifacts contain database backups.
+**Workflow configuration checked:** `.github/workflows/seo-lighthouse.yml` runs the public SEO/AEO regression test and three mobile Lighthouse runs, then uploads only `lighthouse-reports/` as `school-mis-pro-lighthouse-reports` with `retention-days: 14`. `.lighthouserc.json` targets only `http://localhost:4173/schools/`, uses three runs, and writes filesystem reports to `./lighthouse-reports`. This supports the report-only purpose of this workflow's artifact, but does not establish the content of every historical artifact or any unrelated repository-held exports.
+
+**Current GitHub finding:** Metadata for 151 artifacts observed; one representative artifact and the corresponding workflow/report configuration verified. Classify this workflow's Lighthouse artifact scope as **PARTIALLY VERIFIED — REPORTS + SCREENSHOTS**. Other GitHub copy sources and historical artifacts remain to be checked. Do not infer that these artifacts contain database backups.
 
 ## 4. Other service and copy-source checks
 
@@ -114,7 +116,7 @@ For every service, confirm whether it stores School MIS Pro data or only source 
 |---|---|---|---|---|
 | S-01 | Render | Persistent disks, snapshots, database exports, service backups, logs or support copies; retention and deletion behavior | Pending | NOT STARTED |
 | S-02 | Cloudflare | R2/object storage, logs, cached/exported data, account backups; distinguish edge cache from durable backup | Pending | NOT STARTED |
-| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Artifact 17961260382; SHA-256 a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8 (working-session copy; not yet in evidence repository) | PARTIALLY VERIFIED — one Lighthouse artifact inspected; remaining artifacts and workflow upload configuration not fully checked |
+| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Artifact 17961260382; SHA-256 a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8 (working-session copy; not yet in evidence repository); workflow `.github/workflows/seo-lighthouse.yml`; config `.lighthouserc.json` | PARTIALLY VERIFIED — Lighthouse workflow uploads three-run HTML/JSON reports with screenshots; other GitHub copy sources and historical artifacts remain unverified |
 | S-04 | External storage/provider | Identify any configured object storage, backup vendor, or export destination; record region, retention and access | Pending | NOT STARTED |
 | S-05 | Human-held copies | Obtain custodian attestations for administrator exports, spreadsheets, CSV/PDF reports, local downloads and support copies | Pending | NOT STARTED |
 | S-06 | Other processors | Identify any service provider that receives or retains tenant/payment/audit/archive data | Pending | NOT STARTED |
