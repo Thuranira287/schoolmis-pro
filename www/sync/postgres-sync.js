@@ -66,6 +66,7 @@ async function serializePaymentForPush(record, schoolId, deviceId) {
     term: record.term,
     paidAt: record.paidAt,
     updatedAt: record.updatedAt || record._syncedAt || record.paidAt,
+    _syncVersion: record._syncVersion ?? null,
     _syncDeviceId: deviceId
   };
 }
@@ -122,8 +123,11 @@ export async function pushToCloud(storeName, records, user = getCurrentUser()) {
       body: JSON.stringify({ records: payload })
     });
     synced += Number(result.synced) || 0;
+    if (Array.isArray(result.conflicts) && result.conflicts.length) {
+      return { synced, conflicts: result.conflicts };
+    }
   }
-  return { synced };
+  return { synced, conflicts: [] };
 }
 
 export async function persistPulledRecords(storeName, records) {
@@ -187,9 +191,9 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
         // remember the cloud revision it was compared against.
         metadataOnly.push({
           ...local,
-          _syncVersion: normalized._syncVersion,
-          _syncDeviceId: normalized._syncDeviceId,
-          _syncedAt: normalized._syncedAt
+          _remoteSyncVersion: normalized._syncVersion,
+          _remoteSyncDeviceId: normalized._syncDeviceId,
+          _remoteSyncedAt: normalized._syncedAt
         });
       }
     }
@@ -219,14 +223,19 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
 }
 export async function runSyncPhases(stores, localByStore, push, pull) {
   let totalPushed = 0;
+  const conflicts = [];
   for (const store of stores) {
     const result = await push(store, localByStore[store] || []);
     totalPushed += Number(result?.synced) || 0;
+    if (Array.isArray(result?.conflicts)) conflicts.push(...result.conflicts);
   }
+  // Never pull over an unresolved local edit. The cursor remains unchanged
+  // for every store because the inbound phase has not started.
+  if (conflicts.length) return { totalPushed, conflicts };
   for (const store of stores) {
     await pull(store);
   }
-  return totalPushed;
+  return { totalPushed, conflicts };
 }
 
 async function performFullSync() {
@@ -249,13 +258,16 @@ async function performFullSync() {
   // Complete the outbound phase before downloading anything. This matters
   // for learner archive/restore transitions: a pull from the opposite table
   // must not erase a local state change before that change reaches the cloud.
-  const totalPushed = await runSyncPhases(
+  const syncResult = await runSyncPhases(
     SYNC_STORES,
     localByStore,
     (store, records) => pushToCloud(store, records, user),
     store => pullFromCloud(store, user)
   );
-  return { status: 'synced', pushed: totalPushed };
+  if (syncResult.conflicts.length) {
+    return { status: 'conflicts', pushed: syncResult.totalPushed, conflicts: syncResult.conflicts };
+  }
+  return { status: 'synced', pushed: syncResult.totalPushed };
 }
 
 
