@@ -38,6 +38,7 @@ jobs:
           node --check www/sync/sync-engine.js
           node --check www/sync/school-scope.js
           node --check www/sync/postgres-sync.js
+          node --check www/ui/components/sync-conflict-review.js
           node --check www/sync/postgres-records.js
           node --check www/sync/provider-policy.js
           node --check www/sync/sync-cursor.js
@@ -47,6 +48,7 @@ jobs:
           node --check www/ui/components/school-backup.js
           node --check www/ui/pages/admin-settings.js
           node --check www/ui/pages/school-settings.js
+          node --check www/ui/components/sync-conflict-review.js
           node --check www/ui/pages/settings-common.js
           node --check www/core/service-worker-cache-policy.js
           node --check www/sw.js
