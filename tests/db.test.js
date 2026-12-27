@@ -1,5 +1,6 @@
 import '../tests/setup.js';
 import { test, describe } from 'node:test';
+import { setCookie } from '../www/security/cookies.js';
 import assert from 'node:assert/strict';
 import {
   dbPut, dbGet, dbGetAll, dbBulkPut, dbDelete,
@@ -73,14 +74,105 @@ describe('core/db.js — CRUD layer', () => {
     await assert.rejects(() => dbPut('not_a_real_store', {}));
   });
 
-  test('exportAllData / importAllData round-trip a record', async () => {
+  test('school backup exports only the signed-in tenant and restores its records', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+
+    await dbClear('students');
     await dbClear('settings');
-    await dbPut('settings', { key: 'roundtrip-test', value: { a: 1 } });
-    const dump = await exportAllData();
-    await dbClear('settings');
-    assert.equal((await dbGetAll('settings')).length, 0);
-    await importAllData(dump);
-    const restored = await dbGet('settings', 'roundtrip-test');
-    assert.deepEqual(restored.value, { a: 1 });
+    await dbPut('students', {
+      id: 'backup-student-a',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-001',
+      firstName: 'Backup',
+      lastName: 'Learner'
+    });
+    await dbPut('students', {
+      id: 'backup-student-b',
+      schoolId: 'SCH-OTHER',
+      admNo: 'BK-002',
+      firstName: 'Other',
+      lastName: 'School'
+    });
+    await dbPut('settings', {
+      key: 'school:SCH-BACKUP:config',
+      value: { schoolName: 'Backup School' }
+    });
+    await dbPut('settings', {
+      key: 'school:SCH-OTHER:config',
+      value: { schoolName: 'Other School' }
+    });
+    await dbPut('users', {
+      id: 'backup-user-secret',
+      schoolId: 'SCH-BACKUP',
+      email: 'private@example.test',
+      passwordHash: 'must-not-export',
+      passwordSalt: 'must-not-export'
+    });
+
+    const dump = JSON.parse(await exportAllData());
+    assert.equal(dump.format, 'school-mis-pro-backup');
+    assert.equal(dump.schoolId, 'SCH-BACKUP');
+    assert.deepEqual(dump.stores.students.map(row => row.id), ['backup-student-a']);
+    assert.equal(dump.stores.settings.length, 1);
+    assert.equal(Object.hasOwn(dump.stores, 'users'), false);
+
+    await dbDelete('students', 'backup-student-a');
+    await dbDelete('settings', 'school:SCH-BACKUP:config');
+    const restored = await importAllData(dump);
+    assert.equal(restored.imported, 2);
+    assert.equal((await dbGet('students', 'backup-student-a')).schoolId, 'SCH-BACKUP');
+    assert.deepEqual(
+      (await dbGet('settings', 'school:SCH-BACKUP:config')).value,
+      { schoolName: 'Backup School' }
+    );
+    assert.equal((await dbGet('students', 'backup-student-b')).schoolId, 'SCH-OTHER');
+    assert.equal((await dbGet('settings', 'school:SCH-OTHER:config')).value.schoolName, 'Other School');
+  });
+
+  test('school restore rejects cross-tenant records before writing anything', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    const malicious = {
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'should-not-restore',
+          schoolId: 'SCH-OTHER',
+          admNo: 'BAD-001'
+        }]
+      }
+    };
+
+    await assert.rejects(
+      () => importAllData(malicious),
+      /outside the selected school/
+    );
+    assert.equal(await dbGet('students', 'should-not-restore'), null);
+  });
+
+  test('school restore rejects backups belonging to another school', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-OTHER',
+        stores: { students: [] }
+      }),
+      /school identity is invalid/
+    );
   });
 });
