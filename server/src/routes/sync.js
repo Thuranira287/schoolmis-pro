@@ -37,6 +37,48 @@ function parseSyncTimestamp(value, fallback = null) {
   return date.toISOString();
 }
 
+
+async function persistSyncConflict(client, req, { store, record, deviceId, baseVersion, currentRow }) {
+  if (baseVersion == null || baseVersion === '') return null;
+  if (!/^\\d+$/.test(String(baseVersion))) throw syncError('Invalid base sync revision.');
+  const base = BigInt(String(baseVersion));
+  const current = BigInt(String(currentRow.sync_version));
+  if (base === current) return null;
+
+  const schoolId = req.tenant.schoolId;
+  const incomingSnapshot = encryptForSchool(schoolId, JSON.stringify(record));
+  const currentSnapshot = encryptForSchool(schoolId, JSON.stringify(currentRow.snapshot));
+  const inserted = await client.query(
+    `INSERT INTO sync_conflicts
+      (school_id, store_name, record_id, base_sync_version, current_sync_version,
+       incoming_device_id, incoming_user_id, incoming_snapshot_enc, current_snapshot_enc)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     ON CONFLICT (school_id, store_name, record_id, incoming_device_id, base_sync_version)
+       WHERE status = 'pending' DO NOTHING
+     RETURNING id`,
+    [schoolId, store, record.id, String(base), String(current), deviceId, req.user.id,
+      incomingSnapshot, currentSnapshot]
+  );
+  let conflictId = inserted.rows[0]?.id;
+  if (!conflictId) {
+    const existing = await client.query(
+      `SELECT id FROM sync_conflicts
+       WHERE school_id=$1 AND store_name=$2 AND record_id=$3
+         AND incoming_device_id=$4 AND base_sync_version=$5 AND status='pending'
+       LIMIT 1`,
+      [schoolId, store, record.id, deviceId, String(base)]
+    );
+    conflictId = existing.rows[0]?.id;
+  }
+  return {
+    id: conflictId,
+    store,
+    recordId: record.id,
+    baseSyncVersion: String(base),
+    currentSyncVersion: String(current)
+  };
+}
+
 const STORE_CONFIG = {
   students: { resource: 'students', conflictTarget: 'id', columns: { admNo: 'adm_no', knecNumber: 'knec_number', firstName: 'first_name', lastName: 'last_name', gender: 'gender', grade: 'grade', level: 'level', class: 'class', pathway: 'pathway', electives: 'electives', guardianContact: 'guardian_contact', guardianId: 'guardian_id', guardianName: 'guardian_name', guardianPhone: 'guardian_phone', guardianRelation: 'guardian_relation', guardianEmail: 'guardian_email' } },
   teachers: { resource: 'teachers', conflictTarget: 'id', columns: { firstName: 'first_name', lastName: 'last_name', email: 'email', phone: 'phone', subjects: 'subjects', classesTaught: 'classes_taught' } },
@@ -95,6 +137,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
         assertWithinLimit(plan, limitKey, countRows[0].count + newCount - 1);
       }
       let count = 0;
+      const conflicts = [];
       for (const record of records) {
         if (store === 'archived_students') {
           const admNo = String(record.admNo || '').trim();
@@ -152,6 +195,19 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           );
           if (!studentRows.length) throw syncError('Payment student does not belong to the authenticated school.', 403);
 
+          if (record._syncVersion != null) {
+            const current = await client.query(
+              'SELECT to_jsonb(p) AS snapshot, p.sync_version FROM payments p WHERE p.id=$1 AND p.school_id=$2 LIMIT 1',
+              [record.id, schoolId]
+            );
+            if (current.rows[0]) {
+              const conflict = await persistSyncConflict(client, req, {
+                store, record, deviceId, baseVersion: record._syncVersion, currentRow: current.rows[0]
+              });
+              if (conflict) { conflicts.push(conflict); continue; }
+            }
+          }
+
           const result = await client.query(
             `INSERT INTO payments (id, school_id, student_id, amount_enc, reference_enc, method, term, paid_at, recorded_by, synced_at, sync_version, sync_device_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nextval('public.sync_version_seq'),$11)
@@ -179,6 +235,20 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           const deviceId = String(record._syncDeviceId || 'legacy-client');
           if (!/^[A-Za-z0-9_-]{8,80}$/.test(deviceId)) throw syncError('Invalid sync device identifier.');
           await client.query("SELECT set_config('app.sync_device_id', $1, true)", [deviceId]);
+
+          if (record._syncVersion != null) {
+            const current = await client.query(
+              `SELECT to_jsonb(t) AS snapshot, t.sync_version
+               FROM ${store} t WHERE t.id=$1 AND t.school_id=$2 LIMIT 1`,
+              [record.id, schoolId]
+            );
+            if (current.rows[0]) {
+              const conflict = await persistSyncConflict(client, req, {
+                store, record, deviceId, baseVersion: record._syncVersion, currentRow: current.rows[0]
+              });
+              if (conflict) { conflicts.push(conflict); continue; }
+            }
+          }
 
           // Active/archive are one logical learner state. A stale device must
           // not resurrect an archived learner or re-archive a restored one.
@@ -263,10 +333,10 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
         await client.query('INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1,$2,$3,$4)',
           [schoolId, req.user.id, 'sync_push', JSON.stringify({ store, count })]);
       }
-      return count;
+      return { count, conflicts };
     });
 
-    res.json({ synced });
+    res.json({ synced: synced.count, conflicts: synced.conflicts });
   });
 }));
 
