@@ -144,27 +144,25 @@ export async function getStudent(user, id) {
   const student = await dbGet('students', id);
   if (!student) return null;
   if (user.role === 'student') {
-    if (user.studentId && student.id !== user.studentId) {
-      throw new Error('You can only view your own learner record.');
+    if (!user.studentId || String(student.id) !== String(user.studentId) || String(id) !== String(user.studentId)) {
+      throw new Error('Your student account is not linked to this learner record.');
     }
-  } else {
-    assertSameSchool(student, user);
   }
+  assertSameSchool(student, user);
   return student;
 }
 
 export async function listStudents(user, { search = '', grade = null, cls = null, schoolId = null, page = 1, pageSize = 25 } = {}) {
   await requirePermission(user, 'students', 'view');
   if (user.role === 'student') {
-    let mine = null;
-    if (user.studentId) mine = await dbGet('students', user.studentId);
-    if (!mine && user.email) {
-      const all = await dbGetAllForSchool('students', user.schoolId);
-      const list = Array.isArray(all) ? all : [];
-      mine = list.find(s => String(s.email || '').toLowerCase() === String(user.email).toLowerCase()) || null;
+    if (!user.studentId) {
+      throw new Error('Your student account is not linked to a learner record.');
     }
-    const results = mine ? [mine] : [];
-    return { results, total: results.length, page: 1, pageSize };
+    const mine = await dbGet('students', user.studentId);
+    if (!mine) throw new Error('Your linked learner record could not be found.');
+    assertSameSchool(mine, user);
+    const results = [mine];
+    return { results, total: 1, page: 1, pageSize };
   }
 
   let students;
@@ -286,6 +284,16 @@ export async function deleteStudent(user, id) {
 
 export async function getStudentByAdmNo(user, admNo) {
   await requirePermission(user, 'students', 'view');
+  if (user.role === 'student') {
+    if (!user.studentId) throw new Error('Your student account is not linked to a learner record.');
+    const own = await dbGet('students', user.studentId);
+    if (!own) throw new Error('Your linked learner record could not be found.');
+    assertSameSchool(own, user);
+    if (sanitize(own.admNo) !== sanitize(admNo)) {
+      throw new Error('You can only view your own learner record.');
+    }
+    return own;
+  }
   if (user.role === 'super_admin') {
     const all = await dbGetAll('students');
     const matches = all.filter(row => row.admNo === sanitize(admNo));
