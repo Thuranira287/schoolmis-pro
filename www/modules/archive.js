@@ -1,4 +1,4 @@
-import { dbPut, dbGet, dbDelete, dbGetAllForSchool, dbGetAll } from '../core/db.js';
+import { dbPut, dbGet, dbDelete, dbGetAllForSchool, dbGetAll, dbTransaction } from '../core/db.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
 import { requirePermission } from '../core/rbac.js';
@@ -10,6 +10,58 @@ export function canArchiveStudents(user) {
 
 export function canPromoteStudents(user) {
   return canArchiveStudents(user);
+}
+
+function normalizeAdmissionNumber(value) {
+  return String(value || '').trim().replace(/\\s+/g, '').toUpperCase();
+}
+
+async function moveLearnerBetweenStores({ fromStore, toStore, record, schoolId, restore = false }) {
+  return dbTransaction([fromStore, toStore, 'users'], 'readwrite', (tx, done, fail) => {
+    const source = tx.objectStore(fromStore);
+    const target = tx.objectStore(toStore);
+    const sourceRequest = source.get(record.id);
+
+    sourceRequest.onsuccess = () => {
+      const existing = sourceRequest.result;
+      if (!existing || existing.schoolId !== schoolId) {
+        fail(new Error('Learner record is missing or outside the selected school.'));
+        return;
+      }
+
+      const targetRequest = target.index('schoolId').getAll(schoolId);
+      targetRequest.onsuccess = () => {
+        const admission = normalizeAdmissionNumber(record.admNo);
+        const duplicate = (targetRequest.result || []).find(row =>
+          row.id !== record.id && normalizeAdmissionNumber(row.admNo) === admission
+        );
+        if (restore && duplicate) {
+          fail(new Error(`Admission ${record.admNo} is already active. Change the active learner first.`));
+          return;
+        }
+
+        target.put(record);
+        source.delete(record.id);
+
+        const users = tx.objectStore('users');
+        const usersRequest = users.index('schoolId').getAll(schoolId);
+        usersRequest.onsuccess = () => {
+          for (const linked of usersRequest.result || []) {
+            if (linked.studentId === record.id) {
+              users.put({
+                ...linked,
+                active: !restore,
+                archivedStudent: !restore
+              });
+            }
+          }
+          done(record);
+        };
+      };
+      targetRequest.onerror = () => fail(targetRequest.error || new Error('Could not validate learner identity.'));
+    };
+    sourceRequest.onerror = () => fail(sourceRequest.error || new Error('Could not load learner record.'));
+  });
 }
 
 export async function archiveStudentsByGrade(user, { grade, stream = "", reason = "graduated", note = "" }) {
@@ -31,16 +83,12 @@ export async function archiveStudentsByGrade(user, { grade, stream = "", reason 
       archiveNote: note || "",
       archivedBy: user.id
     };
-    await dbPut("archived_students", record);
-    await dbDelete("students", student.id);
-    try {
-      const users = await dbQueryUsers(student.schoolId || user.schoolId);
-      for (const u of users || []) {
-        if (u.studentId === student.id) {
-          await dbPut("users", { ...u, active: false, archivedStudent: true });
-        }
-      }
-    } catch { /* optional */ }
+    await moveLearnerBetweenStores({
+      fromStore: "students",
+      toStore: "archived_students",
+      record,
+      schoolId: student.schoolId || user.schoolId
+    });
     archived.push(record);
   }
   await writeAuditLog(user.id, "students_archived", { grade, stream, reason, count: archived.length });
@@ -83,16 +131,14 @@ export async function restoreArchivedStudent(user, archivedId) {
   if ((results || []).some(s => String(s.admNo) === String(live.admNo) && s.schoolId === live.schoolId)) {
     throw new Error(`Admission ${live.admNo} is already active. Change the active learner first.`);
   }
-  await dbPut("students", { ...live, restoredAt: new Date().toISOString() });
-  await dbDelete("archived_students", archivedId);
-  try {
-    const users = await dbQueryUsers(live.schoolId || user.schoolId);
-    for (const u of users || []) {
-      if (u.studentId === live.id) {
-        await dbPut("users", { ...u, active: true, archivedStudent: false });
-      }
-    }
-  } catch { /* optional */ }
+  const restored = { ...live, restoredAt: new Date().toISOString() };
+  await moveLearnerBetweenStores({
+    fromStore: "archived_students",
+    toStore: "students",
+    record: restored,
+    schoolId: live.schoolId || user.schoolId,
+    restore: true
+  });
   await writeAuditLog(user.id, "student_restored_from_archive", { studentId: live.id, admNo: live.admNo });
   return live;
 }
