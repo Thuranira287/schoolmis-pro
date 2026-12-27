@@ -965,6 +965,35 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(conflict.baseSyncVersion, String(base.sync_version));
     assert.equal(conflict.incoming.remarks, 'Device B competing edit');
     assert.equal(conflict.current.remarks, 'Device A edit');
+
+    const isolatedReview = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminBToken}`);
+    assert.equal(isolatedReview.status, 200, JSON.stringify(isolatedReview.body));
+    assert.equal(isolatedReview.body.conflicts.some(item => item.id === conflict.id), false,
+      'another school must never see this conflict');
+
+    const resolved = await request(app)
+      .post(`/sync/conflicts/${conflict.id}/resolve`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ resolution: 'keep_incoming' });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+    assert.equal(resolved.body.status, 'resolved');
+    assert.equal(Number(resolved.body.record.score), 92);
+    assert.ok(BigInt(resolved.body.record.sync_version) > BigInt(base.sync_version));
+
+    const afterResolution = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(afterResolution.status, 200, JSON.stringify(afterResolution.body));
+    assert.equal(afterResolution.body.conflicts.some(item => item.id === conflict.id), false);
+
+    const canonical = await withSuperAdminContext(client => client.query(
+      'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
+      [id, SCHOOL_A]
+    ));
+    assert.equal(Number(canonical.rows[0].score), 92);
+    assert.equal(canonical.rows[0].remarks, 'Device B competing edit');
   });
 
 });
