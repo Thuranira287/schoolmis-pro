@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.sync_conflicts (
   base_sync_version BIGINT NOT NULL,
   current_sync_version BIGINT NOT NULL,
   incoming_device_id TEXT NOT NULL,
+  incoming_fingerprint TEXT NOT NULL,
   incoming_user_id UUID REFERENCES public.users(id),
   incoming_snapshot_enc TEXT NOT NULL,
   current_snapshot_enc TEXT NOT NULL,
@@ -27,8 +28,9 @@ CREATE TABLE IF NOT EXISTS public.sync_conflicts (
     (status <> 'pending' AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL AND resolution IS NOT NULL)
   )
 );
+DROP INDEX IF EXISTS public.uq_sync_conflicts_pending_device_base;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sync_conflicts_pending_device_base
-  ON public.sync_conflicts (school_id, store_name, record_id, incoming_device_id, base_sync_version)
+  ON public.sync_conflicts (school_id, store_name, record_id, incoming_device_id, base_sync_version, incoming_fingerprint)
   WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_sync_conflicts_school_status_created
   ON public.sync_conflicts (school_id, status, created_at DESC);
