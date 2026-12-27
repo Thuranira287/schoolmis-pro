@@ -101,7 +101,7 @@ export async function pushToCloud(storeName, records, user = getCurrentUser()) {
   return { synced };
 }
 
-async function persistPulledRecords(storeName, records) {
+export async function persistPulledRecords(storeName, records) {
   if (!records.length) return 0;
   if (storeName !== 'students' && storeName !== 'archived_students') {
     return dbBulkPut(storeName, records);
@@ -153,6 +153,18 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   return remoteRecords;
 }
 
+export async function runSyncPhases(stores, localByStore, push, pull) {
+  let totalPushed = 0;
+  for (const store of stores) {
+    const result = await push(store, localByStore[store] || []);
+    totalPushed += Number(result?.synced) || 0;
+  }
+  for (const store of stores) {
+    await pull(store);
+  }
+  return totalPushed;
+}
+
 export async function fullSync() {
   if (!navigator.onLine) return { status: 'offline' };
   if (!isConfigured()) return { status: 'not_configured' };
@@ -173,14 +185,11 @@ export async function fullSync() {
   // Complete the outbound phase before downloading anything. This matters
   // for learner archive/restore transitions: a pull from the opposite table
   // must not erase a local state change before that change reaches the cloud.
-  let totalPushed = 0;
-  for (const store of SYNC_STORES) {
-    const { synced } = await pushToCloud(store, localByStore[store], user);
-    totalPushed += synced;
-  }
-
-  for (const store of SYNC_STORES) {
-    await pullFromCloud(store, user);
-  }
+  const totalPushed = await runSyncPhases(
+    SYNC_STORES,
+    localByStore,
+    (store, records) => pushToCloud(store, records, user),
+    store => pullFromCloud(store, user)
+  );
   return { status: 'synced', pushed: totalPushed };
 }
