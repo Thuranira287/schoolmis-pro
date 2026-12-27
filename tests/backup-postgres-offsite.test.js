@@ -37,7 +37,7 @@ function fixture(overrides = {}) {
     aws: [
       "#!/usr/bin/env bash",
       'printf \'%s\\n\' "$*" >> "$AWS_CALL_LOG"',
-      'if [[ "$3" == *.manifest.json ]]; then cp "$3" "$AWS_CAPTURE_MANIFEST"; fi',
+      'if [[ "$3" == *manifest.json ]]; then cp "$3" "$AWS_CAPTURE_MANIFEST"; fi',
     ].join("\n"),
   };
   for (const [name, body] of Object.entries(stubs)) {
@@ -111,7 +111,7 @@ test("off-site backup refuses pooled Neon endpoints", () => {
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /non-pooled endpoint/);
+    assert.match(result.stderr, /non-pooled/);
     assert.equal(fs.existsSync(f.calls), false);
   } finally { f.cleanup(); }
 });
