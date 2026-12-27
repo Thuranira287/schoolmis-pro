@@ -1,4 +1,4 @@
-import { dbPut, dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex } from '../core/db.js';
+import { dbPut, dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransaction, generateId } from '../core/db.js';
 import { requirePermission } from '../core/rbac.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
@@ -69,6 +69,65 @@ async function assertAdmissionNumberFree(schoolId, admNo, exceptId = null) {
   }
 }
 
+// Identity checks and the final student write share one read-write transaction.
+// This closes the race where two enrolments both pass a separate preflight query.
+async function saveStudentWithUniqueIdentity(record, { update = false } = {}) {
+  const normalizedAdmNo = normalizeAdmissionNumber(record.admNo);
+  const normalizedKnec = normalizeKnecNumber(record.knecNumber);
+  if (!normalizedAdmNo) throw new Error('Admission number is required.');
+
+  return dbTransaction(['students', 'archived_students'], 'readwrite', (tx, done, fail) => {
+    const activeStore = tx.objectStore('students');
+    const archivedStore = tx.objectStore('archived_students');
+    const requests = [
+      ['active', activeStore.index('schoolId').getAll(record.schoolId)],
+      ['archived', archivedStore.index('schoolId').getAll(record.schoolId)]
+    ];
+    if (normalizedKnec) {
+      requests.push(['knec', activeStore.index('knecNumber').getAll(normalizedKnec)]);
+    }
+
+    const results = {};
+    let pending = requests.length;
+    const finishChecks = () => {
+      const activeMatch = (results.active || []).some(student =>
+        student.id !== record.id && normalizeAdmissionNumber(student.admNo) === normalizedAdmNo
+      );
+      if (activeMatch) {
+        fail(new Error('This admission number is already used in your school.'));
+        return;
+      }
+
+      const archivedMatch = (results.archived || []).some(student =>
+        student.id !== record.id && normalizeAdmissionNumber(student.admNo) === normalizedAdmNo
+      );
+      if (archivedMatch) {
+        fail(new Error('This admission number belongs to an archived learner and cannot be registered again. Restore the original learner if they are returning.'));
+        return;
+      }
+
+      const knecMatch = (results.knec || []).some(student => student.id !== record.id);
+      if (knecMatch) {
+        fail(new Error('Another learner already has this KNEC assessment number. Each learner needs their own.'));
+        return;
+      }
+
+      const write = update ? activeStore.put(record) : activeStore.add(record);
+      write.onsuccess = () => done(record);
+      write.onerror = () => fail(write.error);
+    };
+
+    for (const [key, request] of requests) {
+      request.onsuccess = () => {
+        results[key] = request.result || [];
+        pending -= 1;
+        if (pending === 0) finishChecks();
+      };
+      request.onerror = () => fail(request.error);
+    }
+  });
+}
+
 // CREATE 
 export async function createStudent(user, studentData) {
   await requirePermission(user, 'students', 'create');
@@ -115,7 +174,9 @@ export async function createStudent(user, studentData) {
     guardianPhone = normalizePhone(guardianPhoneRaw);
   }
 
+  const now = new Date().toISOString();
   const record = scopeToSchool({
+    id: generateId(),
     admNo,
     knecNumber,
     firstName: sanitize(studentData.firstName),
@@ -130,10 +191,12 @@ export async function createStudent(user, studentData) {
     guardianPhone: guardianPhone || '',
     guardianRelation: guardianRelation || '',
     guardianEmail: guardianEmail || '',
-    guardianContact: guardianPhone || sanitize(studentData.guardianContact || '')
+    guardianContact: guardianPhone || sanitize(studentData.guardianContact || ''),
+    createdAt: now,
+    updatedAt: now
   }, user);
 
-  const saved = await dbPut('students', record);
+  const saved = await saveStudentWithUniqueIdentity(record);
   await writeAuditLog(user.id, 'student_created', { studentId: saved.id, admNo: saved.admNo });
   return saved;
 }
@@ -264,7 +327,8 @@ export async function updateStudent(user, id, changes) {
     if (merged.level !== SCHOOL_LEVELS.SENIOR) merged.pathway = null;
   }
 
-  const saved = await dbPut('students', merged);
+  merged.updatedAt = new Date().toISOString();
+  const saved = await saveStudentWithUniqueIdentity(merged, { update: true });
   await writeAuditLog(user.id, 'student_updated', { studentId: id, changes: Object.keys(changes) });
   return saved;
 }
