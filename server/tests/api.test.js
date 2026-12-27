@@ -19,6 +19,10 @@ describe('School MIS Pro API — end-to-end', () => {
   let adminAToken;
   let adminBToken;
   let accountantToken;
+  let principalToken;
+  let deputyToken;
+  let teacherToken;
+  let studentToken;
   let studentAId;
 
   // Fixtures are persistent because append-only subscription audit
@@ -139,6 +143,147 @@ describe('School MIS Pro API — end-to-end', () => {
     }
 
     assert.ok(studentAId);
+  });
+
+  test('create and authenticate representative school roles for API integration coverage', async () => {
+    const accounts = [
+      ['principal@api.test', 'principal', 'API Test Principal'],
+      ['deputy@api.test', 'deputy_principal', 'API Test Deputy'],
+      ['teacher@api.test', 'teacher', 'API Test Teacher'],
+      ['student@api.test', 'student', 'API Test Student']
+    ];
+
+    for (const [email, role, name] of accounts) {
+      const existing = await withSuperAdminContext(client =>
+        client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [email])
+      );
+      if (!existing.rows.length) {
+        const created = await request(app)
+          .post('/auth/register')
+          .set('Authorization', `Bearer ${superToken}`)
+          .send({ email, password: 'Passw0rd1', role, schoolId: SCHOOL_A, name });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+      }
+    }
+
+    await withSuperAdminContext(client => client.query(
+      'UPDATE users SET student_id = $1 WHERE email = $2 AND school_id = $3',
+      [studentAId, 'student@api.test', SCHOOL_A]
+    ));
+
+    const loginRole = async email => {
+      const response = await request(app).post('/auth/login').send({
+        email, password: 'Passw0rd1', schoolId: SCHOOL_A
+      });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body.token;
+    };
+
+    principalToken = await loginRole('principal@api.test');
+    deputyToken = await loginRole('deputy@api.test');
+    teacherToken = await loginRole('teacher@api.test');
+    studentToken = await loginRole('student@api.test');
+  });
+
+  test('authenticated role boundaries are enforced by API routes, not only frontend menus', async () => {
+    const teacherPayment = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ studentId: studentAId, amount: 100, method: 'cash', term: 'Term 1' });
+    assert.equal(teacherPayment.status, 403);
+
+    const accountantMarks = await request(app)
+      .get('/marks')
+      .set('Authorization', `Bearer ${accountantToken}`);
+    assert.equal(accountantMarks.status, 403);
+
+    const deputyPayment = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${deputyToken}`)
+      .send({});
+    assert.equal(deputyPayment.status, 403);
+
+    // Principal has payment-create permission, so malformed input reaches
+    // endpoint validation rather than being rejected by RBAC.
+    const principalPayment = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${principalToken}`)
+      .send({});
+    assert.equal(principalPayment.status, 400);
+
+    const studentMark = await request(app)
+      .post('/marks')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ studentId: studentAId, subject: 'Mathematics', score: 80, term: 'Term 1' });
+    assert.equal(studentMark.status, 403);
+
+    const schoolAdminPlatformList = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(schoolAdminPlatformList.status, 403);
+
+    const superAdminPlatformList = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(superAdminPlatformList.status, 200);
+  });
+
+  test('two authenticated devices converge on the newest timestamped record and stale retries cannot overwrite it', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const markId = randomUUID();
+    const base = Date.now() - 20_000;
+    const t1 = new Date(base).toISOString();
+    const t2 = new Date(base + 1_000).toISOString();
+    const t3 = new Date(base + 2_000).toISOString();
+
+    const initial = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [{ id: markId, studentId: studentAId, subject: 'Mathematics', score: 71, grade: 'ME', term: 'Multi-device conflict test', remarks: 'Device A initial', updatedAt: t1 }] });
+    assert.equal(initial.status, 200, JSON.stringify(initial.body));
+    assert.equal(initial.body.synced, 1);
+
+    const [deviceA, deviceB] = await Promise.all([
+      request(app)
+        .post('/sync/push/marks')
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({ records: [{ id: markId, studentId: studentAId, subject: 'Mathematics', score: 80, grade: 'EE', term: 'Multi-device conflict test', remarks: 'Device A older edit', updatedAt: t2 }] }),
+      request(app)
+        .post('/sync/push/marks')
+        .set('Authorization', `Bearer ${principalToken}`)
+        .send({ records: [{ id: markId, studentId: studentAId, subject: 'Mathematics', score: 90, grade: 'EE', term: 'Multi-device conflict test', remarks: 'Device B newest edit', updatedAt: t3 }] })
+    ]);
+    assert.equal(deviceA.status, 200, JSON.stringify(deviceA.body));
+    assert.equal(deviceB.status, 200, JSON.stringify(deviceB.body));
+
+    const staleRetry = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [{ id: markId, studentId: studentAId, subject: 'Mathematics', score: 71, grade: 'ME', term: 'Multi-device conflict test', remarks: 'Stale replay', updatedAt: t1 }] });
+    assert.equal(staleRetry.status, 200, JSON.stringify(staleRetry.body));
+    assert.equal(staleRetry.body.synced, 0);
+
+    const equalTimestampReplay = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${principalToken}`)
+      .send({ records: [{ id: markId, studentId: studentAId, subject: 'Mathematics', score: 55, grade: 'AE', term: 'Multi-device conflict test', remarks: 'Same timestamp changed payload', updatedAt: t3 }] });
+    assert.equal(equalTimestampReplay.status, 200, JSON.stringify(equalTimestampReplay.body));
+    assert.equal(equalTimestampReplay.body.synced, 0);
+
+    const stored = await withSuperAdminContext(client => client.query(
+      'SELECT score, remarks, synced_at FROM marks WHERE id = $1 AND school_id = $2',
+      [markId, SCHOOL_A]
+    ));
+    assert.equal(stored.rows.length, 1);
+    assert.equal(Number(stored.rows[0].score), 90);
+    assert.equal(stored.rows[0].remarks, 'Device B newest edit');
+    assert.equal(new Date(stored.rows[0].synced_at).toISOString(), t3);
+
+    const pulled = await request(app)
+      .get(`/sync/pull/marks?since=${encodeURIComponent(t2)}`)
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
+    assert.ok(pulled.body.some(row => row.id === markId && Number(row.score) === 90));
   });
 
   test('School B cannot see School A student', async () => {
