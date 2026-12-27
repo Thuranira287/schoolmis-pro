@@ -79,34 +79,32 @@ Complete each item from the actual console. Do not treat the register's discover
 ## 3B. GitHub Lighthouse artifact content inspection (read-only)
 
 **Inspection date/time:** 2026-12-27  
-**Artifact:** `school-mis-pro-lighthouse-reports`, ID `17961260382`  
-**Associated workflow run:** `52071597090`  
-**Branch / commit:** `feature/anonymised-fee-ledger-design` / `48d5e32ce96307952cfba8976ebd7205e8ca0a71`  
-**Created:** 2026-12-27 06:55:09Z  
-**Expires:** 2027-01-10 06:55:08Z  
-**Reported size:** 2,504,351 bytes  
-**GitHub SHA-256 digest:** `a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8`  
-**Downloaded ZIP SHA-256:** `a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8` — matches GitHub's reported digest.
 
-**Archive inventory:** Seven files:
+**Sample A:** Artifact `17961260382`; workflow run `52071597090`; branch/commit `feature/anonymised-fee-ledger-design` / `48d5e32ce96307952cfba8976ebd7205e8ca0a71`; created `2026-12-27 06:55:09Z`; expires `2027-01-10 06:55:08Z`; reported size `2,504,351` bytes. GitHub SHA-256 and downloaded ZIP SHA-256 both equal `a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8`.
+
+**Sample B:** Artifact `17961137050`; workflow run `52072138168`; branch/commit `feature/school-data-deletion-workflow` / `826c58e44369361689385a79ef040e7cc5ccb883`; created `2026-12-27 07:01:02Z`; expires `2027-01-10 07:01:00Z`; reported size `2,504,038` bytes. GitHub SHA-256 and downloaded ZIP SHA-256 both equal `14d28710ed8a389cbfc793e165ec82ece9299c3ecf9ff3cd267cbecb3330c9a0`.
+
+**Archive inventory (both samples):** Seven files in each ZIP:
 - Three Lighthouse HTML reports.
 - Three Lighthouse JSON reports.
 - One `manifest.json` with tested URL, report paths and category summaries.
 
-**Report scope and content:**
+**Report scope and content (both samples):**
 - All three JSON reports identify the tested URL as `http://localhost:4173/schools/`.
 - Each report contains 155 Lighthouse audits across Performance, Accessibility, Best Practices and SEO.
 - JSON also contains browser/environment metadata, timing/configuration, entity metadata and full-page screenshot data.
 - The inspected screenshot is the School MIS Pro public `/schools/` landing page from a local test server. It shows marketing/product information and feature descriptions; visual inspection did not reveal learner records, staff records or live school data.
 - The HTML files are complete Lighthouse report presentations, not performance scores alone.
 
-**Classification:** CONFIRMED — these inspected files contain website report material and a full-page screenshot in addition to performance metrics. In the inspected sample, the screenshot depicts the public marketing page, not an authenticated school workspace or learner/staff records. This does not prove that every artifact among the 151 is byte-identical or has the same data scope.
+**Cross-sample comparison:** Both artifacts, from two distinct PR branches, contain three HTML reports, three JSON reports and a manifest. All six JSON reports target the same local `/schools/` URL, include 155 audits across the same four categories, and include full-page screenshot data. The screenshot payload SHA-256 prefix is identical (`5c96fecd94f41cd0`) across all six reports.
 
-**Evidence limitation:** One representative artifact was downloaded and inspected. The ZIP was held in the working session for inspection; it has not been placed in the organisation's designated evidence repository. Preserve the digest and inspection notes in the approved evidence location if required. No artifact was deleted or modified.
+**Classification:** CONFIRMED — these inspected files contain website report material and a full-page screenshot in addition to performance metrics. The screenshots depict the public marketing page, not an authenticated school workspace or learner/staff records. This is a two-artifact sample, not proof that every artifact among the 151 is byte-identical or has the same data scope.
+
+**Evidence limitation:** Two representative artifacts from distinct PR branches were downloaded and inspected. The ZIPs were held in the working session for inspection; they have not been placed in the organisation's designated evidence repository. Preserve the digests and inspection notes in the approved evidence location if required. No artifact was deleted or modified.
 
 **Workflow configuration checked:** `.github/workflows/seo-lighthouse.yml` runs the public SEO/AEO regression test and three mobile Lighthouse runs, then uploads only `lighthouse-reports/` as `school-mis-pro-lighthouse-reports` with `retention-days: 14`. `.lighthouserc.json` targets only `http://localhost:4173/schools/`, uses three runs, and writes filesystem reports to `./lighthouse-reports`. This supports the report-only purpose of this workflow's artifact, but does not establish the content of every historical artifact or any unrelated repository-held exports.
 
-**Current GitHub finding:** Metadata for 151 artifacts observed; one representative artifact and the corresponding workflow/report configuration verified. Classify this workflow's Lighthouse artifact scope as **PARTIALLY VERIFIED — REPORTS + SCREENSHOTS**. Other GitHub copy sources and historical artifacts remain to be checked. Do not infer that these artifacts contain database backups.
+**Current GitHub finding:** Metadata for 151 artifacts observed; two representative artifacts from distinct PR branches and the corresponding workflow/report configuration verified. Classify this workflow's Lighthouse artifact scope as **PARTIALLY VERIFIED — REPORTS + SCREENSHOTS**. Other GitHub copy sources and historical artifacts remain to be checked. Do not infer that these artifacts contain database backups.
 
 ## 4. Other service and copy-source checks
 
@@ -116,7 +114,7 @@ For every service, confirm whether it stores School MIS Pro data or only source 
 |---|---|---|---|---|
 | S-01 | Render | Persistent disks, snapshots, database exports, service backups, logs or support copies; retention and deletion behavior | Pending | NOT STARTED |
 | S-02 | Cloudflare | R2/object storage, logs, cached/exported data, account backups; distinguish edge cache from durable backup | Pending | NOT STARTED |
-| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Artifact 17961260382; SHA-256 a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8 (working-session copy; not yet in evidence repository); workflow `.github/workflows/seo-lighthouse.yml`; config `.lighthouserc.json` | PARTIALLY VERIFIED — Lighthouse workflow uploads three-run HTML/JSON reports with screenshots; other GitHub copy sources and historical artifacts remain unverified |
+| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Artifacts 17961260382 and 17961137050; SHA-256 digests recorded in §3B (working-session copies; not yet in evidence repository); workflow `.github/workflows/seo-lighthouse.yml`; config `.lighthouserc.json` | PARTIALLY VERIFIED — Lighthouse workflow uploads three-run HTML/JSON reports with screenshots; other GitHub copy sources and historical artifacts remain unverified |
 | S-04 | External storage/provider | Identify any configured object storage, backup vendor, or export destination; record region, retention and access | Pending | NOT STARTED |
 | S-05 | Human-held copies | Obtain custodian attestations for administrator exports, spreadsheets, CSV/PDF reports, local downloads and support copies | Pending | NOT STARTED |
 | S-06 | Other processors | Identify any service provider that receives or retains tenant/payment/audit/archive data | Pending | NOT STARTED |
