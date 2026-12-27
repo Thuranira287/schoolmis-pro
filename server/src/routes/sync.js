@@ -213,7 +213,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           }
 
           const values = [record.id, schoolId, ...clientKeys.map(k => { if (k !== 'knecNumber') return record[k] ?? null; const value = record[k] ? String(record[k]).trim().toUpperCase() : null; if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) { const err = new Error('Invalid KNEC assessment number.'); err.statusCode = 400; throw err; } return value; }), incomingTime, deviceId];
-          const placeholders = values.map((_, i) => '
+          const placeholders = values.map((_, i) => '$' + (i + 1));
           const insertColumns = [...dbCols, 'sync_version', 'sync_device_id'];
           const insertValues = [...placeholders.slice(0, -1), "nextval('public.sync_version_seq')", placeholders.at(-1)];
           const updateSet = dbCols.slice(1, -1).map(col => `${col} = EXCLUDED.${col}`).join(', ');
