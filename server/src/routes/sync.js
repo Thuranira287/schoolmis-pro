@@ -171,13 +171,21 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           // The server transaction must move the row between the two tables,
           // never leave both copies active in parallel.
           if (result.rowCount > 0 && store === 'students') {
+            // Restore the active listing but retain the canonical students row
+            // because marks, attendance and payments reference it by foreign key.
             await client.query(
               'DELETE FROM archived_students WHERE id = $1 AND school_id = $2',
               [record.id, schoolId]
             );
-          } else if (result.rowCount > 0 && store === 'archived_students') {
             await client.query(
-              'DELETE FROM students WHERE id = $1 AND school_id = $2',
+              "UPDATE users SET active = true WHERE student_id = $1 AND school_id = $2 AND role = 'student'",
+              [record.id, schoolId]
+            );
+          } else if (result.rowCount > 0 && store === 'archived_students') {
+            // Keep the students parent row for historical FK integrity. The
+            // archive table controls active visibility; disable the portal login.
+            await client.query(
+              "UPDATE users SET active = false WHERE student_id = $1 AND school_id = $2 AND role = 'student'",
               [record.id, schoolId]
             );
           }
@@ -206,9 +214,12 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
     if (since && !Number.isFinite(new Date(since).getTime())) throw syncError('Invalid sync cursor.');
 
     const rows = await withTenantContext(req.tenant, async (client) => {
+      const activeStudentFilter = store === 'students'
+        ? ' AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)'
+        : '';
       const query = since
-        ? `SELECT * FROM ${store} WHERE synced_at IS NULL OR synced_at >= $1 ORDER BY synced_at ASC NULLS LAST, id ASC`
-        : `SELECT * FROM ${store} ORDER BY synced_at ASC NULLS LAST, id ASC`;
+        ? `SELECT * FROM ${store} WHERE (synced_at IS NULL OR synced_at >= $1)${activeStudentFilter} ORDER BY synced_at ASC NULLS LAST, id ASC`
+        : `SELECT * FROM ${store} WHERE 1=1${activeStudentFilter} ORDER BY synced_at ASC NULLS LAST, id ASC`;
       const { rows } = await client.query(query, since ? [since] : []);
       return rows;
     });
