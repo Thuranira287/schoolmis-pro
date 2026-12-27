@@ -246,6 +246,18 @@ describe('School MIS Pro API — end-to-end', () => {
       .get(`/students/${studentAId}`)
       .set('Authorization', `Bearer ${adminAToken}`);
     assert.equal(activeDetail.status, 404);
+
+    const newMark = await request(app)
+      .post('/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ studentId: studentAId, subject: 'Mathematics', score: 90, term: 'Term 2' });
+    assert.equal(newMark.status, 404);
+
+    const newAttendance = await request(app)
+      .post('/attendance/students')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ studentId: studentAId, date: '2026-12-27', status: 'present' });
+    assert.equal(newAttendance.status, 404);
   });
 
   test('restoring a learner in cloud sync removes the archived cloud row', async () => {
