@@ -40,7 +40,7 @@ function parseSyncTimestamp(value, fallback = null) {
 
 async function persistSyncConflict(client, req, { store, record, deviceId, baseVersion, currentRow }) {
   if (baseVersion == null || baseVersion === '') return null;
-  if (!/^\\d+$/.test(String(baseVersion))) throw syncError('Invalid base sync revision.');
+  if (!/^\d+$/.test(String(baseVersion))) throw syncError('Invalid base sync revision.');
   const base = BigInt(String(baseVersion));
   const current = BigInt(String(currentRow.sync_version));
   if (base === current) return null;
