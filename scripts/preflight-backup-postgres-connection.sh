@@ -49,6 +49,7 @@ SELECT
   r.rolreplication::text,
   r.rolcanlogin::text,
   r.rolbypassrls::text,
+  (SELECT count(*) FROM pg_auth_members m WHERE m.member = r.oid),
   has_database_privilege(current_user, current_database(), 'CONNECT')::text,
   has_database_privilege(current_user, current_database(), 'CREATE')::text,
   (SELECT count(*) FROM pg_namespace n
@@ -87,13 +88,13 @@ RESULT="$(psql --no-password --no-psqlrc --tuples-only --no-align --field-separa
   exit 1
 }
 
-IFS='|' read -r db role is_super can_create_db_role can_create_role can_replicate can_login bypass_rls can_connect can_create_database schemas_without_usage schemas_with_create unreadable_tables unreadable_sequences writable_tables writable_sequences <<< "$RESULT"
+IFS='|' read -r db role is_super can_create_db_role can_create_role can_replicate can_login bypass_rls role_memberships can_connect can_create_database schemas_without_usage schemas_with_create unreadable_tables unreadable_sequences writable_tables writable_sequences <<< "$RESULT"
 
 if [[ "$db" != "$BACKUP_EXPECTED_DATABASE" || "$role" != "schoolmis_backup_reader" ]]; then
   echo "Connected database or role does not match the expected identity" >&2
   exit 1
 fi
-if [[ "$is_super" != "false" || "$can_create_db_role" != "false" || "$can_create_role" != "false" || "$can_replicate" != "false" || "$can_login" != "true" || "$bypass_rls" != "true" || "$can_connect" != "true" ]]; then
+if [[ "$is_super" != "false" || "$can_create_db_role" != "false" || "$can_create_role" != "false" || "$can_replicate" != "false" || "$can_login" != "true" || "$bypass_rls" != "true" || "$role_memberships" != "0" || "$can_connect" != "true" ]]; then
   echo "Backup role attributes or database CONNECT permission are incorrect" >&2
   exit 1
 fi
