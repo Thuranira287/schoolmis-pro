@@ -170,12 +170,17 @@ export async function fullSync() {
     assertPostgresCompatibleIds(store, localByStore[store]);
   }
 
+  // Complete the outbound phase before downloading anything. This matters
+  // for learner archive/restore transitions: a pull from the opposite table
+  // must not erase a local state change before that change reaches the cloud.
   let totalPushed = 0;
   for (const store of SYNC_STORES) {
-    const local = localByStore[store];
-    const { synced } = await pushToCloud(store, local, user);
-    await pullFromCloud(store, user);
+    const { synced } = await pushToCloud(store, localByStore[store], user);
     totalPushed += synced;
+  }
+
+  for (const store of SYNC_STORES) {
+    await pullFromCloud(store, user);
   }
   return { status: 'synced', pushed: totalPushed };
 }
