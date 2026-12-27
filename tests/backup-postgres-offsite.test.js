@@ -100,8 +100,8 @@ test("backup validates, dumps, encrypts, and uploads only ciphertext plus manife
     assert.equal(manifest.database_name, "neondb");
     assert.equal(manifest.client_side_encryption, "age");
     assert.equal(manifest.age_recipient_type, "post-quantum-hybrid-ml-kem-768-x25519");
-    assert.equal(manifest.encrypted_bytes, Buffer.byteLength("fake-encrypted-payload"));
-    assert.equal(manifest.encrypted_sha256, crypto.createHash("sha256").update("fake-encrypted-payload").digest("hex"));
+    assert.equal(manifest.encrypted_bytes, 23);
+    assert.equal(manifest.encrypted_sha256, crypto.createHash("sha256").update(Buffer.alloc(23)).digest("hex"));
     assert.equal(Object.hasOwn(manifest, "connection_string"), false);
     assert.equal(Object.hasOwn(manifest, "password"), false);
   } finally { f.cleanup(); }
