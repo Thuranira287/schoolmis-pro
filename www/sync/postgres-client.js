@@ -11,6 +11,20 @@ export function resolveApiUrl() {
   return getApiUrl();
 }
 
+export function assertSecureApiUrl(apiUrl) {
+  let parsed;
+  try {
+    parsed = new URL(apiUrl);
+  } catch {
+    throw new Error('The cloud API URL is invalid.');
+  }
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+  if (parsed.protocol !== 'https:' && !localHosts.has(parsed.hostname)) {
+    throw new Error('Cloud login requires HTTPS. Configure an HTTPS API URL before sending account credentials.');
+  }
+  return parsed;
+}
+
 export function setApiUrl(url) {
   setStoredApiUrl(url);
 }
@@ -82,6 +96,7 @@ export async function isApiReachable(apiUrl = resolveApiUrl(), timeoutMs = 4000)
 export async function connectToServer(email, password, schoolId) {
   const apiUrl = (await ensureApiUrl()) || resolveApiUrl();
   if (!apiUrl) throw new Error('Cloud API URL is not configured. Set PUBLIC_API_URL on the server and restart the API.');
+  assertSecureApiUrl(apiUrl);
   setApiUrl(apiUrl);
   const res = await fetch(`${apiUrl}/auth/login`, {
     method: 'POST',
@@ -102,6 +117,7 @@ export async function apiFetch(path, options = {}) {
     err.notConfigured = true;
     throw err;
   }
+  assertSecureApiUrl(apiUrl);
   const res = await fetch(`${apiUrl}${path}`, {
     ...options,
     headers: {
