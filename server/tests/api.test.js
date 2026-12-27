@@ -95,9 +95,31 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(loginA.status, 200);
     assert.equal(loginB.status, 200);
+    assert.notEqual(loginA.body.token, loginB.body.token);
+    assert.equal(loginA.body.user.password_hash, undefined);
+    assert.equal(loginA.body.user.password_salt, undefined);
+    assert.equal(JSON.stringify(loginA.body).includes('Passw0rd1'), false);
+    assert.equal(JSON.stringify(loginA.body).includes(SCHOOL_A), false);
 
     adminAToken = loginA.body.token;
     adminBToken = loginB.body.token;
+  });
+
+  test('different accounts remain independently authenticated on separate devices', async () => {
+    // Each device has its own client-side session store. The API must not
+    // invalidate one account merely because another device signs in.
+    const [meA, meB] = await Promise.all([
+      request(app).get('/users/me').set('Authorization', `Bearer ${adminAToken}`),
+      request(app).get('/users/me').set('Authorization', `Bearer ${adminBToken}`)
+    ]);
+
+    assert.equal(meA.status, 200, JSON.stringify(meA.body));
+    assert.equal(meB.status, 200, JSON.stringify(meB.body));
+    assert.equal(meA.body.email, 'admina@api.test');
+    assert.equal(meB.body.email, 'adminb@api.test');
+    assert.notEqual(meA.body.id, meB.body.id);
+    assert.equal(meA.body.password_hash, undefined);
+    assert.equal(meB.body.password_hash, undefined);
   });
 
   test('a school admin cannot register another admin account', async () => {
