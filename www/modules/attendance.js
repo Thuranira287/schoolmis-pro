@@ -69,11 +69,23 @@ export async function getAttendanceForStudent(user, studentId) {
   }
   const student = await dbGet('students', studentId);
   if (student && user.role !== 'student') assertSameSchool(student, user);
+  if (user.role === 'teacher') {
+    if (!(await canMarkAttendance(user))) {
+      throw new Error('Only class teachers may view student attendance.');
+    }
+    if (!student || !(await teacherCoversStudent(user, student))) {
+      throw new Error('You may only view attendance for learners in your assigned Grade/Stream.');
+    }
+  }
+  if (!student) return [];
   return dbQueryByIndex('attendance', 'studentId', studentId);
 }
 
 export async function getAttendanceForDate(user, date, schoolId = null) {
   await requirePermission(user, 'attendance', 'view');
+  if (user.role === 'teacher' && !(await canMarkAttendance(user))) {
+    throw new Error('Only class teachers may view student attendance.');
+  }
   const targetSchool = user.role === 'super_admin' ? (schoolId || user.schoolId) : user.schoolId;
   let dayRecords = await dbQueryByIndex('attendance', 'date', date);
   if (user.role !== 'super_admin' || schoolId) dayRecords = dayRecords.filter(r => r.schoolId === targetSchool);
