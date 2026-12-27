@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   connection-preflight:
-    if: ${{ inputs.confirm_connection_preflight == true }}
+    if: ${{ inputs.confirm_connection_preflight == true && github.ref == 'refs/heads/v2-19-development' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: offsite-backup
