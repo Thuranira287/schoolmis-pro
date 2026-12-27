@@ -11,6 +11,17 @@ export const SYNC_STORES = [
 ];
 
 const MAX_SYNC_BATCH = 500;
+let activeSyncPromise = null;
+
+// Share one in-flight sync across manual, reconnect and background triggers.
+// A failed attempt releases the lock so the next reconnect/manual retry can run.
+export function runSerializedSync(operation) {
+  if (activeSyncPromise) return activeSyncPromise;
+  activeSyncPromise = Promise.resolve()
+    .then(operation)
+    .finally(() => { activeSyncPromise = null; });
+  return activeSyncPromise;
+}
 
 function requireSchoolUser(user) {
   if (!user?.id || user.role === 'super_admin' || !user.schoolId) {
@@ -165,7 +176,7 @@ export async function runSyncPhases(stores, localByStore, push, pull) {
   return totalPushed;
 }
 
-export async function fullSync() {
+async function performFullSync() {
   if (!navigator.onLine) return { status: 'offline' };
   if (!isConfigured()) return { status: 'not_configured' };
 
@@ -192,4 +203,9 @@ export async function fullSync() {
     store => pullFromCloud(store, user)
   );
   return { status: 'synced', pushed: totalPushed };
+}
+
+
+export function fullSync() {
+  return runSerializedSync(performFullSync);
 }
