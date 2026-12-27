@@ -70,4 +70,30 @@ describe('Grade and Stream scoped class ranking', () => {
     assert.deepEqual(new Set(ranked.map(row => row.student.id)), new Set(['rank-g8-east', 'rank-g8-west']));
     assert.equal(ranked.length, 2);
   });
+
+  test('legacy numeric Grade/Stream labels still retain the Grade boundary', async () => {
+    await dbPut('students', {
+      id: 'rank-g8-legacy',
+      schoolId: admin.schoolId,
+      admNo: 'rank-g8-legacy',
+      firstName: 'Legacy',
+      lastName: 'Grade Eight',
+      grade: 8,
+      class: '8 East'
+    });
+    await dbPut('students', {
+      id: 'rank-g7-legacy',
+      schoolId: admin.schoolId,
+      admNo: 'rank-g7-legacy',
+      firstName: 'Legacy',
+      lastName: 'Grade Seven',
+      grade: 7,
+      class: '8 East'
+    });
+    const ranked = await rankStudentsInClass(admin, '8 East');
+    const ids = ranked.map(row => row.student.id);
+    assert.ok(ids.includes('rank-g8-legacy'));
+    assert.ok(!ids.includes('rank-g7-legacy'));
+    assert.ok(!ids.includes('rank-g7-east'));
+  });
 });
