@@ -50,9 +50,9 @@ export async function classAveragesByClass(user, schoolId = null) {
 export async function rankStudentsInClass(user, cls, schoolId = null) {
   const marks = await getMarksForSchool(user, schoolId);
   const requestedLabel = String(cls || '').trim();
-  const gradeMatch = requestedLabel.match(/^grade\s*(\d+)\s*(?:[-–:]\s*)?(.*)$/i);
+  const gradeMatch = requestedLabel.match(/^(?:grade\s*)?(\d+)(?:\s*[-–:]\s*(.*)|\s+(.*))?$/i);
   const requestedGrade = gradeMatch ? gradeMatch[1] : null;
-  const stream = gradeMatch ? gradeMatch[2].trim() : requestedLabel;
+  const stream = gradeMatch ? String(gradeMatch[2] ?? gradeMatch[3] ?? '').trim() : requestedLabel;
   const { results: all } = await listStudents(user, { schoolId, pageSize: 100000 });
   const students = all.filter(s => {
     if (requestedGrade !== null && String(s.grade) !== requestedGrade) return false;
