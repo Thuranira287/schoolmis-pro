@@ -383,7 +383,7 @@ router.get('/conflicts', asyncHandler(async (req, res, next) => {
 
 
 router.post('/conflicts/:id/resolve', asyncHandler(async (req, res, next) => {
-  return requirePermission('settings', 'update')(req, res, async () => {
+  return requirePermission('settings', 'edit')(req, res, async () => {
     if (req.tenant.isSuperAdmin || !req.tenant.schoolId) {
       throw syncError('Conflict resolution is available only to an authenticated school account.', 403);
     }
