@@ -1,0 +1,37 @@
+name: WWW Regression
+
+on:
+  pull_request:
+    paths:
+      - "www/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/www-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  www-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci
+      - name: Check changed application modules
+        run: |
+          node --check www/modules/attendance.js
+          node --check www/modules/students.js
+          node --check www/modules/reports.js
+          node --check tests/attendance-access.test.js
+          node --check tests/reports-grade-export.test.js
+      - name: Run complete web application regression suite
+        run: npm test
