@@ -60,6 +60,9 @@ SELECT
      AND has_schema_privilege(current_user, n.oid, 'CREATE')),
   (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+     AND c.relkind IN ('r','p')),
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
      AND c.relkind IN ('r','p','v','m','f')
      AND NOT has_table_privilege(current_user, c.oid, 'SELECT')),
   (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -88,7 +91,7 @@ RESULT="$(psql --no-password --no-psqlrc --tuples-only --no-align --field-separa
   exit 1
 }
 
-IFS='|' read -r db role is_super can_create_db_role can_create_role can_replicate can_login bypass_rls role_memberships can_connect can_create_database schemas_without_usage schemas_with_create unreadable_tables unreadable_sequences writable_tables writable_sequences <<< "$RESULT"
+IFS='|' read -r db role is_super can_create_db_role can_create_role can_replicate can_login bypass_rls role_memberships can_connect can_create_database schemas_without_usage schemas_with_create non_system_tables unreadable_tables unreadable_sequences writable_tables writable_sequences <<< "$RESULT"
 
 if [[ "$db" != "$BACKUP_EXPECTED_DATABASE" || "$role" != "schoolmis_backup_reader" ]]; then
   echo "Connected database or role does not match the expected identity" >&2
@@ -100,6 +103,10 @@ if [[ "$is_super" != "false" || "$can_create_db_role" != "false" || "$can_create
 fi
 if [[ "$can_create_database" != "false" || "$schemas_without_usage" != "0" || "$schemas_with_create" != "0" ]]; then
   echo "Backup role has unexpected database or schema privileges" >&2
+  exit 1
+fi
+if [[ "$non_system_tables" == "0" ]]; then
+  echo "The target database has no non-system tables; verify that this is the intended School MIS Pro database before backup." >&2
   exit 1
 fi
 if [[ "$unreadable_tables" != "0" || "$unreadable_sequences" != "0" || "$writable_tables" != "0" || "$writable_sequences" != "0" ]]; then
