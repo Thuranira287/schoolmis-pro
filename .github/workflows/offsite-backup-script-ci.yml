@@ -1,0 +1,33 @@
+name: Off-site backup script CI
+
+on:
+  pull_request:
+    paths:
+      - "scripts/backup-postgres-offsite.sh"
+      - "tests/backup-postgres-offsite.test.js"
+      - ".github/workflows/offsite-backup-script-ci.yml"
+  push:
+    branches:
+      - v2-19-development
+    paths:
+      - "scripts/backup-postgres-offsite.sh"
+      - "tests/backup-postgres-offsite.test.js"
+      - ".github/workflows/offsite-backup-script-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-script-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Bash syntax
+        run: bash -n scripts/backup-postgres-offsite.sh
+      - name: Run isolated backup tests
+        run: node --test tests/backup-postgres-offsite.test.js
