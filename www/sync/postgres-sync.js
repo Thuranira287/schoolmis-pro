@@ -235,7 +235,7 @@ export async function runSyncPhases(stores, localByStore, push, pull) {
   for (const store of stores) {
     await pull(store);
   }
-  return { totalPushed, conflicts };
+  return totalPushed;
 }
 
 async function performFullSync() {
@@ -264,10 +264,10 @@ async function performFullSync() {
     (store, records) => pushToCloud(store, records, user),
     store => pullFromCloud(store, user)
   );
-  if (syncResult.conflicts.length) {
+  if (syncResult && typeof syncResult === 'object' && syncResult.conflicts?.length) {
     return { status: 'conflicts', pushed: syncResult.totalPushed, conflicts: syncResult.conflicts };
   }
-  return { status: 'synced', pushed: syncResult.totalPushed };
+  return { status: 'synced', pushed: Number(syncResult) || 0 };
 }
 
 
