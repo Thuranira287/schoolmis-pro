@@ -54,7 +54,9 @@ app.use(express.json({ limit: '5mb' }));
 
 // Request logging
 if (process.env.NODE_ENV !== 'test') {
-  morgan.token('url-safe', req => String(req.originalUrl || req.url).replace(/(\/subscriptions\/daraja\/)[^/]+/i, '$1[REDACTED]'));
+  // Log only the path: never log query strings or request bodies, which may
+  // contain credentials, session tokens, payment references or personal data.
+  morgan.token('url-safe', req => String(req.path || req.url || '').split('?')[0]);
   app.use(morgan(':method :url-safe :status :response-time ms'));
 }
 
@@ -73,6 +75,25 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts from this address. Try again later.' }
+});
+
+// Sync is authenticated but can be automated by background clients. Keep a
+// tighter per-IP ceiling than ordinary API traffic to protect database capacity.
+const syncLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Sync request limit reached. Wait briefly and retry.' }
+});
+
+// Public onboarding is a higher-cost entry point and should not be a bot target.
+const onboardingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many onboarding requests from this address. Try again later.' }
 });
 
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'school-mis-pro-api', ts: new Date().toISOString() }));
@@ -104,7 +125,7 @@ app.get('/health/details', async (req, res) => {
 });
 
 app.use('/auth', authLimiter, authRoutes);
-app.use('/onboarding', onboardingRoutes);
+app.use('/onboarding', onboardingLimiter, onboardingRoutes);
 app.use('/subscriptions', darajaCallbackRoutes);
 app.use('/subscriptions', subscriptionsRoutes);
 app.use('/schools', schoolsRoutes);
@@ -119,7 +140,7 @@ app.use('/attendance', attendanceRoutes);
 app.use('/payments', paymentsRoutes);
 app.use('/settings', settingsRoutes);
 app.use('/audit-logs', auditLogsRoutes);
-app.use('/sync', syncRoutes);
+app.use('/sync', syncLimiter, syncRoutes);
 
 // Fallback error handler
 app.use((err, req, res, next) => {
