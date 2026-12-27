@@ -39,7 +39,7 @@ function fixture(overrides = {}) {
     aws: [
       "#!/usr/bin/env bash",
       'printf \'%s\\n\' "$*" >> "$AWS_CALL_LOG"',
-      'if [[ "$3" == *manifest.json ]]; then cp "$2" "$AWS_CAPTURE_MANIFEST"; fi',
+      'if [[ "$4" == *manifest.json ]]; then cp "$3" "$AWS_CAPTURE_MANIFEST"; fi',
     ].join("\n"),
   };
   for (const [name, body] of Object.entries(stubs)) {
