@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
 import { withTenantContext } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { applyTenant } from '../middleware/tenant.js';
@@ -52,17 +53,19 @@ async function persistSyncConflict(client, req, { store, record, deviceId, baseV
   if (compareSyncTuple(incomingTime, deviceId, currentTime, currentDevice) <= 0) return null;
 
   const schoolId = req.tenant.schoolId;
-  const incomingSnapshot = encryptForSchool(schoolId, JSON.stringify(record));
+  const incomingJson = JSON.stringify(record);
+  const incomingFingerprint = createHash('sha256').update(incomingJson).digest('hex');
+  const incomingSnapshot = encryptForSchool(schoolId, incomingJson);
   const currentSnapshot = encryptForSchool(schoolId, JSON.stringify(currentRow.snapshot));
   const inserted = await client.query(
     `INSERT INTO sync_conflicts
       (school_id, store_name, record_id, base_sync_version, current_sync_version,
-       incoming_device_id, incoming_user_id, incoming_snapshot_enc, current_snapshot_enc)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     ON CONFLICT (school_id, store_name, record_id, incoming_device_id, base_sync_version)
+       incoming_device_id, incoming_fingerprint, incoming_user_id, incoming_snapshot_enc, current_snapshot_enc)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     ON CONFLICT (school_id, store_name, record_id, incoming_device_id, base_sync_version, incoming_fingerprint)
        WHERE status = 'pending' DO NOTHING
      RETURNING id`,
-    [schoolId, store, record.id, String(base), String(current), deviceId, req.user.id,
+    [schoolId, store, record.id, String(base), String(current), deviceId, incomingFingerprint, req.user.id,
       incomingSnapshot, currentSnapshot]
   );
   let conflictId = inserted.rows[0]?.id;
@@ -70,9 +73,10 @@ async function persistSyncConflict(client, req, { store, record, deviceId, baseV
     const existing = await client.query(
       `SELECT id FROM sync_conflicts
        WHERE school_id=$1 AND store_name=$2 AND record_id=$3
-         AND incoming_device_id=$4 AND base_sync_version=$5 AND status='pending'
+         AND incoming_device_id=$4 AND base_sync_version=$5
+         AND incoming_fingerprint=$6 AND status='pending'
        LIMIT 1`,
-      [schoolId, store, record.id, deviceId, String(base)]
+      [schoolId, store, record.id, deviceId, String(base), incomingFingerprint]
     );
     conflictId = existing.rows[0]?.id;
   }
