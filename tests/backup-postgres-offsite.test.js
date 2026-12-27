@@ -39,7 +39,16 @@ function fixture(overrides = {}) {
     aws: [
       "#!/usr/bin/env bash",
       'printf \'%s\\n\' "$*" >> "$AWS_CALL_LOG"',
-      'if [[ "$4" == *manifest.json ]]; then cp "$3" "$AWS_CAPTURE_MANIFEST"; fi',
+      'operation="${2:-}"',
+      'if [[ "$operation" == "put-object" ]]; then',
+      '  body="" key=""',
+      '  while (($#)); do case "$1" in --body) shift; body="$1";; --key) shift; key="$1";; esac; shift; done',
+      '  if [[ "$key" == *.manifest.json ]]; then cp "$body" "$AWS_CAPTURE_MANIFEST"; fi',
+      '  printf \'{}\\n\'',
+      'elif [[ "$operation" == "create-multipart-upload" ]]; then printf \'{"UploadId":"test-upload-id"}\\n\'',
+      'elif [[ "$operation" == "upload-part" ]]; then printf \'{"ETag":"test-etag"}\\n\'',
+      'elif [[ "$operation" == "complete-multipart-upload" || "$operation" == "abort-multipart-upload" ]]; then printf \'{}\\n\'',
+      'else echo "unexpected AWS operation" >&2; exit 9; fi',
     ].join("\n"),
   };
   for (const [name, body] of Object.entries(stubs)) {
@@ -81,8 +90,11 @@ test("backup validates, dumps, encrypts, and uploads only ciphertext plus manife
     assert.doesNotMatch(result.stdout + result.stderr, /never-log-this/);
     const calls = fs.readFileSync(f.calls, "utf8").trim().split("\n");
     assert.equal(calls.length, 2);
+    assert.match(calls[0], /^put-object /);
     assert.match(calls[0], /\.dump\.age/);
+    assert.match(calls[1], /^put-object /);
     assert.match(calls[1], /\.manifest\.json/);
+    assert.doesNotMatch(calls.join("\n"), /list-buckets|head-bucket|list-objects|list-multipart-uploads|list-parts/);
     const manifest = JSON.parse(fs.readFileSync(f.capturedManifest, "utf8"));
     assert.equal(manifest.format, "school-mis-pro-postgres-backup-manifest/v1");
     assert.equal(manifest.database_name, "neondb");
@@ -92,6 +104,25 @@ test("backup validates, dumps, encrypts, and uploads only ciphertext plus manife
     assert.equal(manifest.encrypted_sha256, crypto.createHash("sha256").update("fake-encrypted-payload").digest("hex"));
     assert.equal(Object.hasOwn(manifest, "connection_string"), false);
     assert.equal(Object.hasOwn(manifest, "password"), false);
+  } finally { f.cleanup(); }
+});
+
+test("large objects use multipart create/upload/complete without bucket or parts listing", () => {
+  const f = fixture({
+    BACKUP_S3_MULTIPART_THRESHOLD_BYTES: "10",
+    BACKUP_S3_MULTIPART_PART_SIZE_BYTES: String(5 * 1024 * 1024),
+  });
+  try {
+    const result = f.run();
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const calls = fs.readFileSync(f.calls, "utf8").trim().split("\n");
+    assert.equal(calls.length, 5);
+    assert.match(calls[0], /^create-multipart-upload /);
+    assert.match(calls[1], /^upload-part /);
+    assert.match(calls[2], /^complete-multipart-upload /);
+    assert.match(calls[3], /^put-object /);
+    assert.match(calls[4], /\.manifest\.json/);
+    assert.doesNotMatch(calls.join("\n"), /list-buckets|head-bucket|list-objects|list-multipart-uploads|list-parts/);
   } finally { f.cleanup(); }
 });
 
