@@ -378,24 +378,189 @@ export async function dbClear(storeName) {
   });
 }
 
-//  BACKUP / RESTORE 
-export async function exportAllData() {
-  const dump = {};
-  for (const storeName of Object.keys(STORES)) {
-    dump[storeName] = await dbGetAll(storeName);
+// SCHOOL BACKUP / RESTORE
+// Backups intentionally exclude user credentials, tenant registry records,
+// subscription entitlements and global audit rows. Only the signed-in school's
+// operational records and its own configuration are portable.
+const BACKUP_FORMAT = 'school-mis-pro-backup';
+const BACKUP_VERSION = 1;
+const BACKUP_MAX_BYTES = 25 * 1024 * 1024;
+const BACKUP_STORES = TENANT_SCOPED_STORES.filter(name => name !== 'users');
+const SCHOOL_CONFIG_KEY = schoolId => `school:${schoolId}:config`;
+
+function resolveBackupSchoolId(requestedSchoolId = null) {
+  let user = null;
+  try {
+    const raw = typeof document !== 'undefined'
+      ? (document.cookie.split('; ').find(part => part.startsWith('mis_session='))?.slice('mis_session='.length) || null)
+      : (globalThis.localStorage?.getItem('mis_session') || null);
+    if (raw) user = JSON.parse(decodeURIComponent(raw));
+  } catch {
+    throw new Error('Your session is invalid. Sign in again before backing up or restoring data.');
   }
-  return JSON.stringify({ exportedAt: new Date().toISOString(), stores: dump });
+
+  if (!user?.id || !user?.role) {
+    throw new Error('Sign in before backing up or restoring school data.');
+  }
+
+  if (user.role === 'super_admin') {
+    if (!requestedSchoolId || typeof requestedSchoolId !== 'string') {
+      throw new Error('A specific school must be selected before a super admin can back up or restore data.');
+    }
+    return requestedSchoolId;
+  }
+
+  if (!user.schoolId) {
+    throw new Error('This account has no school context and cannot back up or restore school data.');
+  }
+  if (requestedSchoolId && requestedSchoolId !== user.schoolId) {
+    throw new Error('You can only back up or restore data for your own school.');
+  }
+  return user.schoolId;
 }
 
-export async function importAllData(json) {
-  const parsed = typeof json === 'string' ? JSON.parse(json) : json;
-  const stores = parsed.stores || parsed;
-  for (const [storeName, records] of Object.entries(stores)) {
-    if (STORES[storeName] && Array.isArray(records) && records.length) {
-      await dbBulkPut(storeName, records);
-    }
+function validateBackupRecord(storeName, record, schoolId) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    throw new Error(`Backup contains an invalid record in ${storeName}.`);
   }
-  return true;
+  if (record.schoolId !== schoolId) {
+    throw new Error(`Backup contains a record outside the selected school in ${storeName}.`);
+  }
+  const keyPath = STORES[storeName].keyPath;
+  const key = record[keyPath];
+  if (typeof key !== 'string' || !key.trim()) {
+    throw new Error(`Backup contains a record without a valid ${keyPath} in ${storeName}.`);
+  }
+  return key;
+}
+
+export async function exportAllData(requestedSchoolId = null) {
+  const schoolId = resolveBackupSchoolId(requestedSchoolId);
+  const storeNames = [...BACKUP_STORES, 'settings'];
+  const stores = await dbTransaction(storeNames, 'readonly', (tx, done, fail) => {
+    const dump = {};
+    let remaining = storeNames.length;
+    const complete = () => {
+      remaining -= 1;
+      if (remaining === 0) done(dump);
+    };
+
+    for (const storeName of BACKUP_STORES) {
+      const request = tx.objectStore(storeName).index('schoolId').getAll(schoolId);
+      request.onsuccess = () => {
+        dump[storeName] = request.result || [];
+        complete();
+      };
+      request.onerror = () => fail(request.error || new Error(`Unable to export ${storeName}.`));
+    }
+
+    const settingsRequest = tx.objectStore('settings').get(SCHOOL_CONFIG_KEY(schoolId));
+    settingsRequest.onsuccess = () => {
+      dump.settings = settingsRequest.result ? [settingsRequest.result] : [];
+      complete();
+    };
+    settingsRequest.onerror = () => fail(settingsRequest.error || new Error('Unable to export school settings.'));
+  });
+
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    schoolId,
+    exportedAt: new Date().toISOString(),
+    stores
+  });
+}
+
+export async function importAllData(json, requestedSchoolId = null) {
+  const schoolId = resolveBackupSchoolId(requestedSchoolId);
+  if (typeof json === 'string' && new TextEncoder().encode(json).byteLength > BACKUP_MAX_BYTES) {
+    throw new Error('Backup exceeds the 25 MB restore limit.');
+  }
+
+  let parsed;
+  try {
+    parsed = typeof json === 'string' ? JSON.parse(json) : json;
+  } catch {
+    throw new Error('Backup file is not valid JSON.');
+  }
+
+  if (
+    !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+    parsed.format !== BACKUP_FORMAT || parsed.version !== BACKUP_VERSION ||
+    parsed.schoolId !== schoolId ||
+    !parsed.stores || typeof parsed.stores !== 'object' || Array.isArray(parsed.stores)
+  ) {
+    throw new Error('Backup format, version, or school identity is invalid. No data was restored.');
+  }
+
+  const incoming = parsed.stores;
+  const storeNames = Object.keys(incoming);
+  if (!storeNames.length || storeNames.some(name => !BACKUP_STORES.includes(name) && name !== 'settings')) {
+    throw new Error('Backup contains an unsupported data store. No data was restored.');
+  }
+
+  const normalized = {};
+  let total = 0;
+  for (const storeName of storeNames) {
+    const records = incoming[storeName];
+    if (!Array.isArray(records)) {
+      throw new Error(`Backup data for ${storeName} must be an array.`);
+    }
+    if (storeName === 'settings') {
+      if (records.length > 1 || records.some(row =>
+        !row || typeof row !== 'object' || row.key !== SCHOOL_CONFIG_KEY(schoolId)
+      )) {
+        throw new Error('Backup contains settings outside the selected school.');
+      }
+      normalized.settings = records;
+    } else {
+      const keys = new Set();
+      for (const record of records) {
+        const key = validateBackupRecord(storeName, record, schoolId);
+        if (keys.has(key)) throw new Error(`Backup contains duplicate record IDs in ${storeName}.`);
+        keys.add(key);
+      }
+      normalized[storeName] = records;
+    }
+    total += records.length;
+  }
+
+  const targetStores = storeNames;
+  return dbTransaction(targetStores, 'readwrite', (tx, done, fail) => {
+    let remaining = total;
+    if (remaining === 0) {
+      done({ imported: 0, schoolId });
+      return;
+    }
+
+    const complete = () => {
+      remaining -= 1;
+      if (remaining === 0) done({ imported: total, schoolId });
+    };
+
+    for (const storeName of storeNames) {
+      const store = tx.objectStore(storeName);
+      for (const record of normalized[storeName]) {
+        const keyPath = STORES[storeName].keyPath;
+        const key = record[keyPath];
+        const request = store.get(key);
+        request.onsuccess = () => {
+          const existing = request.result;
+          if (existing && storeName !== 'settings' && existing.schoolId !== schoolId) {
+            fail(new Error(`Restore would overwrite another school's record in ${storeName}. No data was restored.`));
+            return;
+          }
+          if (existing && storeName === 'settings' && existing.key !== SCHOOL_CONFIG_KEY(schoolId)) {
+            fail(new Error('Restore would overwrite settings outside the selected school. No data was restored.'));
+            return;
+          }
+          store.put(record);
+          complete();
+        };
+        request.onerror = () => fail(request.error || new Error(`Unable to validate existing ${storeName} data.`));
+      }
+    }
+  });
 }
 
 if (typeof window !== 'undefined') {
