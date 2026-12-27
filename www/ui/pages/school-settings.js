@@ -7,6 +7,7 @@ import {
 } from './settings-common.js';
 
 import { renderSchoolSubscription } from './school-subscription.js';
+import { renderSchoolBackupTools } from '../components/school-backup.js';
 
 import {
   submitSubscriptionPayment,
@@ -84,6 +85,8 @@ export async function renderSchoolSettingsPage(user) {
       page.replaceWith(refreshed);
     }
   );
+
+  renderSchoolBackupTools(page, user, user.schoolId);
 
   return page;
 }
