@@ -340,6 +340,47 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
   });
 }));
 
+
+// CONFLICT REVIEW: return only this school's unresolved conflicts.
+// Snapshot payloads are decrypted only inside the authenticated tenant context.
+router.get('/conflicts', asyncHandler(async (req, res, next) => {
+  return requirePermission('settings', 'view')(req, res, async () => {
+    if (req.tenant.isSuperAdmin || !req.tenant.schoolId) {
+      throw syncError('Conflict review is available only to an authenticated school account.', 403);
+    }
+    const limit = req.query.limit == null ? 50 : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw syncError('Conflict page size must be between 1 and 100.');
+    }
+    const result = await withTenantContext(req.tenant, async client => {
+      const { rows } = await client.query(
+        `SELECT id, store_name, record_id, base_sync_version, current_sync_version,
+                incoming_device_id, incoming_user_id, incoming_snapshot_enc,
+                current_snapshot_enc, status, created_at
+         FROM sync_conflicts
+         WHERE school_id=$1 AND status='pending'
+         ORDER BY created_at ASC, id ASC
+         LIMIT $2`,
+        [req.tenant.schoolId, limit]
+      );
+      return rows.map(row => ({
+        id: row.id,
+        store: row.store_name,
+        recordId: row.record_id,
+        baseSyncVersion: String(row.base_sync_version),
+        currentSyncVersion: String(row.current_sync_version),
+        deviceId: row.incoming_device_id,
+        userId: row.incoming_user_id,
+        createdAt: row.created_at,
+        incoming: JSON.parse(decryptForSchool(req.tenant.schoolId, row.incoming_snapshot_enc)),
+        current: JSON.parse(decryptForSchool(req.tenant.schoolId, row.current_snapshot_enc))
+      }));
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ conflicts: result });
+  });
+}));
+
 // PULL: bounded keyset pagination ordered by server-issued sync_version.
 router.get('/pull/:store', asyncHandler(async (req, res, next) => {
   const { store } = req.params;
