@@ -148,7 +148,14 @@ app.use((err, req, res, next) => {
     const isKnec = String(err.constraint || '').includes('knec');
     return res.status(409).json({ error: isKnec ? 'This KNEC assessment number is already registered to a learner in another school or this school.' : 'A record with this unique value already exists.', code: isKnec ? 'KNEC_NUMBER_EXISTS' : 'DUPLICATE_RECORD' });
   }
-  console.error(err);
+  // Never print the raw error object: body-parser and downstream errors can
+  // carry request payloads. Keep operational diagnostics metadata-only.
+  console.error('API request failed', {
+    method: req.method,
+    path: req.path,
+    statusCode: err.statusCode || 500,
+    code: err.code || err.name || 'ERROR'
+  });
   res.status(err.statusCode || 500).json({ error: err.message || 'Internal server error.' });
 });
 
