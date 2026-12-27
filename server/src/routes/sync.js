@@ -10,6 +10,7 @@ const router = Router();
 router.use(requireAuth, applyTenant);
 
 const MAX_SYNC_BATCH = 500;
+const MAX_PULL_PAGE_SIZE = 200;
 const MAX_REASONABLE_PAYMENT = 10_000_000;
 const PAYMENT_METHODS = new Set(['mpesa', 'cash', 'bank']);
 
@@ -17,6 +18,11 @@ function syncError(message, statusCode = 400) {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
+}
+
+function compareSyncTuple(leftTime, leftDevice, rightTime, rightDevice) {
+  const timeOrder = String(leftTime || '').localeCompare(String(rightTime || ''));
+  return timeOrder || String(leftDevice || '').localeCompare(String(rightDevice || ''));
 }
 
 function parseSyncTimestamp(value, fallback = null) {
@@ -66,6 +72,8 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
     const schoolId = req.tenant.schoolId;
 
     const synced = await withTenantContext(req.tenant, async (client) => {
+      // A per-school transaction lock keeps allocated sync revisions in commit order.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 88442211))', [schoolId]);
       if (['students', 'teachers'].includes(store)) {
         const { rows: schoolRows } = await client.query('SELECT plan,status,trial_ends_at FROM schools WHERE admin_key=$1', [schoolId]);
         if (!schoolRows.length) { const err = new Error('School not found.'); err.statusCode = 404; throw err; }
@@ -131,6 +139,8 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           }
           const paidAt = parseSyncTimestamp(record.paidAt);
           const incomingAt = parseSyncTimestamp(record.updatedAt || record._updatedAt || paidAt);
+          const deviceId = String(record._syncDeviceId || 'legacy-client');
+          if (!/^[A-Za-z0-9_-]{8,80}$/.test(deviceId)) throw syncError('Invalid sync device identifier.');
           const { rows: studentRows } = await client.query(
             'SELECT id FROM students WHERE id = $1 AND school_id = $2 LIMIT 1',
             [record.studentId, schoolId]
@@ -138,17 +148,20 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           if (!studentRows.length) throw syncError('Payment student does not belong to the authenticated school.', 403);
 
           const result = await client.query(
-            `INSERT INTO payments (id, school_id, student_id, amount_enc, reference_enc, method, term, paid_at, recorded_by, synced_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+            `INSERT INTO payments (id, school_id, student_id, amount_enc, reference_enc, method, term, paid_at, recorded_by, synced_at, sync_version, sync_device_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nextval('public.sync_version_seq'),$11)
              ON CONFLICT (id) DO UPDATE SET
                amount_enc = EXCLUDED.amount_enc, reference_enc = EXCLUDED.reference_enc,
                method = EXCLUDED.method, term = EXCLUDED.term, paid_at = EXCLUDED.paid_at,
-               synced_at = EXCLUDED.synced_at
+               synced_at = EXCLUDED.synced_at, sync_version = nextval('public.sync_version_seq'),
+               sync_device_id = EXCLUDED.sync_device_id
              WHERE payments.school_id = EXCLUDED.school_id
-               AND (payments.synced_at IS NULL OR payments.synced_at < EXCLUDED.synced_at)`,
+               AND (payments.synced_at IS NULL OR
+                    (payments.synced_at, COALESCE(payments.sync_device_id, '')) <
+                    (EXCLUDED.synced_at, EXCLUDED.sync_device_id))`,
             [record.id, schoolId, record.studentId, encryptForSchool(schoolId, amount),
               record.reference?.trim() ? encryptForSchool(schoolId, record.reference.trim()) : null,
-              record.method, record.term.trim(), paidAt, req.user.id, incomingAt]
+              record.method, record.term.trim(), paidAt, req.user.id, incomingAt, deviceId]
           );
           count += result.rowCount;
           continue;
@@ -158,6 +171,8 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           const dbCols = ['id', 'school_id', ...clientKeys.map(k => config.columns[k]), 'synced_at'];
           if (!record?.id) throw syncError('A record ID is required.');
           const incomingTime = parseSyncTimestamp(record.updatedAt || record._updatedAt || record._syncedAt || Date.now());
+          const deviceId = String(record._syncDeviceId || 'legacy-client');
+          if (!/^[A-Za-z0-9_-]{8,80}$/.test(deviceId)) throw syncError('Invalid sync device identifier.');
 
           // Active/archive are one logical learner state. A stale device must
           // not resurrect an archived learner or re-archive a restored one.
@@ -166,7 +181,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           // opposite store's server timestamp before changing either state.
           if (store === 'students') {
             const { rows: archivedRows } = await client.query(
-              'SELECT synced_at FROM archived_students WHERE id = $1 AND school_id = $2 LIMIT 1',
+              'SELECT synced_at, sync_device_id FROM archived_students WHERE id = $1 AND school_id = $2 LIMIT 1',
               [record.id, schoolId]
             );
             if (archivedRows.length) {
@@ -185,22 +200,28 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
             }
           } else if (store === 'archived_students') {
             const { rows: activeRows } = await client.query(
-              'SELECT synced_at FROM students WHERE id = $1 AND school_id = $2 LIMIT 1',
+              'SELECT synced_at, sync_device_id FROM students WHERE id = $1 AND school_id = $2 LIMIT 1',
               [record.id, schoolId]
             );
             const activeStamp = activeRows[0]?.synced_at
               ? new Date(activeRows[0].synced_at).toISOString()
               : null;
-            if (activeStamp && incomingTime <= activeStamp) continue;
+            if (activeStamp && compareSyncTuple(incomingTime, deviceId, activeStamp, activeRows[0].sync_device_id) <= 0) continue;
           }
 
-          const values = [record.id, schoolId, ...clientKeys.map(k => { if (k !== 'knecNumber') return record[k] ?? null; const value = record[k] ? String(record[k]).trim().toUpperCase() : null; if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) { const err = new Error('Invalid KNEC assessment number.'); err.statusCode = 400; throw err; } return value; }), incomingTime];
-          const placeholders = values.map((_, i) => `$${i + 1}`);
+          const values = [record.id, schoolId, ...clientKeys.map(k => { if (k !== 'knecNumber') return record[k] ?? null; const value = record[k] ? String(record[k]).trim().toUpperCase() : null; if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) { const err = new Error('Invalid KNEC assessment number.'); err.statusCode = 400; throw err; } return value; }), incomingTime, deviceId];
+          const placeholders = values.map((_, i) => `${i + 1}`);
+          const insertColumns = [...dbCols, 'sync_version', 'sync_device_id'];
+          const insertValues = [...placeholders.slice(0, -1), "nextval('public.sync_version_seq')", placeholders.at(-1)];
           const updateSet = dbCols.slice(1, -1).map(col => `${col} = EXCLUDED.${col}`).join(', ');
           const result = await client.query(
-            `INSERT INTO ${store} (${dbCols.join(', ')}) VALUES (${placeholders.join(', ')})
-             ON CONFLICT (id) DO UPDATE SET ${updateSet}, synced_at = EXCLUDED.synced_at
-             WHERE ${store}.school_id = EXCLUDED.school_id AND (${store}.synced_at IS NULL OR ${store}.synced_at < EXCLUDED.synced_at)`,
+            `INSERT INTO ${store} (${insertColumns.join(', ')}) VALUES (${insertValues.join(', ')})
+             ON CONFLICT (id) DO UPDATE SET ${updateSet}, synced_at = EXCLUDED.synced_at,
+               sync_version = nextval('public.sync_version_seq'), sync_device_id = EXCLUDED.sync_device_id
+             WHERE ${store}.school_id = EXCLUDED.school_id AND
+               (${store}.synced_at IS NULL OR
+                (${store}.synced_at, COALESCE(${store}.sync_device_id, '')) <
+                (EXCLUDED.synced_at, EXCLUDED.sync_device_id))`,
             values
           );
           count += result.rowCount;
