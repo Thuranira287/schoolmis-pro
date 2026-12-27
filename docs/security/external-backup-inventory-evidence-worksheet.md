@@ -52,6 +52,33 @@ Complete each item from the actual console. Do not treat the register's discover
 
 **Neon session conclusion:** UNKNOWN — no inspection has yet been recorded. Do not change this conclusion until evidence is captured and reviewed.
 
+
+## 3A. GitHub Actions artifact metadata observation (read-only)
+
+**Inspection date:** 2026-12-27  
+**Source:** GitHub REST repository Actions artifacts listing, pages 1 and 2, `per_page=100`.  
+**Scope:** Repository artifact metadata only. No artifact ZIP was downloaded or opened.
+
+| Observation | Result |
+|---|---|
+| Total reported by API | 151 |
+| Records retrieved | 151 of 151 |
+| Artifact names | All 151 named `school-mis-pro-lighthouse-reports` |
+| Workflow branches represented | 8 |
+| Created-at range | 2026-12-26 07:41:24Z to 2026-12-27 07:01:02Z |
+| Expiry range | 2027-01-09 07:41:22Z to 2027-01-10 07:01:00Z |
+| Marked expired at inspection | 0 |
+| Marked unexpired at inspection | 151 |
+| Combined reported size | 378,568,789 bytes (approximately 361 MiB) |
+| Content / data classification | NOT INSPECTED — cannot determine whether artifacts contain tenant or personal data |
+| Access principals / region / encryption / deletion lag | NOT ESTABLISHED by the listing |
+
+**Interpretation:** This is evidence that GitHub-hosted CI artifact objects existed at inspection time. It is not evidence that the objects are database backups or contain production/tenant data. The artifact name suggests Lighthouse reports, but the contents were not verified. Keep BK-006 at **METADATA OBSERVED; CONTENT / SCOPE NOT VERIFIED** until a separately authorised, non-destructive content review establishes what the artifacts contain.
+
+**Retention note:** The API's `expired` flag and `expires_at` fields are provider metadata, not proof of physical deletion at expiry or of the absence of replicas/downstream copies. Do not delete or shorten retention as part of this inventory.
+
+**Evidence limitation:** The API response was reviewed in-session but was not saved as a separate evidence file with a SHA-256 digest. For a formal audit trail, retain a timestamped metadata export in an access-controlled evidence location, calculate its SHA-256 digest, and record the custodian-approved evidence reference. Do not retain artifact download URLs in the general register.
+
 ## 4. Other service and copy-source checks
 
 For every service, confirm whether it stores School MIS Pro data or only source code/configuration/operational metadata. Do not classify a service as a database backup without evidence.
