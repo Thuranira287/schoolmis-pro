@@ -183,6 +183,7 @@ describe('School MIS Pro API — end-to-end', () => {
     deputyToken = await loginRole('deputy@api.test');
     teacherToken = await loginRole('teacher@api.test');
     studentToken = await loginRole('student@api.test');
+    accountantToken = await loginRole('accountant@api.test');
   });
 
   test('authenticated role boundaries are enforced by API routes, not only frontend menus', async () => {
@@ -371,7 +372,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const history = await withSuperAdminContext(async client => {
       const marks = await client.query(
-        'SELECT COUNT(*)::int AS count FROM marks WHERE student_id = $1 AND school_id = $2',
+        'SELECT COUNT(*)::int AS count FROM marks WHERE student_id = $1 AND school_id = $2 AND score = 85',
         [studentAId, SCHOOL_A]
       );
       const attendance = await client.query(
