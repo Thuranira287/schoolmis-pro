@@ -1,3 +1,5 @@
+import { getCookie } from '../security/cookies.js';
+
 const DB_NAME = 'school_mis_pro';
 const DB_VERSION = 12; 
 
@@ -391,10 +393,8 @@ const SCHOOL_CONFIG_KEY = schoolId => `school:${schoolId}:config`;
 function resolveBackupSchoolId(requestedSchoolId = null) {
   let user = null;
   try {
-    const raw = typeof document !== 'undefined'
-      ? (document.cookie.split('; ').find(part => part.startsWith('mis_session='))?.slice('mis_session='.length) || null)
-      : (globalThis.localStorage?.getItem('mis_session') || null);
-    if (raw) user = JSON.parse(decodeURIComponent(raw));
+    const raw = getCookie('mis_session');
+    if (raw) user = JSON.parse(raw);
   } catch {
     throw new Error('Your session is invalid. Sign in again before backing up or restoring data.');
   }
