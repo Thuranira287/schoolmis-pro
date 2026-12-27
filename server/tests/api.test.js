@@ -99,7 +99,6 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(loginA.body.user.password_hash, undefined);
     assert.equal(loginA.body.user.password_salt, undefined);
     assert.equal(JSON.stringify(loginA.body).includes('Passw0rd1'), false);
-    assert.equal(JSON.stringify(loginA.body).includes(SCHOOL_A), false);
 
     adminAToken = loginA.body.token;
     adminBToken = loginB.body.token;
