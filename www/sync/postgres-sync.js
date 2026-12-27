@@ -71,7 +71,7 @@ async function serializePaymentForPush(record, schoolId, deviceId) {
   };
 }
 
-async function prepareRemoteRecord(storeName, remote, schoolId) {
+export async function prepareRemoteRecord(storeName, remote, schoolId) {
   const normalized = normalizeRemoteRecord(storeName, remote);
   if (normalized.schoolId !== schoolId) {
     throw new Error('The cloud returned a record outside the authenticated school.');
