@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS public.sync_conflicts (
   school_id TEXT NOT NULL REFERENCES public.schools(admin_key),
   store_name TEXT NOT NULL CHECK (store_name IN (
     'students','archived_students','teachers','marks','attendance',
-    'teacher_attendance','payments','guardians'
+    'teacher_attendance','payments','guardians','staff_notices',
+    'revision_materials','quizzes','quiz_attempts'
   )),
   record_id UUID NOT NULL,
   base_sync_version BIGINT NOT NULL,
