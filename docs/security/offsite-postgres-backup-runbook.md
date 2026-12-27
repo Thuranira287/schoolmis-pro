@@ -25,6 +25,7 @@ A PostgreSQL dump is a database backup, not a complete disaster-recovery package
 ## 2. Security model
 
 - The workflow is manual-only and requires an explicit boolean confirmation at dispatch.
+- GitHub requires a `workflow_dispatch` workflow file to exist on the repository default branch (`master`) before it can be launched from the Actions UI. Once it is available there, select `v2-19-development` as the dispatch ref.
 - It runs only when dispatched against `v2-19-development`; dispatching from any other ref skips the job.
 - The workflow runs in the GitHub Environment named `offsite-backup`. Configure that environment with required reviewers before adding production secrets.
 - Use a dedicated direct (non-pooled) PostgreSQL connection string in the environment secret `BACKUP_DATABASE_URL`. Do not use a Neon API key.
