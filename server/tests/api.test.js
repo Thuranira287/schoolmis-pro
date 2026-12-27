@@ -947,6 +947,15 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(concurrentEdit.body.conflicts.length, 1);
     assert.equal(concurrentEdit.body.conflicts[0].recordId, id);
 
+    const identicalRetry = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${principalToken}`)
+      .send({ records: [make(92, 'Device B competing edit', new Date(baseTime + 2_000).toISOString(), base.sync_version)] });
+    assert.equal(identicalRetry.status, 200, JSON.stringify(identicalRetry.body));
+    assert.equal(identicalRetry.body.synced, 0);
+    assert.equal(identicalRetry.body.conflicts[0].id, concurrentEdit.body.conflicts[0].id,
+      'an identical retry must reuse the pending conflict rather than duplicate it');
+
     const stored = await withSuperAdminContext(client => client.query(
       'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
       [id, SCHOOL_A]
