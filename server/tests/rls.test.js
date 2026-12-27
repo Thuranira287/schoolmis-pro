@@ -1,5 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import dotenv from 'dotenv';
 import { resetTestEnvironment } from './setup.js';
 import {
@@ -13,9 +14,12 @@ dotenv.config();
 const SCHOOL_A = 'SCH-RLS-TEST-A';
 const SCHOOL_B = 'SCH-RLS-TEST-B';
 
-const STUDENT_A = 'RLS-TEST-A1';
-const STUDENT_B = 'RLS-TEST-B1';
-const SNEAKY_STUDENT = 'RLS-TEST-SNEAKY';
+// Admission-number reservations are intentionally permanent. Use a fresh
+// admission number for each test process so a prior run cannot collide.
+const RUN_ID = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
+const STUDENT_A = `RLS-${RUN_ID}-A1`;
+const STUDENT_B = `RLS-${RUN_ID}-B1`;
+const SNEAKY_STUDENT = `RLS-${RUN_ID}-SNEAKY`;
 
 const SCHOOL_KEYS = [SCHOOL_A, SCHOOL_B];
 const STUDENT_KEYS = [STUDENT_A, STUDENT_B, SNEAKY_STUDENT];
@@ -27,13 +31,28 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
     await resetTestEnvironment();
 
     await withSuperAdminContext(async (client) => {
-      // Never delete or overwrite records belonging to another run.
+      // These two synthetic schools are stable test fixtures. They must not
+      // be deleted: admission_number_reservations references schools with
+      // ON DELETE RESTRICT and reservations are intentionally permanent.
       const existingSchools = await client.query(
-        `SELECT admin_key
+        `SELECT admin_key, name
          FROM schools
          WHERE admin_key = ANY($1::text[])`,
         [SCHOOL_KEYS]
       );
+
+      const expectedNames = new Map([
+        [SCHOOL_A, 'RLS Test School A'],
+        [SCHOOL_B, 'RLS Test School B']
+      ]);
+
+      for (const school of existingSchools.rows) {
+        assert.equal(
+          school.name,
+          expectedNames.get(school.admin_key),
+          `Existing RLS fixture ${school.admin_key} does not match the expected test school`
+        );
+      }
 
       const existingStudents = await client.query(
         `SELECT adm_no
@@ -43,22 +62,17 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
       );
 
       assert.equal(
-        existingSchools.rowCount,
-        0,
-        'RLS test school fixtures already exist; refusing to overwrite them'
-      );
-
-      assert.equal(
         existingStudents.rowCount,
         0,
-        'RLS test student fixtures already exist; refusing to overwrite them'
+        'Generated RLS test student fixtures unexpectedly already exist'
       );
 
-      // withSuperAdminContext uses a transaction. Both schools and
-      // both learners are committed together.
+      // Create only missing fixture schools. ON CONFLICT makes concurrent
+      // setup attempts harmless; existing school identities were checked above.
       await client.query(
         `INSERT INTO schools (admin_key, name)
-         VALUES ($1, $2), ($3, $4)`,
+         VALUES ($1, $2), ($3, $4)
+         ON CONFLICT (admin_key) DO NOTHING`,
         [
           SCHOOL_A, 'RLS Test School A',
           SCHOOL_B, 'RLS Test School B'
@@ -83,18 +97,13 @@ describe('PostgreSQL Row-Level Security — real database-level tenant isolation
     try {
       if (fixturesCreated) {
         await withSuperAdminContext(async (client) => {
-          // Delete only the exact records created by this test.
+          // Remove only this run's learners. Their reservation rows remain
+          // by design, preserving the application's no-reuse guarantee.
           await client.query(
             `DELETE FROM students
              WHERE adm_no = ANY($1::text[])
                AND school_id = ANY($2::text[])`,
             [STUDENT_KEYS, SCHOOL_KEYS]
-          );
-
-          await client.query(
-            `DELETE FROM schools
-             WHERE admin_key = ANY($1::text[])`,
-            [SCHOOL_KEYS]
           );
         });
       }
