@@ -72,7 +72,7 @@ CREATE TABLE students (
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   synced_at         TIMESTAMPTZ,      -- last-write-wins marker, mirrors the client's _syncedAt,
   sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
-  sync_device_id TEXT NOT NULL DEFAULT ''
+  sync_device_id TEXT NOT NULL DEFAULT '',
   UNIQUE (school_id, adm_no)          -- admission numbers are unique PER SCHOOL, not globally
 );
 ALTER TABLE students ENABLE ROW LEVEL SECURITY;
@@ -98,7 +98,7 @@ CREATE TABLE teachers (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   synced_at       TIMESTAMPTZ,
   sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
-  sync_device_id TEXT NOT NULL DEFAULT ''
+  sync_device_id TEXT NOT NULL DEFAULT '',
   UNIQUE (school_id, email)
 );
 ALTER TABLE teachers ENABLE ROW LEVEL SECURITY;
@@ -143,7 +143,7 @@ CREATE TABLE attendance (
   recorded_by   UUID REFERENCES users(id),
   synced_at     TIMESTAMPTZ,
   sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
-  sync_device_id TEXT NOT NULL DEFAULT ''
+  sync_device_id TEXT NOT NULL DEFAULT '',
   UNIQUE (student_id, date)
 );
 ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
@@ -170,7 +170,7 @@ CREATE TABLE teacher_attendance (
   clock_out_longitude NUMERIC(9,6),
   synced_at           TIMESTAMPTZ,
   sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
-  sync_device_id TEXT NOT NULL DEFAULT ''
+  sync_device_id TEXT NOT NULL DEFAULT '',
   UNIQUE (teacher_id, date)
 );
 ALTER TABLE teacher_attendance ENABLE ROW LEVEL SECURITY;
