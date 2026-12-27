@@ -144,8 +144,11 @@ export async function getStudent(user, id) {
   const student = await dbGet('students', id);
   if (!student) return null;
   if (user.role === 'student') {
-    if (!user.studentId || String(student.id) !== String(user.studentId) || String(id) !== String(user.studentId)) {
-      throw new Error('Your student account is not linked to this learner record.');
+    if (!user.studentId) {
+      throw new Error('Your student account is not linked to a learner record.');
+    }
+    if (String(student.id) !== String(user.studentId) || String(id) !== String(user.studentId)) {
+      throw new Error('You can only view your own learner record.');
     }
   }
   assertSameSchool(student, user);
