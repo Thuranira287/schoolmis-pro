@@ -5,36 +5,43 @@ on:
     paths: ['server/**', 'www/core/**']
   pull_request:
     paths: ['server/**', 'www/core/**']
+
 jobs:
   test:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: mispro
-          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_PASSWORD: ci_bootstrap_only
           POSTGRES_DB: school_mis_pro_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U mispro -d school_mis_pro_test"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 15
     env:
-      DATABASE_URL: postgres://mispro:ci_test_password@localhost:5432/school_mis_pro_test
-      JWT_SECRET: ci-test-secret-not-for-production
+      CI_DATABASE_ADMIN_URL: postgres://mispro:ci_bootstrap_only@127.0.0.1:5432/school_mis_pro_test
       NODE_ENV: test
+      JWT_SECRET: ci-test-secret-not-for-production
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Install server dependencies
         working-directory: server
         run: npm ci
-      - name: Apply schema
+      - name: Run server unit tests
         working-directory: server
-        run: npm run migrate
-      - name: Run server tests (RLS + API, against a real Postgres)
+        run: npm run test:unit
+      - name: Bootstrap disposable PostgreSQL and restricted RLS test role
         working-directory: server
-        run: npm test
+        run: node tests/ci-bootstrap.js
+      - name: Run API, geofence, and PostgreSQL RLS integration tests
+        working-directory: server
+        run: npm run test:integration
