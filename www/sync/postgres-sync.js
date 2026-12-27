@@ -10,12 +10,7 @@ export const SYNC_STORES = [
   'attendance', 'teacher_attendance', 'payments'
 ];
 
-const LAST_PULL_KEY_PREFIX = 'mis_pg_last_pull_';
 const MAX_SYNC_BATCH = 500;
-export function lastPullKey(storeName, schoolId) {
-  if (!schoolId) throw new Error('A school ID is required for a PostgreSQL sync cursor.');
-  return `${LAST_PULL_KEY_PREFIX}${encodeURIComponent(schoolId)}_${storeName}`;
-}
 
 function requireSchoolUser(user) {
   if (!user?.id || user.role === 'super_admin' || !user.schoolId) {
