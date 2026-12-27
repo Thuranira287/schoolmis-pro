@@ -47,6 +47,7 @@ jobs:
           node --check www/core/service-worker-cache-policy.js
           node --check www/sw.js
           node --check tests/archive-sync-state.test.js
+          node --check tests/db.test.js
           node --check tests/attendance-access.test.js
           node --check tests/reports-grade-export.test.js
           node --check tests/student-ownership.test.js
