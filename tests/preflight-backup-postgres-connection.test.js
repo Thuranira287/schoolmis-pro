@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const script = path.join(root, "scripts", "preflight-backup-postgres-connection.sh");
-const good = "neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|0|0|0|0";
+const good = "neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|1|0|0|0|0";
 
 function fixture(result = good) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schoolmis-preflight-test-"));
@@ -52,7 +52,7 @@ test("preflight verifies restricted BYPASSRLS role and all-schema read-only acce
 });
 
 test("preflight rejects an unexpected role", () => {
-  const f = fixture("neondb|neondb_owner|false|false|false|false|true|false|0|true|false|0|0|0|0|0|0");
+  const f = fixture("neondb|neondb_owner|false|false|false|false|true|false|0|true|false|0|0|1|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -61,7 +61,7 @@ test("preflight rejects an unexpected role", () => {
 });
 
 test("preflight rejects elevated role attributes", () => {
-  const f = fixture("neondb|schoolmis_backup_reader|false|true|false|false|true|true|0|true|false|0|0|0|0|0|0");
+  const f = fixture("neondb|schoolmis_backup_reader|false|true|false|false|true|true|0|true|false|0|0|1|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -70,7 +70,7 @@ test("preflight rejects elevated role attributes", () => {
 });
 
 test("preflight rejects inherited role memberships", () => {
-  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|1|true|false|0|0|0|0|0|0");
+  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|1|true|false|0|0|1|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -79,7 +79,7 @@ test("preflight rejects inherited role memberships", () => {
 });
 
 test("preflight rejects missing schema or table read privileges", () => {
-  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|1|0|0|0|0|0");
+  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|1|0|1|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -88,7 +88,7 @@ test("preflight rejects missing schema or table read privileges", () => {
 });
 
 test("preflight rejects table write privileges", () => {
-  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|0|0|1|0");
+  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|1|0|0|1|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -97,11 +97,21 @@ test("preflight rejects table write privileges", () => {
 });
 
 test("preflight rejects sequence write privileges", () => {
-  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|0|0|0|1");
+  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|1|0|0|0|1");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /read-only/);
+  } finally { f.cleanup(); }
+});
+
+test("preflight rejects an empty non-system database", () => {
+  const empty = "neondb|schoolmis_backup_reader|false|false|false|false|true|true|0|true|false|0|0|0|0|0|0|0";
+  const f = fixture(empty);
+  try {
+    const result = f.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /no non-system tables/);
   } finally { f.cleanup(); }
 });
 
