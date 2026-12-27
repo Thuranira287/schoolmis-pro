@@ -308,7 +308,7 @@ describe('School MIS Pro API — end-to-end', () => {
       .get(`/sync/pull/marks?since=${encodeURIComponent(t2)}`)
       .set('Authorization', `Bearer ${adminAToken}`);
     assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
-    assert.ok(pulled.body.some(row => row.id === markId && Number(row.score) === 90));
+    assert.ok(pulled.body.records.some(row => row.id === markId && Number(row.score) === 90));
   });
 
   test('a failed multi-record push rolls back the whole batch and can be retried safely', async () => {
@@ -377,23 +377,30 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(pushed.body.synced, 3);
 
     const since = new Date(oldest - 24 * 60 * 60 * 1000).toISOString();
-    const firstPage = await request(app)
-      .get(`/sync/pull/marks?since=${encodeURIComponent(since)}&limit=2`)
-      .set('Authorization', `Bearer ${principalToken}`);
-    assert.equal(firstPage.status, 200, JSON.stringify(firstPage.body));
-    assert.equal(firstPage.body.records.length, 2);
-    assert.equal(firstPage.body.hasMore, true);
-    assert.ok(firstPage.body.nextCursor);
+    let cursor = null;
+    const recovered = [];
+    const seen = new Set();
+    let pageCount = 0;
+    do {
+      const url = cursor == null
+        ? `/sync/pull/marks?since=${encodeURIComponent(since)}&limit=2`
+        : `/sync/pull/marks?cursor=${encodeURIComponent(cursor)}&limit=2`;
+      const page = await request(app).get(url).set('Authorization', `Bearer ${principalToken}`);
+      assert.equal(page.status, 200, JSON.stringify(page.body));
+      assert.ok(Array.isArray(page.body.records));
+      for (const row of page.body.records) {
+        assert.equal(seen.has(row.id), false, 'keyset pages must not repeat records');
+        seen.add(row.id);
+        if (ids.includes(row.id)) recovered.push(row);
+      }
+      cursor = page.body.nextCursor;
+      pageCount += 1;
+      assert.ok(pageCount <= 20, 'pagination must terminate');
+      if (page.body.hasMore) assert.ok(cursor, 'a non-final page must provide a cursor');
+      if (!page.body.hasMore) break;
+    } while (true);
 
-    const secondPage = await request(app)
-      .get(`/sync/pull/marks?cursor=${encodeURIComponent(firstPage.body.nextCursor)}&limit=2`)
-      .set('Authorization', `Bearer ${principalToken}`);
-    assert.equal(secondPage.status, 200, JSON.stringify(secondPage.body));
-    assert.equal(secondPage.body.records.length, 1);
-    assert.equal(secondPage.body.hasMore, false);
-
-    const recovered = [...firstPage.body.records, ...secondPage.body.records]
-      .filter(row => ids.includes(row.id));
+    assert.ok(pageCount >= 2, 'the fixture must exercise multiple pages');
     assert.equal(recovered.length, 3);
     assert.deepEqual(recovered.map(row => row.id).sort(), [...ids].sort());
   });
