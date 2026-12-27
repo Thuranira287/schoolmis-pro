@@ -170,12 +170,12 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           // Active and archived learner rows represent one logical learner.
           // The server transaction must move the row between the two tables,
           // never leave both copies active in parallel.
-          if (store === 'students') {
+          if (result.rowCount > 0 && store === 'students') {
             await client.query(
               'DELETE FROM archived_students WHERE id = $1 AND school_id = $2',
               [record.id, schoolId]
             );
-          } else if (store === 'archived_students') {
+          } else if (result.rowCount > 0 && store === 'archived_students') {
             await client.query(
               'DELETE FROM students WHERE id = $1 AND school_id = $2',
               [record.id, schoolId]
