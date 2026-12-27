@@ -1,4 +1,6 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto; -- for gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE SEQUENCE IF NOT EXISTS public.sync_version_seq AS BIGINT INCREMENT BY 1 MINVALUE 1 NO MAXVALUE CACHE 1; -- for gen_random_uuid()
 
 CREATE TABLE schools (
   admin_key      TEXT PRIMARY KEY,
@@ -68,7 +70,9 @@ CREATE TABLE students (
   guardian_email    TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at         TIMESTAMPTZ,      -- last-write-wins marker, mirrors the client's _syncedAt
+  synced_at         TIMESTAMPTZ,      -- last-write-wins marker, mirrors the client's _syncedAt,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
   UNIQUE (school_id, adm_no)          -- admission numbers are unique PER SCHOOL, not globally
 );
 ALTER TABLE students ENABLE ROW LEVEL SECURITY;
@@ -93,6 +97,8 @@ CREATE TABLE teachers (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   synced_at       TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
   UNIQUE (school_id, email)
 );
 ALTER TABLE teachers ENABLE ROW LEVEL SECURITY;
@@ -114,7 +120,9 @@ CREATE TABLE marks (
   remarks       TEXT,
   recorded_by   UUID REFERENCES users(id),
   recorded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at     TIMESTAMPTZ
+  synced_at     TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE marks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE marks FORCE ROW LEVEL SECURITY;
@@ -134,6 +142,8 @@ CREATE TABLE attendance (
   note          TEXT,
   recorded_by   UUID REFERENCES users(id),
   synced_at     TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
   UNIQUE (student_id, date)
 );
 ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
@@ -159,6 +169,8 @@ CREATE TABLE teacher_attendance (
   clock_out_latitude  NUMERIC(9,6),
   clock_out_longitude NUMERIC(9,6),
   synced_at           TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
   UNIQUE (teacher_id, date)
 );
 ALTER TABLE teacher_attendance ENABLE ROW LEVEL SECURITY;
@@ -179,7 +191,9 @@ CREATE TABLE payments (
   term           TEXT NOT NULL,
   paid_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   recorded_by    UUID REFERENCES users(id),
-  synced_at      TIMESTAMPTZ
+  synced_at      TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payments FORCE ROW LEVEL SECURITY;
@@ -297,7 +311,9 @@ CREATE TABLE guardians (
   relation     TEXT DEFAULT 'Parent/Guardian',
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at    TIMESTAMPTZ
+  synced_at    TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE guardians ENABLE ROW LEVEL SECURITY;
 ALTER TABLE guardians FORCE ROW LEVEL SECURITY;
@@ -319,7 +335,9 @@ CREATE TABLE staff_notices (
   author_role   TEXT,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at     TIMESTAMPTZ
+  synced_at     TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE staff_notices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE staff_notices FORCE ROW LEVEL SECURITY;
@@ -354,7 +372,9 @@ CREATE TABLE archived_students (
   archived_by       UUID,
   archived_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   payload           JSONB,
-  synced_at         TIMESTAMPTZ
+  synced_at         TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE archived_students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE archived_students FORCE ROW LEVEL SECURITY;
@@ -379,7 +399,9 @@ CREATE TABLE revision_materials (
   uploaded_by_name TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at        TIMESTAMPTZ
+  synced_at        TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE revision_materials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revision_materials FORCE ROW LEVEL SECURITY;
@@ -400,7 +422,9 @@ CREATE TABLE quizzes (
   created_by_name  TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at        TIMESTAMPTZ
+  synced_at        TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE quizzes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE quizzes FORCE ROW LEVEL SECURITY;
@@ -422,7 +446,9 @@ CREATE TABLE quiz_attempts (
   total         INTEGER NOT NULL DEFAULT 0,
   percent       INTEGER NOT NULL DEFAULT 0,
   submitted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  synced_at     TIMESTAMPTZ
+  synced_at     TIMESTAMPTZ,
+  sync_version BIGINT NOT NULL DEFAULT nextval('public.sync_version_seq'),
+  sync_device_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE quiz_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE quiz_attempts FORCE ROW LEVEL SECURITY;
