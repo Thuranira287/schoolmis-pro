@@ -64,25 +64,29 @@ export async function markAttendance(user, { studentId, date, status, note }) {
 
 export async function getAttendanceForStudent(user, studentId) {
   await requirePermission(user, 'attendance', 'view');
-  if (user.role === 'student' && user.studentId && studentId !== user.studentId) {
+  if (user.role === 'student' && (!user.studentId || String(studentId) !== String(user.studentId))) {
     throw new Error('You can only view your own attendance.');
   }
   const student = await dbGet('students', studentId);
-  if (student && user.role !== 'student') assertSameSchool(student, user);
+  if (!student) throw new Error('Student not found.');
+  assertSameSchool(student, user);
   if (user.role === 'teacher') {
     if (!(await canMarkAttendance(user))) {
       throw new Error('Only class teachers may view student attendance.');
     }
-    if (!student || !(await teacherCoversStudent(user, student))) {
+    if (!(await teacherCoversStudent(user, student))) {
       throw new Error('You may only view attendance for learners in your assigned Grade/Stream.');
     }
   }
-  if (!student) return [];
-  return dbQueryByIndex('attendance', 'studentId', studentId);
+  const records = await dbQueryByIndex('attendance', 'studentId', studentId);
+  return records.filter(record => record.schoolId === student.schoolId);
 }
 
 export async function getAttendanceForDate(user, date, schoolId = null) {
   await requirePermission(user, 'attendance', 'view');
+  if (user.role === 'student') {
+    throw new Error('Students may only view their own attendance.');
+  }
   if (user.role === 'teacher' && !(await canMarkAttendance(user))) {
     throw new Error('Only class teachers may view student attendance.');
   }
@@ -195,6 +199,9 @@ export async function getTodayClockStatus(user, teacherId = user.id) {
 // Time-in / time-out / hours-worked
 export async function getTeacherAttendanceReport(user, { from, to, teacherId = null, schoolId = null } = {}) {
   await requirePermission(user, 'attendance', 'view');
+  if (user.role === 'student') {
+    throw new Error('Students cannot access staff attendance reports.');
+  }
   if (user.role === 'teacher') teacherId = user.id;
   const targetSchool = user.role === 'super_admin' ? (schoolId || user.schoolId) : user.schoolId;
 
