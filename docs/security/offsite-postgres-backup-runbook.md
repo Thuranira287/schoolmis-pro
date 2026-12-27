@@ -25,9 +25,10 @@ A PostgreSQL dump is a database backup, not a complete disaster-recovery package
 ## 2. Security model
 
 - The workflow is manual-only and requires an explicit boolean confirmation at dispatch.
+- It runs only when dispatched against `v2-19-development`; dispatching from any other ref skips the job.
 - The workflow runs in the GitHub Environment named `offsite-backup`. Configure that environment with required reviewers before adding production secrets.
 - Use a dedicated direct (non-pooled) PostgreSQL connection string in the environment secret `BACKUP_DATABASE_URL`. Do not use a Neon API key.
-- The script refuses a hostname containing `-pooler`, checks the database name against `BACKUP_EXPECTED_DATABASE`, and requires HTTPS for the S3-compatible endpoint.
+- The script refuses a hostname containing `-pooler`, checks the hostname against `BACKUP_EXPECTED_HOST`, checks the database name against `BACKUP_EXPECTED_DATABASE`, and requires HTTPS for the S3-compatible endpoint.
 - TLS is required for PostgreSQL connections by default (`PGSSLMODE=require`).
 - Client-side encryption with age is mandatory. The public recipient is a GitHub Environment variable; the matching private identity must be held offline in an approved secrets vault and must never be stored in this repository or the backup workflow.
 - The object-storage access key is held as an Environment secret and should be restricted to the single bucket and the `schoolmis-pro/postgres/*` prefix. Grant only the upload operations required by the selected provider; do not grant bucket administration, public ACL, delete, or lifecycle-management permissions to the workflow key.
@@ -36,9 +37,10 @@ A PostgreSQL dump is a database backup, not a complete disaster-recovery package
 
 ## 3. GitHub Environment configuration
 
-Create/configure the repository Environment `offsite-backup` and require an independent reviewer for deployments to that environment where GitHub plan/settings permit.
+Create/configure the repository Environment `offsite-backup` and require an independent reviewer for deployments to that environment where GitHub plan/settings permit. Protect `v2-19-development` against unreviewed changes before any production backup secret is made available to its workflow runs.
 
 Add these **Environment variables**:
+- `BACKUP_EXPECTED_HOST` — exact hostname from the direct Neon connection string; do not include a scheme, port, or path.
 - `BACKUP_EXPECTED_DATABASE` — exact expected database name (for the current Neon project, expected value is `neondb`; verify before configuring).
 - `BACKUP_AGE_RECIPIENT` — age public recipient, beginning with `age1`.
 - `BACKUP_S3_ENDPOINT` — HTTPS S3-compatible endpoint URL.
@@ -70,11 +72,7 @@ The workflow intentionally does not create or configure these resources. Bucket 
 
 ## 5. Backup object and manifest
 
-Each run creates a unique key under:
-
-`schoolmis-pro/postgres/YYYY/MM/DD/`
-
-The object is a PostgreSQL custom-format dump encrypted with age (`.dump.age`). A companion JSON manifest records the UTC creation time, database name, pg_dump version, object key, encrypted-object SHA-256 digest, byte count, encryption format, and GitHub run ID. It contains no database rows, connection string, secret, or encryption key.
+Each run creates a unique key under `schoolmis-pro/postgres/YYYY/MM/DD/`. The object is a PostgreSQL custom-format dump encrypted with age (`.dump.age`). A companion JSON manifest records the UTC creation time, database name, pg_dump version, object key, encrypted-object SHA-256 digest, byte count, encryption format, and GitHub run ID. It contains no database rows, connection string, secret, or encryption key.
 
 The script uploads the encrypted object first and the manifest second. If the manifest upload fails, an encrypted object may remain without a companion manifest; investigate that run before retrying. Unique names prevent a retry from overwriting a previous backup.
 
@@ -97,9 +95,10 @@ Do not dispatch the workflow until all of the following are true:
 - The destination bucket exists and is private.
 - Bucket versioning and retention/lifecycle policy are configured and evidenced.
 - The age key pair is generated; public recipient is configured as an Environment variable and private identity is stored offline.
-- The dedicated direct Neon connection string is stored as an Environment secret and its database name matches the expected value.
+- The dedicated direct Neon connection string is stored as an Environment secret and its host/database match the expected values.
 - The upload credential is scoped to the target bucket/prefix and cannot delete objects or administer the bucket.
 - The `offsite-backup` Environment is configured with required reviewer protection.
+- The production branch is protected against unreviewed workflow changes.
 - A reviewer approves the first manual production backup run.
 
 Until these gates are satisfied, the workflow is an inactive scaffold and the external backup register must continue to say NOT CONFIGURED / NOT VERIFIED.
