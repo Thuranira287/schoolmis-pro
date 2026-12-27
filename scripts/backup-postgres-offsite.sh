@@ -104,7 +104,7 @@ manifest = {
 }
 with open(os.environ["MANIFEST_PATH"], "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, sort_keys=True)
-    f.write("\\n")
+    f.write("\n")
 PY
 
 # Use S3 API object operations directly. Do not call ListBuckets, HeadBucket,
