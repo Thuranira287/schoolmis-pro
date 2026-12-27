@@ -207,3 +207,51 @@ test('an offline device accepts a newer archive transition and does not resurrec
   assert.equal(active.has(remoteArchive.id), false);
   assert.equal(archived.get(remoteArchive.id).value, 'archived');
 });
+
+test('a newer offline edit is preserved even when the cloud revision is numerically higher', () => {
+  const local = {
+    updatedAt: '2026-12-27T12:00:05.000Z',
+    _syncedAt: '2026-12-27T12:00:00.000Z',
+    _syncVersion: '40',
+    value: 'offline edit'
+  };
+  const remote = {
+    _syncedAt: '2026-12-27T12:00:03.000Z',
+    _syncVersion: '75',
+    _syncDeviceId: 'device_remote_1',
+    value: 'other device edit'
+  };
+  assert.equal(shouldAcceptPostgresRemote(local, remote, 'device_offline_1'), false);
+});
+
+test('a newer remote logical edit wins over an older offline edit', () => {
+  const local = {
+    updatedAt: '2026-12-27T12:00:02.000Z',
+    _syncedAt: '2026-12-27T12:00:00.000Z',
+    _syncVersion: '40',
+    value: 'older offline edit'
+  };
+  const remote = {
+    _syncedAt: '2026-12-27T12:00:03.000Z',
+    _syncVersion: '75',
+    _syncDeviceId: 'device_remote_1',
+    value: 'newer remote edit'
+  };
+  assert.equal(shouldAcceptPostgresRemote(local, remote, 'device_offline_1'), true);
+});
+
+test('equal logical timestamps use the stable device ID as a deterministic tie-breaker', () => {
+  const local = {
+    updatedAt: '2026-12-27T12:00:03.000Z',
+    _syncedAt: '2026-12-27T12:00:00.000Z',
+    _syncVersion: '40'
+  };
+  const remote = {
+    _syncedAt: '2026-12-27T12:00:03.000Z',
+    _syncVersion: '75',
+    _syncDeviceId: 'device_m',
+    value: 'remote'
+  };
+  assert.equal(shouldAcceptPostgresRemote(local, remote, 'device_z'), false);
+  assert.equal(shouldAcceptPostgresRemote(local, remote, 'device_a'), true);
+});
