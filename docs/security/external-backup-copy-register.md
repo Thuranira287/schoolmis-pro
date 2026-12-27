@@ -5,7 +5,7 @@
 **Technical verifier:** **Almark Tech Solutions — appointed developer company and Platform/Infrastructure Technical Verifier**  
 **Technical verification lead:** Alexander Thuranira Zachary, acting as the company's authorised owner/technical representative until another representative is assigned  
 **Independent reviewer:** Not yet designated; independent review remains separate from the developer's technical verification  
-**Status:** BLOCKED — inventory not yet evidenced  
+**Status:** BLOCKED — partial GitHub CI artifact metadata inventory only; other sources remain unverified  
 **Last reviewed:** 2026-12-27
 
 ## 1. Purpose, ownership, and control
@@ -22,7 +22,7 @@ Do not place credentials, API keys, encryption keys, raw database contents, pers
 
 ## 2. Inventory
 
-No external backup copy has yet been evidenced in this register. The following are discovery leads only, not assertions that copies exist.
+No external database backup or full provider-copy inventory has been evidenced. The following discovery leads are not assertions that copies exist, except for the limited GitHub Actions artifact metadata observation recorded below.
 
 | Copy ID | Provider / system | Copy type / location | Data and tenant scope | Created / cadence | Retention / expiry | Encryption and key dependency | Access principals | Replicas / exports / downstream copies | Deletion or expiry behavior | Evidence reference | Owner | Verification status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -31,10 +31,16 @@ No external backup copy has yet been evidenced in this register. The following a
 | BK-003 | External backup provider or object storage | Off-site database backups, if any | Unknown — provider/location not yet identified | Unknown | Unknown | Unknown | Unknown | Unknown | Unknown | Pending system-owner evidence | Almark Tech Solutions — discovery lead; provider confirmation pending | NOT INVENTORIED |
 | BK-004 | Render / application infrastructure | Persistent disk snapshots, service backups, or exports, if any | Unknown — must establish | Unknown | Unknown | Unknown | Unknown | Unknown | Unknown | Pending infrastructure-owner evidence | Almark Tech Solutions — technical verifier | NOT INVENTORIED |
 | BK-005 | Cloudflare / edge or deployment services | Logs, object storage, cached/exported data, if any | Unknown — must establish; do not assume application DB backups | Unknown | Unknown | Unknown | Unknown | Unknown | Unknown | Pending service inventory | Almark Tech Solutions — technical verifier | NOT INVENTORIED |
-| BK-006 | GitHub / CI artifacts and repository | Workflow artifacts, fixtures, generated exports, repository-held data, if any | Unknown — inspect for data-bearing artifacts; source code is not a database backup | Unknown | Unknown | Unknown | Unknown | Unknown | Unknown | Pending repository/artifact review | Almark Tech Solutions — technical verifier | NOT INVENTORIED |
+| BK-006 | GitHub Actions | Workflow artifacts named `school-mis-pro-lighthouse-reports`; CI output artifacts, not established database backups | Artifact contents not downloaded or inspected; tenant data inclusion unknown | 151 artifacts listed across 8 branches; created 2026-12-26 07:41:24Z through 2026-12-27 07:01:02Z | All 151 reported unexpired at inspection; expiry timestamps range 2027-01-09 07:41:22Z through 2027-01-10 07:01:00Z | Artifact encryption/key details not established by listing metadata | Repository Actions artifact access controls not inspected | Artifact download/content and any downstream copies not inspected | GitHub metadata reports expiry; actual deletion/retention lag not independently verified | Read-only GitHub Actions artifacts API listing, retrieved 2026-12-27; 151/151 records across pages 1–2; see worksheet section 3A | Almark Tech Solutions — technical verifier | METADATA OBSERVED; CONTENT / SCOPE NOT VERIFIED |
 | BK-007 | Human-held copies | Administrator downloads, spreadsheets, CSV/PDF exports, support copies, local copies | Unknown — custodians and endpoints not identified | Event-driven / unknown | Unknown | Unknown | Unknown | Unknown | Unknown | Pending custodian attestations | Relevant record custodians; Almark Tech Solutions to coordinate technical evidence | NOT INVENTORIED |
 
 Add a separate row for every independently retained copy, region, account, backup generation, replica, export destination, or downstream processor. Do not collapse copies with different retention or key dependencies into one row.
+
+### GitHub Actions artifact observation — scope limitation
+
+A read-only listing of the repository's GitHub Actions artifacts returned **151 artifact records**, all named `school-mis-pro-lighthouse-reports`, across **8 workflow branches**. Their combined reported size was **378,568,789 bytes** (approximately 361 MiB). All were marked `expired: false` at the time of inspection. The creation and expiry ranges are recorded in BK-006.
+
+This establishes that GitHub-hosted CI artifacts existed at the time of the listing. It does **not** establish that they contain tenant data, production database backups, school archives, payment records, or any other personal data. Artifact ZIP contents were not downloaded or inspected. Do not classify these artifacts as database backups without content and workflow-scope evidence. The listing did not establish artifact access principals, storage region, encryption/key hierarchy, deletion lag, or downstream copies.
 
 ## 3. Required evidence for each copy
 
@@ -58,7 +64,7 @@ Almark Tech Solutions must not weaken existing RLS policies, tenant middleware/c
 | Review | Person / organisation | Date (UTC) | Evidence / digest | Outcome |
 |---|---|---|---|---|
 | Register ownership and inventory coordination | Alexander Thuranira Zachary — Founder, Almark Tech Solutions; Interim Legal/Compliance Custodian | Upon evidence collection | Pending | NOT STARTED |
-| Technical verification | Almark Tech Solutions — developer company / Platform & Infrastructure Technical Verifier; performed by its authorised technical representative | Pending | Pending | NOT STARTED |
+| Technical verification | Almark Tech Solutions — developer company / Platform & Infrastructure Technical Verifier; performed by its authorised technical representative | 2026-12-27 for GitHub artifact metadata only | GitHub Actions artifacts API listing; metadata summary in worksheet; raw API response not retained as a separate evidence file | PARTIAL — METADATA ONLY |
 | Independent compliance review | Independent reviewer or qualified counsel, if required — not yet designated | Pending | Pending | NOT STARTED |
 
 **Conflict/separation disclosure:** The founder currently owns the developer company and holds the interim register-custodian role. Technical verification by Almark Tech Solutions is an organisational technical control, but where the same individual performs the work it is not independent assurance. Independent review remains a separate control and must not be self-certified.
@@ -73,4 +79,5 @@ This register does not authorize backup deletion, archive sanitisation, cryptogr
 
 - 2026-12-27 — Register owner recorded as Alexander Thuranira Zachary, Founder of Almark Tech Solutions, acting as interim Legal/Compliance Custodian.
 - 2026-12-27 — Almark Tech Solutions designated as the developer company and organisational Platform/Infrastructure Technical Verifier. Alexander Thuranira Zachary recorded as its current authorised technical representative because he is the sole owner. This organisational assignment does not constitute independent assurance and does not represent a completed inventory.
-- 2026-12-27 — Technical inventory, independent review, and all copy verification remain NOT STARTED; no backup-copy inventory has been performed.
+- 2026-12-27 — GitHub Actions artifact metadata listed read-only: 151 Lighthouse report artifacts across 8 branches; content and tenant-data scope not inspected. BK-006 updated to metadata-observed / content-not-verified.
+- 2026-12-27 — Neon, Render, Cloudflare, external providers, human-held copies, legal-hold review, and independent review remain outstanding. No production database inspection or destructive action performed.
