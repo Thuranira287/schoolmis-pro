@@ -150,6 +150,7 @@ describe('School MIS Pro API — end-to-end', () => {
       ['principal@api.test', 'principal', 'API Test Principal'],
       ['deputy@api.test', 'deputy_principal', 'API Test Deputy'],
       ['teacher@api.test', 'teacher', 'API Test Teacher'],
+      ['accountant@api.test', 'accountant', 'API Test Accountant'],
       ['student@api.test', 'student', 'API Test Student']
     ];
 
