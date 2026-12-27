@@ -48,7 +48,7 @@ describe('Atomic school admission-number and KNEC identity uniqueness', () => {
     });
     await assert.rejects(
       () => createStudent(schoolA, {
-        admNo: 'old 009', firstName: 'New', lastName: 'Learner', grade: 8, class: 'East'
+        admNo: 'old-009', firstName: 'New', lastName: 'Learner', grade: 8, class: 'East'
       }),
       /belongs to an archived learner/
     );
@@ -62,7 +62,7 @@ describe('Atomic school admission-number and KNEC identity uniqueness', () => {
       admNo: 'EDIT-002', firstName: 'Eunice', lastName: 'Two', grade: 8, class: 'West'
     });
     await assert.rejects(
-      () => updateStudent(schoolA, second.id, { admNo: 'edit 001' }),
+      () => updateStudent(schoolA, second.id, { admNo: 'edit-001' }),
       /already used in your school/
     );
     const unchanged = await dbGetAll('students');
