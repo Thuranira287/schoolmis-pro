@@ -97,19 +97,21 @@ export async function recordMark(user, { studentId, subject, score, term, remark
 // READ
 export async function getMarksForStudent(user, studentId) {
   await requirePermission(user, 'marks', 'view');
-  if (user.role === 'student' && user.studentId && studentId !== user.studentId) {
+  if (user.role === 'student' && (!user.studentId || String(studentId) !== String(user.studentId))) {
     throw new Error('You can only view your own marks.');
   }
   const student = await dbGet('students', studentId);
-  if (student && user.role !== 'student') assertSameSchool(student, user);
-  if (student && user.role === 'student') {
-    if (user.studentId && student.id !== user.studentId) throw new Error('You can only view your own marks.');
-  }
-  return dbQueryByIndex('marks', 'studentId', studentId);
+  if (!student) throw new Error('Student not found.');
+  assertSameSchool(student, user);
+  const records = await dbQueryByIndex('marks', 'studentId', studentId);
+  return records.filter(record => record.schoolId === student.schoolId);
 }
 
 export async function getMarksForSchool(user, schoolId = null) {
   await requirePermission(user, 'marks', 'view');
+  if (user.role === 'student') {
+    throw new Error('Students may only view their own marks.');
+  }
   const targetSchool = user.role === 'super_admin' ? (schoolId || user.schoolId) : user.schoolId;
   return dbGetAllForSchool('marks', targetSchool);
 }
