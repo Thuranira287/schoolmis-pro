@@ -231,7 +231,7 @@ describe('core/db.js — CRUD layer', () => {
           archived_students: [{
             id: 'duplicate-archived',
             schoolId: 'SCH-BACKUP',
-            admNo: 'BK DUP 1'
+            admNo: 'BK- DUP-1'
           }]
         }
       }),
