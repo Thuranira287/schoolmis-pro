@@ -377,13 +377,72 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(pushed.body.synced, 3);
 
     const since = new Date(oldest - 24 * 60 * 60 * 1000).toISOString();
-    const pulled = await request(app)
-      .get(`/sync/pull/marks?since=${encodeURIComponent(since)}`)
+    const firstPage = await request(app)
+      .get(`/sync/pull/marks?since=${encodeURIComponent(since)}&limit=2`)
       .set('Authorization', `Bearer ${principalToken}`);
-    assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
-    const recovered = pulled.body.filter(row => ids.includes(row.id));
+    assert.equal(firstPage.status, 200, JSON.stringify(firstPage.body));
+    assert.equal(firstPage.body.records.length, 2);
+    assert.equal(firstPage.body.hasMore, true);
+    assert.ok(firstPage.body.nextCursor);
+
+    const secondPage = await request(app)
+      .get(`/sync/pull/marks?cursor=${encodeURIComponent(firstPage.body.nextCursor)}&limit=2`)
+      .set('Authorization', `Bearer ${principalToken}`);
+    assert.equal(secondPage.status, 200, JSON.stringify(secondPage.body));
+    assert.equal(secondPage.body.records.length, 1);
+    assert.equal(secondPage.body.hasMore, false);
+
+    const recovered = [...firstPage.body.records, ...secondPage.body.records]
+      .filter(row => ids.includes(row.id));
     assert.equal(recovered.length, 3);
     assert.deepEqual(recovered.map(row => row.id).sort(), [...ids].sort());
+  });
+
+  test('equal client timestamps resolve deterministically by stable device identifier', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID();
+    const updatedAt = new Date(Date.now() - 10_000).toISOString();
+    const make = (deviceId, remarks) => ({
+      id, studentId: studentAId, subject: 'Science', score: 75, grade: 'ME',
+      term: 'Equal timestamp ordering', remarks, updatedAt,
+      _syncDeviceId: deviceId
+    });
+
+    const lowFirst = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make('device_aaaaaaaa', 'lower device id')] });
+    assert.equal(lowFirst.status, 200, JSON.stringify(lowFirst.body));
+    assert.equal(lowFirst.body.synced, 1);
+
+    const highSecond = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make('device_zzzzzzzz', 'higher device id wins')] });
+    assert.equal(highSecond.status, 200, JSON.stringify(highSecond.body));
+    assert.equal(highSecond.body.synced, 1);
+
+    const staleReplay = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make('device_aaaaaaaa', 'stale equal timestamp replay')] });
+    assert.equal(staleReplay.status, 200, JSON.stringify(staleReplay.body));
+    assert.equal(staleReplay.body.synced, 0);
+
+    const stored = await withSuperAdminContext(client => client.query(
+      'SELECT remarks, sync_device_id, sync_version FROM marks WHERE id = $1',
+      [id]
+    ));
+    assert.equal(stored.rows[0].remarks, 'higher device id wins');
+    assert.equal(stored.rows[0].sync_device_id, 'device_zzzzzzzz');
+    assert.ok(BigInt(stored.rows[0].sync_version) > 0n);
+  });
+
+  test('pull endpoint rejects page sizes above the configured maximum', async () => {
+    const response = await request(app)
+      .get('/sync/pull/marks?limit=201')
+      .set('Authorization', `Bearer ${principalToken}`);
+    assert.equal(response.status, 400);
   });
 
   test('School B cannot see School A student', async () => {
