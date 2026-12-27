@@ -32,6 +32,7 @@ jobs:
           node --check www/modules/analytics.js
           node --check www/modules/marks.js
           node --check www/modules/students.js
+          node --check www/modules/archive.js
           node --check www/modules/reports.js
           node --check www/sync/sync-engine.js
           node --check www/sync/school-scope.js
@@ -44,6 +45,7 @@ jobs:
           node --check www/ui/pages/settings-common.js
           node --check www/core/service-worker-cache-policy.js
           node --check www/sw.js
+          node --check tests/archive-sync-state.test.js
           node --check tests/attendance-access.test.js
           node --check tests/reports-grade-export.test.js
           node --check tests/student-ownership.test.js
