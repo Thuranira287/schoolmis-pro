@@ -141,6 +141,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           const incomingAt = parseSyncTimestamp(record.updatedAt || record._updatedAt || paidAt);
           const deviceId = String(record._syncDeviceId || 'legacy-client');
           if (!/^[A-Za-z0-9_-]{8,80}$/.test(deviceId)) throw syncError('Invalid sync device identifier.');
+          await client.query("SELECT set_config('app.sync_device_id', $1, true)", [deviceId]);
           const { rows: studentRows } = await client.query(
             'SELECT id FROM students WHERE id = $1 AND school_id = $2 LIMIT 1',
             [record.studentId, schoolId]
@@ -173,6 +174,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           const incomingTime = parseSyncTimestamp(record.updatedAt || record._updatedAt || record._syncedAt || Date.now());
           const deviceId = String(record._syncDeviceId || 'legacy-client');
           if (!/^[A-Za-z0-9_-]{8,80}$/.test(deviceId)) throw syncError('Invalid sync device identifier.');
+          await client.query("SELECT set_config('app.sync_device_id', $1, true)", [deviceId]);
 
           // Active/archive are one logical learner state. A stale device must
           // not resurrect an archived learner or re-archive a restored one.
