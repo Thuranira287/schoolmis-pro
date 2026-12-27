@@ -1,4 +1,4 @@
-import { dbPut, dbGet, dbDelete, dbQueryByIndex, dbGetAllForSchool, dbTransaction, generateId } from '../core/db.js';
+import { dbGet, dbDelete, dbQueryByIndex, dbGetAllForSchool, dbTransaction, generateId } from '../core/db.js';
 import { requirePermission } from '../core/rbac.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
@@ -182,6 +182,7 @@ export async function updateMark(user, id, changes) {
     if (!term) throw new Error('Enter a valid term before saving the mark.');
     merged.term = term;
   }
+  assertValidSubject(student, merged.subject);
   if (changes.remarks !== undefined) {
     merged.remarks = sanitize(changes.remarks || '');
   }
