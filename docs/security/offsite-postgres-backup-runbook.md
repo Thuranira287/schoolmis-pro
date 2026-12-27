@@ -1,7 +1,7 @@
 # Encrypted off-site PostgreSQL backup runbook
 
 **System:** School MIS Pro  
-**Status:** IMPLEMENTATION SCAFFOLD — NOT CONFIGURED OR RUN  
+**Status:** IMPLEMENTATION SCAFFOLD — DESTINATION AND CONNECTION CONFIGURED; LIVE BACKUP NOT RUN  
 **Owner:** Almark Tech Solutions  
 **Technical representative:** Alexander Thuranira Zachary  
 **Initial execution mode:** Manual GitHub Actions dispatch only
@@ -24,11 +24,11 @@ A PostgreSQL dump is a database backup, not a complete disaster-recovery package
 
 ## 2. Security model
 
-- The workflow is manual-only and requires an explicit boolean confirmation at dispatch.
+- The workflow is manual-only. A separate `preflight_only` dispatch option verifies the direct database connection and the dedicated role without running `pg_dump`, encryption, or object-storage commands. The live backup path remains separately gated by the `confirm_live_backup` boolean.
 - GitHub requires a `workflow_dispatch` workflow file to exist on the repository default branch (`master`) before it can be launched from the Actions UI. Once it is available there, select `v2-19-development` as the dispatch ref.
 - It runs only when dispatched against `v2-19-development`; dispatching from any other ref skips the job.
 - The workflow runs in the GitHub Environment named `offsite-backup`. Configure that environment with required reviewers before adding production secrets.
-- Use a dedicated direct (non-pooled) PostgreSQL connection string in the environment secret `BACKUP_DATABASE_URL`. Do not use a Neon API key.
+- Use a dedicated direct (non-pooled) PostgreSQL connection string in the environment secret `BACKUP_DATABASE_URL`. Do not use a Neon API key. The connection-only preflight verifies the configured host/database, exact role name, non-superuser status, `BYPASSRLS`, database `CONNECT`, public-schema `USAGE`, readable public tables/sequences, and absence of database/schema creation or table write privileges. It does not dump data or contact object storage.
 - The script refuses a hostname containing `-pooler`, checks the hostname against `BACKUP_EXPECTED_HOST`, checks the database name against `BACKUP_EXPECTED_DATABASE`, and requires HTTPS for the S3-compatible endpoint.
 - TLS is required for PostgreSQL connections by default (`PGSSLMODE=require`).
 - Client-side encryption with age is mandatory. The public recipient is a GitHub Environment variable; the matching private identity must be held offline in an approved secrets vault and must never be stored in this repository or the backup workflow.
@@ -122,15 +122,15 @@ These are not off-site backups. The local PostgreSQL script's optional encryptio
 
 | Control | Current status |
 |---|---|
-| Backup script | Added; not run |
+| Backup script | Added; not run |\n| Connection-only preflight | Added with isolated tests; live connection not yet verified |
 | Workflow | Manual dispatch only; not run |
-| Neon direct connection secret | Not configured in this Environment |
-| External bucket | Not provisioned/verified |
-| Age key pair | Not generated/configured |
-| Upload-only credential | Not provisioned |
-| Bucket versioning/lifecycle | Not verified |
+| Neon direct connection secret | Configured by owner; connection preflight not yet run |
+| External bucket | Provisioned; bucket privacy and settings configured by owner; upload not tested |
+| Age key pair | Generated; public recipient configured; live encryption not tested |
+| Upload-only credential | Provisioned by owner; upload not tested |
+| Bucket versioning/lifecycle | Keep all versions selected; lifecycle expiry not configured |
 | First encrypted backup | Not created |
 | Restore test | Not performed |
 | Independent reviewer | Not designated in this runbook |
 
-No production database was queried, dumped, migrated, changed, or restored by this implementation. No external bucket, credential, key, retention policy, or deployment was created or modified.
+No live connection preflight, production dump, migration, database write, restore, or object-storage upload has been performed by this implementation. The owner provisioned the external bucket, credentials, age key pair, and GitHub Environment configuration separately.
