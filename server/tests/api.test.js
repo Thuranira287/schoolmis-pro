@@ -456,6 +456,21 @@ describe('School MIS Pro API — end-to-end', () => {
       });
 
     assert.equal(res.status, 200, JSON.stringify(res.body));
+
+    const staleActiveReplay = await request(app)
+      .post('/sync/push/students')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        records: [{
+          id: studentAId, admNo: 'API-TEST-A1', firstName: 'Alice',
+          lastName: 'Anderson', gender: 'female', grade: 8, level: 'junior',
+          class: '8 East',
+          updatedAt: new Date(new Date(archivedAt).getTime() - 1000).toISOString()
+        }]
+      });
+    assert.equal(staleActiveReplay.status, 200, JSON.stringify(staleActiveReplay.body));
+    assert.equal(staleActiveReplay.body.synced, 0, 'stale active replay must not undo archive');
+
     const state = await withSuperAdminContext(async client => {
       const active = await client.query(
         'SELECT id FROM students WHERE id = $1 AND school_id = $2',
@@ -520,6 +535,7 @@ describe('School MIS Pro API — end-to-end', () => {
           grade: 8,
           level: 'junior',
           class: '8 East',
+          restoredAt: updatedAt,
           updatedAt
         }]
       });
@@ -537,6 +553,34 @@ describe('School MIS Pro API — end-to-end', () => {
       return { active: active.rows.length, archived: archived.rows.length };
     });
     assert.deepEqual(state, { active: 1, archived: 0 });
+
+    const staleArchiveReplay = await request(app)
+      .post('/sync/push/archived_students')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        records: [{
+          id: studentAId, admNo: 'API-TEST-A1', firstName: 'Alice',
+          lastName: 'Anderson', gender: 'female', grade: 8, level: 'junior',
+          class: '8 East', archiveReason: 'graduated',
+          archivedAt: new Date(Date.now() - 5000).toISOString(),
+          updatedAt: new Date(Date.now() - 5000).toISOString()
+        }]
+      });
+    assert.equal(staleArchiveReplay.status, 200, JSON.stringify(staleArchiveReplay.body));
+    assert.equal(staleArchiveReplay.body.synced, 0, 'stale archive replay must not undo restore');
+
+    const finalState = await withSuperAdminContext(async client => {
+      const active = await client.query(
+        'SELECT id FROM students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      const archived = await client.query(
+        'SELECT id FROM archived_students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      return { active: active.rows.length, archived: archived.rows.length };
+    });
+    assert.deepEqual(finalState, { active: 1, archived: 0 });
   });
 
   test('a request without a token is rejected', async () => {
