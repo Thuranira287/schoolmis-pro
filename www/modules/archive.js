@@ -48,11 +48,19 @@ async function moveLearnerBetweenStores({ fromStore, toStore, record, schoolId, 
         usersRequest.onsuccess = () => {
           for (const linked of usersRequest.result || []) {
             if (linked.studentId === record.id) {
-              users.put({
+              const updatedUser = {
                 ...linked,
-                active: restore,
+                active: restore ? linked.archivedPortalWasActive === true : false,
                 archivedStudent: !restore
-              });
+              };
+              if (restore) {
+                delete updatedUser.archivedPortalWasActive;
+              } else {
+                // Preserve whether the account was active before archiving.
+                // An independently disabled portal account must stay disabled.
+                updatedUser.archivedPortalWasActive = linked.active !== false;
+              }
+              users.put(updatedUser);
             }
           }
           done(record);
