@@ -90,9 +90,9 @@ test("backup validates, dumps, encrypts, and uploads only ciphertext plus manife
     assert.doesNotMatch(result.stdout + result.stderr, /never-log-this/);
     const calls = fs.readFileSync(f.calls, "utf8").trim().split("\n");
     assert.equal(calls.length, 2);
-    assert.match(calls[0], /^put-object /);
+    assert.match(calls[0], /^s3api put-object /);
     assert.match(calls[0], /\.dump\.age/);
-    assert.match(calls[1], /^put-object /);
+    assert.match(calls[1], /^s3api put-object /);
     assert.match(calls[1], /\.manifest\.json/);
     assert.doesNotMatch(calls.join("\n"), /list-buckets|head-bucket|list-objects|list-multipart-uploads|list-parts/);
     const manifest = JSON.parse(fs.readFileSync(f.capturedManifest, "utf8"));
@@ -109,19 +109,20 @@ test("backup validates, dumps, encrypts, and uploads only ciphertext plus manife
 
 test("large objects use multipart create/upload/complete without bucket or parts listing", () => {
   const f = fixture({
-    BACKUP_S3_MULTIPART_THRESHOLD_BYTES: "10",
+    BACKUP_S3_MULTIPART_THRESHOLD_BYTES: "1000",
     BACKUP_S3_MULTIPART_PART_SIZE_BYTES: String(5 * 1024 * 1024),
+    FAKE_AGE_PAYLOAD_BYTES: "2048",
   });
   try {
     const result = f.run();
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const calls = fs.readFileSync(f.calls, "utf8").trim().split("\n");
-    assert.equal(calls.length, 5);
-    assert.match(calls[0], /^create-multipart-upload /);
-    assert.match(calls[1], /^upload-part /);
-    assert.match(calls[2], /^complete-multipart-upload /);
-    assert.match(calls[3], /^put-object /);
-    assert.match(calls[4], /\.manifest\.json/);
+    assert.equal(calls.length, 4);
+    assert.match(calls[0], /^s3api create-multipart-upload /);
+    assert.match(calls[1], /^s3api upload-part /);
+    assert.match(calls[2], /^s3api complete-multipart-upload /);
+    assert.match(calls[3], /^s3api put-object /);
+    assert.match(calls[3], /\.manifest\.json/);
     assert.doesNotMatch(calls.join("\n"), /list-buckets|head-bucket|list-objects|list-multipart-uploads|list-parts/);
   } finally { f.cleanup(); }
 });
