@@ -46,7 +46,7 @@ export function clearConnection() {
 }
 
 export function clearAllCloudConfig() {
-  localStorage.removeItem(TOKEN_KEY);
+  clearConnection();
   try { localStorage.removeItem('mis_pg_api_url'); } catch { /* ignore */ }
 }
 
