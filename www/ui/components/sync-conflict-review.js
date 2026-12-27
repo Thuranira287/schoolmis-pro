@@ -69,6 +69,11 @@ export function renderSyncConflictReview(page, user) {
       comparison.appendChild(pane);
     }
 
+    if (!['admin'].includes(user.role)) {
+      card.append(heading, meta, comparison);
+      return card;
+    }
+
     const mergeLabel = document.createElement('label');
     mergeLabel.className = 'field-label';
     mergeLabel.textContent = 'Merged record (JSON)';
