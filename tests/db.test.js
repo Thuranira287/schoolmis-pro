@@ -158,7 +158,8 @@ describe('core/db.js — CRUD layer', () => {
       schoolId: 'SCH-BACKUP',
       studentId: 'restore-active-learner',
       active: false,
-      archivedStudent: true
+      archivedStudent: true,
+      archivedPortalWasActive: true
     });
     await dbPut('users', {
       id: 'restore-archived-portal-user',
