@@ -1138,8 +1138,8 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const learnerBase = {
       id: learnerId, admNo: admissionNo, knecNumber: null,
-      firstName: 'Offline', lastName: 'Learner', gender: 'Other',
-      grade: 8, level: 'Junior School', class: '8 East',
+      firstName: 'Offline', lastName: 'Learner', gender: null,
+      grade: 8, level: null, class: '8 East',
       pathway: null, electives: [], guardianContact: null, guardianId: null,
       guardianName: null, guardianPhone: null, guardianRelation: null,
       guardianEmail: null, updatedAt: t0, _syncDeviceId: devices[0].id
@@ -1253,11 +1253,8 @@ describe('School MIS Pro API — end-to-end', () => {
         assert.equal(String(row.sync_version), String(resolved.body.record.sync_version));
         scenario.verify(row);
       }
-      assert.deepEqual(
-        converged.map(row => JSON.stringify(row)).slice(1),
-        converged.map(row => JSON.stringify(row)).slice(0, 1).concat(converged.map(row => JSON.stringify(row)).slice(0, 1)).slice(0, 2).filter((_, index) => index === 0),
-        `${store} device pulls must contain identical canonical snapshots`
-      );
+      assert.deepEqual(converged[1], converged[0], `${store} second device must receive the identical canonical snapshot`);
+      assert.deepEqual(converged[2], converged[0], `${store} third device must receive the identical canonical snapshot`);
 
       const remaining = await request(app)
         .get('/sync/conflicts')
