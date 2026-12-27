@@ -38,12 +38,18 @@ function parseSyncTimestamp(value, fallback = null) {
 }
 
 
-async function persistSyncConflict(client, req, { store, record, deviceId, baseVersion, currentRow }) {
+async function persistSyncConflict(client, req, { store, record, deviceId, baseVersion, incomingTime, currentRow }) {
   if (baseVersion == null || baseVersion === '') return null;
   if (!/^\d+$/.test(String(baseVersion))) throw syncError('Invalid base sync revision.');
   const base = BigInt(String(baseVersion));
   const current = BigInt(String(currentRow.sync_version));
   if (base === current) return null;
+  const currentTime = currentRow.snapshot?.synced_at || null;
+  const currentDevice = currentRow.snapshot?.sync_device_id || '';
+  // Only quarantine a stale-base edit when its logical tuple would otherwise
+  // replace the current cloud value. Older/equal snapshots are safely ignored
+  // by the existing deterministic ordering and must not create false conflicts.
+  if (compareSyncTuple(incomingTime, deviceId, currentTime, currentDevice) <= 0) return null;
 
   const schoolId = req.tenant.schoolId;
   const incomingSnapshot = encryptForSchool(schoolId, JSON.stringify(record));
@@ -202,7 +208,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
             );
             if (current.rows[0]) {
               const conflict = await persistSyncConflict(client, req, {
-                store, record, deviceId, baseVersion: record._syncVersion, currentRow: current.rows[0]
+                store, record, deviceId, baseVersion: record._syncVersion, incomingTime: incomingAt, currentRow: current.rows[0]
               });
               if (conflict) { conflicts.push(conflict); continue; }
             }
@@ -244,7 +250,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
             );
             if (current.rows[0]) {
               const conflict = await persistSyncConflict(client, req, {
-                store, record, deviceId, baseVersion: record._syncVersion, currentRow: current.rows[0]
+                store, record, deviceId, baseVersion: record._syncVersion, incomingTime, currentRow: current.rows[0]
               });
               if (conflict) { conflicts.push(conflict); continue; }
             }
