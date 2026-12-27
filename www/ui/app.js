@@ -452,7 +452,17 @@ function renderStatusBar(user) {
   }
   
   refreshConnectionState();
-  window.addEventListener('online', () => refreshConnectionState());
+  window.addEventListener('online', async () => {
+    refreshConnectionState();
+    // IndexedDB remains the durable local source of truth while offline.
+    // When connectivity returns, retry the PostgreSQL push/pull cycle without
+    // requiring the user to reopen Settings or press Sync manually.
+    if (syncBtn.disabled) return;
+    const config = await getSchoolConfig(user).catch(() => ({}));
+    if (config.cloudProvider === 'postgres' && !syncBtn.disabled) {
+      syncBtn.click();
+    }
+  });
   window.addEventListener('offline', () => refreshConnectionState());
 
   syncBtn.onclick = async () => {
