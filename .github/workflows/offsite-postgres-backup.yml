@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Check out backup implementation
         uses: actions/checkout@v4
-      - name: Install PostgreSQL 18 client and age
+      - name: Install PostgreSQL 18 client
         shell: bash
         run: |
           set -euo pipefail
@@ -49,11 +49,22 @@ jobs:
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
-          sudo apt-get install -y postgresql-client-18 age
+          sudo apt-get install -y postgresql-client-18
           pg_dump --version
           pg_restore --version
-          age --version
           aws --version
+      - name: Install pinned age v1.4.0 with post-quantum support
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+      - name: Build and verify age v1.4.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install filippo.io/age/cmd/...@v1.4.0
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+          "$HOME/go/bin/age" --version | grep -Fx 'v1.4.0'
+          "$HOME/go/bin/age-keygen" --version | grep -Fx 'v1.4.0'
       - name: Validate script syntax
         run: bash -n scripts/backup-postgres-offsite.sh
       - name: Create, encrypt, and upload backup
