@@ -3,6 +3,11 @@ name: Off-site PostgreSQL backup
 on:
   workflow_dispatch:
     inputs:
+      preflight_only:
+        description: "Run connection and permissions checks only; do not create or upload a backup."
+        required: true
+        type: boolean
+        default: false
       confirm_live_backup:
         description: "I approve a read-only logical dump of the configured database and encrypted upload to the configured external bucket."
         required: true
@@ -17,8 +22,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: ${{ inputs.preflight_only == true && inputs.confirm_live_backup != true && github.ref == 'refs/heads/v2-19-development' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: offsite-backup
+    permissions:
+      contents: read
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_EXPECTED_HOST: ${{ vars.BACKUP_EXPECTED_HOST }}
+      BACKUP_EXPECTED_DATABASE: ${{ vars.BACKUP_EXPECTED_DATABASE }}
+    steps:
+      - name: Check out backup implementation
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL 18 client
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          psql --version
+      - name: Validate preflight script syntax
+        run: bash -n scripts/preflight-backup-postgres-connection.sh
+      - name: Verify database connection and read-only permissions
+        shell: bash
+        run: bash scripts/preflight-backup-postgres-connection.sh
+
   backup:
-    if: ${{ inputs.confirm_live_backup == true && github.ref == 'refs/heads/v2-19-development' }}
+    if: ${{ inputs.confirm_live_backup == true && inputs.preflight_only != true && github.ref == 'refs/heads/v2-19-development' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: offsite-backup
