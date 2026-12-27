@@ -35,4 +35,27 @@ test('offline account storage keeps only a salted password hash and exposes no c
   assert.equal(session.password, undefined);
   assert.equal(session.passwordHash, undefined);
   assert.equal(session.passwordSalt, undefined);
+
+  // A browser/device has one active local session slot. A second account login
+  // replaces that device's session without invalidating the first account's
+  // independent server-side token on another device.
+  const { dbPut } = await import('../www/core/db.js');
+  const { generateSalt, hashPassword } = await import('../www/core/auth.js');
+  const secondSalt = generateSalt();
+  const secondPassword = 'SecondDevicePass8';
+  const secondHash = await hashPassword(secondPassword, secondSalt);
+  await dbPut('users', {
+    email: 'second-device@example.test',
+    passwordHash: secondHash,
+    passwordSalt: secondSalt,
+    schoolId: 'SCHOOL-DEVICE-TEST',
+    role: 'teacher',
+    name: 'Second Device Account',
+    active: true
+  });
+
+  const secondLogin = await login('second-device@example.test', secondPassword, 'SCHOOL-DEVICE-TEST');
+  assert.equal(secondLogin.email, 'second-device@example.test');
+  assert.equal(getCurrentUser().email, 'second-device@example.test');
+  assert.notEqual(getCurrentUser().email, session.email);
 });
