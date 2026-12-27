@@ -52,7 +52,7 @@ test("preflight verifies restricted BYPASSRLS role and all-schema read-only acce
 });
 
 test("preflight rejects an unexpected role", () => {
-  const f = fixture("neondb|neondb_owner|false|false|false|false|true|false|true|false|0|0|0|0|0|0");
+  const f = fixture("neondb|neondb_owner|false|false|false|false|true|false|true|0|false|0|0|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
@@ -62,6 +62,15 @@ test("preflight rejects an unexpected role", () => {
 
 test("preflight rejects elevated role attributes", () => {
   const f = fixture("neondb|schoolmis_backup_reader|false|true|false|false|true|true|true|false|0|0|0|0|0|0");
+  try {
+    const result = f.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /role attributes/);
+  } finally { f.cleanup(); }
+});
+
+test("preflight rejects inherited role memberships", () => {
+  const f = fixture("neondb|schoolmis_backup_reader|false|false|false|false|true|true|1|true|false|0|0|0|0|0|0");
   try {
     const result = f.run();
     assert.notEqual(result.status, 0);
