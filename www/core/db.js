@@ -571,10 +571,12 @@ export async function importAllData(json, requestedSchoolId = null) {
           const existingRequest = store.get(key);
           const counterpartRequest = counterpart.get(key);
           const counterpartRowsRequest = counterpart.index('schoolId').getAll(schoolId);
-          let pending = 3;
+          const targetRowsRequest = store.index('schoolId').getAll(schoolId);
+          let pending = 4;
           let existing;
           let opposite;
           let oppositeRows;
+          let targetRows;
           const finalize = () => {
             pending -= 1;
             if (pending !== 0) return;
@@ -605,9 +607,11 @@ export async function importAllData(json, requestedSchoolId = null) {
           existingRequest.onsuccess = () => { existing = existingRequest.result; finalize(); };
           counterpartRequest.onsuccess = () => { opposite = counterpartRequest.result; finalize(); };
           counterpartRowsRequest.onsuccess = () => { oppositeRows = counterpartRowsRequest.result || []; finalize(); };
+          targetRowsRequest.onsuccess = () => { targetRows = targetRowsRequest.result || []; finalize(); };
           existingRequest.onerror = () => fail(existingRequest.error || new Error(`Unable to validate existing ${storeName} data.`));
           counterpartRequest.onerror = () => fail(counterpartRequest.error || new Error(`Unable to validate existing ${counterpartName} data.`));
           counterpartRowsRequest.onerror = () => fail(counterpartRowsRequest.error || new Error(`Unable to validate ${counterpartName} admission numbers.`));
+          targetRowsRequest.onerror = () => fail(targetRowsRequest.error || new Error(`Unable to validate ${storeName} admission numbers.`));
           continue;
         }
 
