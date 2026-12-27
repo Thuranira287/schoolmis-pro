@@ -301,14 +301,20 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
         values = [pageSize];
       }
       const { rows } = await client.query(query, values);
-      return rows;
+      let highWater = null;
+      if (!rows.length && cursor == null) {
+        const result = await client.query(`SELECT COALESCE(MAX(sync_version), 0)::text AS high_water FROM ${store}`);
+        highWater = result.rows[0]?.high_water ?? '0';
+      }
+      return { rows, highWater };
     });
 
+    const pageRows = page.rows;
     const records = store === 'payments'
-      ? page.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
-      : page;
-    const nextCursor = page.length ? String(page[page.length - 1].sync_version) : null;
-    res.json({ records, nextCursor, hasMore: page.length === pageSize, pageSize });
+      ? pageRows.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
+      : pageRows;
+    const nextCursor = pageRows.length ? String(pageRows[pageRows.length - 1].sync_version) : page.highWater;
+    res.json({ records, nextCursor, hasMore: pageRows.length === pageSize, pageSize });
   });
 }));
 export default router;
