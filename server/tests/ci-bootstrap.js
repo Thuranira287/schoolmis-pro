@@ -167,6 +167,7 @@ async function main() {
     await client.query('GRANT USAGE ON SCHEMA public TO ' + qRole);
     await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ' + qRole);
     await client.query('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ' + qRole);
+    await client.query('REVOKE ALL ON TABLE public.schema_migrations FROM ' + qRole);
     await client.query('REVOKE ALL ON TABLE public.admission_number_reservations FROM ' + qRole);
     await client.query('REVOKE ALL ON FUNCTION public.reserve_school_admission_number() FROM PUBLIC, ' + qRole);
 
