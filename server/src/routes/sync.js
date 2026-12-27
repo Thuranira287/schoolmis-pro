@@ -298,21 +298,23 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
       let values;
       if (cursor != null) {
         query = `SELECT * FROM ${store} WHERE sync_version > $1${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
-        values = [String(cursor), pageSize];
+        values = [String(cursor), pageSize + 1];
       } else if (since) {
         query = `SELECT * FROM ${store} WHERE (synced_at IS NULL OR synced_at >= $1)${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
-        values = [since, pageSize];
+        values = [since, pageSize + 1];
       } else {
         query = `SELECT * FROM ${store} WHERE TRUE${activeStudentFilter} ORDER BY sync_version ASC LIMIT $1`;
-        values = [pageSize];
+        values = [pageSize + 1];
       }
-      const { rows } = await client.query(query, values);
+      const { rows: fetchedRows } = await client.query(query, values);
+      const hasMore = fetchedRows.length > pageSize;
+      const rows = hasMore ? fetchedRows.slice(0, pageSize) : fetchedRows;
       let highWater = null;
       if (!rows.length && cursor == null) {
         const result = await client.query(`SELECT COALESCE(MAX(sync_version), 0)::text AS high_water FROM ${store}`);
         highWater = result.rows[0]?.high_water ?? '0';
       }
-      return { rows, highWater };
+      return { rows, highWater, hasMore };
     });
 
     const pageRows = page.rows;
@@ -320,7 +322,7 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
       ? pageRows.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
       : pageRows;
     const nextCursor = pageRows.length ? String(pageRows[pageRows.length - 1].sync_version) : page.highWater;
-    res.json({ records, nextCursor, hasMore: pageRows.length === pageSize, pageSize });
+    res.json({ records, nextCursor, hasMore: page.hasMore, pageSize });
   });
 }));
 export default router;
