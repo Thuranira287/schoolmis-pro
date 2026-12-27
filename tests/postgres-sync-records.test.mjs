@@ -1,3 +1,4 @@
+import '../tests/setup.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRemoteRecord, shouldAcceptPostgresRemote, isPostgresUuid, assertPostgresCompatibleIds } from '../www/sync/postgres-records.js';
