@@ -5,6 +5,8 @@ import request from 'supertest';
 import { resetTestEnvironment } from './setup.js';
 
 dotenv.config();
+// Deterministic, test-only key for encrypted sync/payment integration fixtures.
+process.env.DATA_ENCRYPTION_KEY ||= 'schoolmis-ci-only-encryption-key-not-for-production';
 
 const { default: app } = await import('../src/index.js');
 const { withSuperAdminContext, closePool } = await import('../src/db.js');
