@@ -206,7 +206,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
       }
       cursor = next;
       localStorage.setItem(key, cursor);
-    } else if (page.records.length) {
+    } else if (page.records.length && !Array.isArray(response)) {
       throw new Error(`The PostgreSQL service omitted the ${storeName} sync cursor.`);
     }
 
