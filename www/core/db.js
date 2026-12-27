@@ -532,7 +532,7 @@ export async function importAllData(json, requestedSchoolId = null) {
   const activeIds = new Set(activeLearners.map(row => row.id));
   const admissions = new Map();
   for (const learner of [...activeLearners, ...archivedLearners]) {
-    const admission = String(learner.admNo || '').trim().replace(/\\s+/g, '').toUpperCase();
+    const admission = String(learner.admNo || '').trim().replace(/\s+/g, '').toUpperCase();
     if (!admission) throw new Error('Backup contains a learner without an admission number.');
     if (admissions.has(admission) && admissions.get(admission) !== learner.id) {
       throw new Error('Backup contains duplicate admission numbers across active and archived learners.');
@@ -588,10 +588,10 @@ export async function importAllData(json, requestedSchoolId = null) {
               return;
             }
 
-            const admission = String(record.admNo || '').trim().replace(/\\s+/g, '').toUpperCase();
+            const admission = String(record.admNo || '').trim().replace(/\s+/g, '').toUpperCase();
             const duplicate = (oppositeRows || []).find(row =>
               row.id !== key &&
-              String(row.admNo || '').trim().replace(/\\s+/g, '').toUpperCase() === admission
+              String(row.admNo || '').trim().replace(/\s+/g, '').toUpperCase() === admission
             );
             if (duplicate) {
               fail(new Error('Restore would duplicate an admission number across active and archived learners. No data was restored.'));
