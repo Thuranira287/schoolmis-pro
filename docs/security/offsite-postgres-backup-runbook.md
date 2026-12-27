@@ -33,14 +33,14 @@ Application code, required roles/grants, secrets, encryption identities, uploade
 ## 3. Security model
 
 - Use the dedicated direct (non-pooled) Neon connection string for `schoolmis_backup_reader` in GitHub Environment secret `BACKUP_DATABASE_URL`.
-- The preflight verifies exact host/database/role identity, TLS, non-superuser and restricted role attributes, `BYPASSRLS`, database CONNECT, no database CREATE, USAGE without CREATE on every non-system schema, SELECT on all non-system tables/views/sequences, and no table or sequence write privileges.
+- The preflight verifies exact host/database/role identity, TLS, non-superuser and restricted role attributes, no inherited role memberships, `BYPASSRLS`, database CONNECT, no database CREATE, USAGE without CREATE on every non-system schema, SELECT on all non-system tables/views/sequences, and no table or sequence write privileges.
 - `BYPASSRLS` is required for a complete logical backup of tenant data protected by existing RLS. It must not be replaced by changes to application RLS policies.
 - The preflight performs read-only catalog and privilege queries only. It does not change roles, grants, schemas, data, or RLS policies.
 - The backup script independently checks the direct endpoint, database, exact backup role, mandatory TLS, and post-quantum recipient format. The workflow repeats the live connection preflight immediately before a dump.
 - The workflow never prints the connection string or private encryption identity. The PostgreSQL URI is passed through the process environment rather than as a command-line argument.
 - Client-side encryption with age is mandatory. Only the public `age1pq1...` recipient is stored as an Environment variable. Keep the matching private identity offline in secure, separately backed-up custody. Never store it in the repository, GitHub variables/secrets, or chat.
 - The B2 application key is bucket- and prefix-restricted and write-only. It must not have delete, bucket-administration, lifecycle, retention, or legal-hold permissions. The backup script never deletes or prunes remote objects.
-- Backblaze documents `writeFiles` as supporting regular and large uploads, including multipart create/upload/list-parts/complete/abort operations. The actual configured key and AWS CLI behavior still require a controlled upload test before the first backup. Do not broaden key permissions merely to make a failed test pass; diagnose the exact denied operation first.
+- Backblaze documents that a bucket-restricted S3-compatible application key needs `listAllBucketNames` for bucket-list/HeadBucket and some SDK integration behavior. The owner deliberately left that capability disabled. To preserve this least-privilege setting, the uploader uses direct S3 `PutObject` for smaller objects and explicit `CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`, and failure-only `AbortMultipartUpload` calls for larger objects; it does not issue bucket listing, HeadBucket, object listing, or multipart listing calls. Backblaze documents `writeFiles` as allowing large-file upload operations, including start/upload-part/finish/cancel. The exact configured key and AWS CLI behavior still require a controlled upload test before the first backup. Do not enable `listAllBucketNames` or broaden key permissions merely to make a failed test pass; diagnose the exact denied operation first.
 - The GitHub Environment currently has the required secrets/variables configured by the owner. Independent required-reviewer protection has not been verified.
 
 ## 4. GitHub Environment configuration
@@ -69,7 +69,7 @@ The owner provisioned a private Backblaze B2 bucket with provider-managed encryp
 
 Before the first live upload:
 1. Verify bucket privacy, endpoint, region, prefix restriction, and encryption settings.
-2. Confirm the configured write-only key can upload a small object and a multipart object, without requiring delete or bucket-administration permissions.
+2. Confirm the configured bucket-restricted write-only key can perform direct PutObject and multipart create/upload/complete operations without `listAllBucketNames`, delete, or bucket-administration permissions.
 3. Verify the uploaded object can be independently inspected by a separate read-only credential.
 4. Record the bucket ID, lifecycle/versioning semantics, key scopes, and access principals in the external backup copy register.
 5. Do not guess a retention duration. Reconcile recovery objectives, legal holds, and statutory/contractual requirements first.
