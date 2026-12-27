@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRemoteRecord, shouldAcceptPostgresRemote, isPostgresUuid, assertPostgresCompatibleIds } from '../www/sync/postgres-records.js';
-import { generateId } from '../www/core/db.js';
+import { generateId, dbGet, dbBulkPut } from '../www/core/db.js';
+import { persistPulledRecords } from '../www/sync/postgres-sync.js';
 
 test('normalizes student database columns without losing school or sync identity', () => {
   const record = normalizeRemoteRecord('students', {
@@ -170,4 +171,48 @@ test('a local edit after the logical sync base remains protected from a later pu
     _syncVersion: '41',
     _syncDeviceId: 'device_remote_2'
   }, 'device_local_1'), false);
+});
+
+
+test('resolved learner, mark, attendance and encrypted payment snapshots persist to IndexedDB and replace archive state', async () => {
+  const schoolId = 'SCHOOL-CONVERGENCE-TEST';
+  const learnerId = '8f4e2c19-5a71-4c20-9d8b-6f1a2e3c4b50';
+  const markId = '8f4e2c19-5a71-4c20-9d8b-6f1a2e3c4b51';
+  const attendanceId = '8f4e2c19-5a71-4c20-9d8b-6f1a2e3c4b52';
+  const paymentId = '8f4e2c19-5a71-4c20-9d8b-6f1a2e3c4b53';
+
+  await dbBulkPut('archived_students', [{
+    id: learnerId, schoolId, admNo: 'CONVERGE-1', firstName: 'Old archived copy'
+  }]);
+
+  const canonicalLearner = {
+    id: learnerId, schoolId, admNo: 'CONVERGE-1', firstName: 'Canonical learner',
+    updatedAt: '2026-12-28T12:00:00.000Z', _syncVersion: '101'
+  };
+  const canonicalMark = {
+    id: markId, schoolId, studentId: learnerId, subject: 'Mathematics',
+    score: 91, grade: 'EE', updatedAt: '2026-12-28T12:00:00.000Z', _syncVersion: '102'
+  };
+  const canonicalAttendance = {
+    id: attendanceId, schoolId, studentId: learnerId, date: '2026-12-28',
+    status: 'present', updatedAt: '2026-12-28T12:00:00.000Z', _syncVersion: '103'
+  };
+  const canonicalPayment = {
+    id: paymentId, schoolId, studentId: learnerId, amountEnc: 'local-encrypted-1800',
+    referenceEnc: 'local-encrypted-reference', method: 'mpesa', term: 'Term 3 2026',
+    paidAt: '2026-12-28T12:00:00.000Z', updatedAt: '2026-12-28T12:00:00.000Z',
+    _syncVersion: '104'
+  };
+
+  await persistPulledRecords('students', [canonicalLearner]);
+  await persistPulledRecords('marks', [canonicalMark]);
+  await persistPulledRecords('attendance', [canonicalAttendance]);
+  await persistPulledRecords('payments', [canonicalPayment]);
+
+  assert.deepEqual(await dbGet('students', learnerId), canonicalLearner);
+  assert.equal(await dbGet('archived_students', learnerId), null,
+    'a canonical active learner must remove the stale archived IndexedDB copy');
+  assert.deepEqual(await dbGet('marks', markId), canonicalMark);
+  assert.deepEqual(await dbGet('attendance', attendanceId), canonicalAttendance);
+  assert.deepEqual(await dbGet('payments', paymentId), canonicalPayment);
 });
