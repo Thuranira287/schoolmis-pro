@@ -5,6 +5,7 @@ import { appendFile, readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
+import { generateSalt, hashPassword } from '../src/utils/password.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serverDir = dirname(here);
@@ -116,6 +117,39 @@ async function main() {
         'INSERT INTO public.schema_migrations(version) VALUES ($1)', [version]
       );
       console.log('Applied CI migration: ' + file);
+    }
+
+
+    // Seed only synthetic, disposable fixtures required by the API and
+    // geofence integration suites. These records exist only in this CI DB.
+    const schools = [
+      ['SCH-API-TEST-A', 'API Test School A'],
+      ['SCH-API-TEST-B', 'API Test School B'],
+      ['SCH-GEOFENCE-API-TEST', 'Geofence API Test School']
+    ];
+    for (const school of schools) {
+      await client.query(
+        "INSERT INTO public.schools (admin_key, name, plan, status, active, trial_started_at, trial_ends_at) " +
+        "VALUES ($1, $2, 'trial', 'active', true, now(), now() + interval '14 days')",
+        school
+      );
+    }
+
+    const users = [
+      ['super@api.test', 'Sup3rSecret1', 'super_admin', null, 'API Test Super Admin'],
+      ['admina@api.test', 'Passw0rd1', 'admin', 'SCH-API-TEST-A', 'API Test School A Admin'],
+      ['adminb@api.test', 'Passw0rd1', 'admin', 'SCH-API-TEST-B', 'API Test School B Admin'],
+      ['super@geofence-api.test', 'Sup3rSecret1', 'super_admin', null, 'Geofence Test Super Admin'],
+      ['teacher@geofence-api.test', 'Passw0rd1', 'teacher', 'SCH-GEOFENCE-API-TEST', 'Geofence Test Teacher']
+    ];
+    for (const [email, password, role, schoolId, name] of users) {
+      const salt = generateSalt();
+      const passwordHash = hashPassword(password, salt);
+      await client.query(
+        'INSERT INTO public.users (email, password_hash, password_salt, role, school_id, name, active) ' +
+        'VALUES ($1, $2, $3, $4, $5, $6, true)',
+        [email, passwordHash, salt, role, schoolId, name]
+      );
     }
 
     const roleName = 'schoolmis_ci_runner';
