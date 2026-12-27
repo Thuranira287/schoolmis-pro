@@ -1,0 +1,40 @@
+name: Off-site backup connection preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_connection_preflight:
+        description: "Confirm connection-only checks; no dump, encryption, or upload"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offsite-backup-connection-preflight
+  cancel-in-progress: false
+
+jobs:
+  connection-preflight:
+    if: ${{ inputs.confirm_connection_preflight == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: offsite-backup
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_EXPECTED_HOST: ${{ vars.BACKUP_EXPECTED_HOST }}
+      BACKUP_EXPECTED_DATABASE: ${{ vars.BACKUP_EXPECTED_DATABASE }}
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Verify backup connection permissions
+        shell: bash
+        run: bash scripts/preflight-backup-postgres-connection.sh
