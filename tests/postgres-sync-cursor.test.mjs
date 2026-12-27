@@ -1,7 +1,6 @@
-import '../tests/setup.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lastPullKey } from '../www/sync/postgres-sync.js';
+import { lastPullKey } from '../www/sync/sync-cursor.js';
 
 test('PostgreSQL pull cursors are isolated by school and store', () => {
   const schoolA = lastPullKey('students', 'SCHOOL-A');
