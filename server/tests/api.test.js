@@ -224,7 +224,6 @@ describe('School MIS Pro API — end-to-end', () => {
         }]
       });
 
-    console.log('RESTORE_SYNC_RESPONSE', res.status, JSON.stringify(res.body));
     assert.equal(res.status, 200, JSON.stringify(res.body));
     const state = await withSuperAdminContext(async client => {
       const active = await client.query(
