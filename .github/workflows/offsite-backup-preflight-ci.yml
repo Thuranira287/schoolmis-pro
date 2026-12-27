@@ -2,14 +2,14 @@ name: Off-site backup preflight CI
 
 on:
   pull_request:
-    branches: [master]
+    branches: [v2-19-development]
     paths:
       - "scripts/preflight-backup-postgres-connection.sh"
       - "tests/preflight-backup-postgres-connection.test.js"
       - ".github/workflows/offsite-backup-connection-preflight.yml"
       - ".github/workflows/offsite-backup-preflight-ci.yml"
   push:
-    branches: [master]
+    branches: [v2-19-development]
     paths:
       - "scripts/preflight-backup-postgres-connection.sh"
       - "tests/preflight-backup-postgres-connection.test.js"
