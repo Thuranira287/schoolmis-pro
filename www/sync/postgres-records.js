@@ -49,6 +49,10 @@ export function normalizeRemoteRecord(storeName, remote) {
   mapped._syncedAt = remote.synced_at ?? remote._syncedAt ?? null;
   delete mapped.synced_at;
   if (storeName === 'payments') {
+    const amount = Number(mapped.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+      throw new Error('A remote payment amount is outside the allowed range.');
+    }
     delete mapped.amount_enc;
     delete mapped.reference_enc;
   }
