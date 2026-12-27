@@ -47,7 +47,11 @@ export function normalizeRemoteRecord(storeName, remote) {
     delete mapped.updated_at;
   }
   mapped._syncedAt = remote.synced_at ?? remote._syncedAt ?? null;
+  mapped._syncVersion = remote.sync_version ?? remote._syncVersion ?? null;
+  mapped._syncDeviceId = remote.sync_device_id ?? remote._syncDeviceId ?? null;
   delete mapped.synced_at;
+  delete mapped.sync_version;
+  delete mapped.sync_device_id;
   if (storeName === 'payments') {
     const amount = Number(mapped.amount);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
@@ -61,6 +65,10 @@ export function normalizeRemoteRecord(storeName, remote) {
 
 export function shouldAcceptPostgresRemote(local, remote) {
   if (!local) return true;
+  if (local?._syncVersion != null && remote?._syncVersion != null) {
+    try { return BigInt(remote._syncVersion) > BigInt(local._syncVersion); }
+    catch { return false; }
+  }
   const remoteStamp = remote?._syncedAt || '';
   const localStamp = [local?._syncedAt, local?.updatedAt]
     .filter(Boolean)
