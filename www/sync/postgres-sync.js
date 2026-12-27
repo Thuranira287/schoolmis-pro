@@ -173,15 +173,32 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
     }
 
     const accepted = [];
+    const metadataOnly = [];
     for (const remote of page.records) {
       const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
       assertPostgresCompatibleIds(storeName, [normalized]);
       const local = await dbGet(storeName, normalized.id);
-      if (shouldAcceptPostgresRemote(local, normalized)) accepted.push(normalized);
+      if (shouldAcceptPostgresRemote(local, normalized)) {
+        accepted.push(normalized);
+      } else if (
+        local &&
+        normalized._syncVersion != null &&
+        (local._syncVersion == null || BigInt(normalized._syncVersion) > BigInt(local._syncVersion))
+      ) {
+        // Keep a local edit when it wins timestamp/device ordering, but still
+        // remember the cloud revision it was compared against.
+        metadataOnly.push({
+          ...local,
+          _syncVersion: normalized._syncVersion,
+          _syncDeviceId: normalized._syncDeviceId,
+          _syncedAt: normalized._syncedAt
+        });
+      }
     }
     // Apply a page before committing its cursor. A failed write retries this
     // page next time; already-applied rows are safe to replay by revision.
     if (accepted.length) await persistPulledRecords(storeName, accepted);
+    if (metadataOnly.length) await persistPulledRecords(storeName, metadataOnly);
     allRemoteRecords.push(...page.records);
 
     if (page.nextCursor != null) {
