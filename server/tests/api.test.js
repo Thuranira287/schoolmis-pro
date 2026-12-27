@@ -180,6 +180,7 @@ describe('School MIS Pro API — end-to-end', () => {
           lastName: 'Anderson',
           gender: 'female',
           grade: 8,
+          level: 'junior',
           class: '8 East',
           archiveReason: 'graduated',
           archiveNote: 'API archive transition test',
@@ -217,6 +218,7 @@ describe('School MIS Pro API — end-to-end', () => {
           lastName: 'Anderson',
           gender: 'female',
           grade: 8,
+          level: 'junior',
           class: '8 East',
           updatedAt
         }]
