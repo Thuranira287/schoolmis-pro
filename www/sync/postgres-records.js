@@ -78,8 +78,8 @@ export function shouldAcceptPostgresRemote(local, remote, localDeviceId = '') {
     if (!remoteStamp) return false;
     const left = [localStamp, String(localDeviceId || local?._syncDeviceId || '')];
     const right = [remoteStamp, String(remote?._syncDeviceId || '')];
-    if (left[0] !== right[0]) return left[0] > right[0];
-    return left[1] <= right[1];
+    if (left[0] !== right[0]) return left[0] < right[0];
+    return left[1] < right[1];
   }
 
   if (local?._syncVersion != null && remote?._syncVersion != null) {
