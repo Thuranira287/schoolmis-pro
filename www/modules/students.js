@@ -159,7 +159,7 @@ export async function listStudents(user, { search = '', grade = null, cls = null
     let mine = null;
     if (user.studentId) mine = await dbGet('students', user.studentId);
     if (!mine && user.email) {
-      const all = await dbGetAllForSchool('students', user.schoolId).catch(() => dbGetAll('students'));
+      const all = await dbGetAllForSchool('students', user.schoolId);
       const list = Array.isArray(all) ? all : [];
       mine = list.find(s => String(s.email || '').toLowerCase() === String(user.email).toLowerCase()) || null;
     }
