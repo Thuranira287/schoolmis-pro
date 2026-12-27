@@ -11,8 +11,9 @@ export const SYNC_STORES = [
 
 const LAST_PULL_KEY_PREFIX = 'mis_pg_last_pull_';
 const MAX_SYNC_BATCH = 500;
-function lastPullKey(storeName) {
-  return `${LAST_PULL_KEY_PREFIX}${storeName}`;
+export function lastPullKey(storeName, schoolId) {
+  if (!schoolId) throw new Error('A school ID is required for a PostgreSQL sync cursor.');
+  return `${LAST_PULL_KEY_PREFIX}${encodeURIComponent(schoolId)}_${storeName}`;
 }
 
 function requireSchoolUser(user) {
@@ -108,7 +109,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   requireSchoolUser(user);
   if (!navigator.onLine || !isConfigured()) return [];
 
-  const since = localStorage.getItem(lastPullKey(storeName));
+  const since = localStorage.getItem(lastPullKey(storeName, user.schoolId));
   const remoteRecords = await apiFetch(
     `/sync/pull/${storeName}${since ? `?since=${encodeURIComponent(since)}` : ''}`
   );
@@ -130,7 +131,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   // dbBulkPut deliberately preserves server timestamps; dbPut would stamp
   // updatedAt locally and make a downloaded record appear locally modified.
   if (accepted.length) await dbBulkPut(storeName, accepted);
-  if (latestSyncedAt) localStorage.setItem(lastPullKey(storeName), latestSyncedAt);
+  if (latestSyncedAt) localStorage.setItem(lastPullKey(storeName, user.schoolId), latestSyncedAt);
   return remoteRecords;
 }
 
