@@ -43,6 +43,8 @@ router.post('/bootstrap', asyncHandler(async (req, res) => {
 
 // LOGIN
 router.post('/login', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
   const { email, password, schoolId } = req.body;
   const normalizedEmail = String(email || '').toLowerCase();
   checkRateLimit(normalizedEmail);
