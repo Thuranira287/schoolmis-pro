@@ -98,6 +98,11 @@ export async function apiFetch(path, options = {}) {
     throw err;
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `Cloud sync request failed (${res.status}).`);
+  if (!res.ok) {
+    const error = new Error(body.error || `Cloud sync request failed (${res.status}).`);
+    error.status = res.status;
+    error.code = body.code;
+    throw error;
+  }
   return body;
 }
