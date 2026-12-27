@@ -50,7 +50,7 @@ async function moveLearnerBetweenStores({ fromStore, toStore, record, schoolId, 
             if (linked.studentId === record.id) {
               users.put({
                 ...linked,
-                active: !restore,
+                active: restore,
                 archivedStudent: !restore
               });
             }
