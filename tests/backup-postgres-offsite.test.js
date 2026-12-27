@@ -96,8 +96,8 @@ test("off-site backup validates, encrypts, writes a manifest, and uploads only c
       manifest.encrypted_sha256,
       crypto.createHash("sha256").update("fake-encrypted-payload").digest("hex"),
     );
-    assert.doesNotHaveProperty(manifest, "connection_string");
-    assert.doesNotHaveProperty(manifest, "password");
+    assert.equal(Object.hasOwn(manifest, "connection_string"), false);
+    assert.equal(Object.hasOwn(manifest, "password"), false);
   } finally {
     f.cleanup();
   }
