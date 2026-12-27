@@ -154,16 +154,14 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
 
   const key = lastPullKey(storeName, user.schoolId);
   const savedCursor = localStorage.getItem(key);
-  // Migrate a prior timestamp cursor on the first request after this upgrade.
-  const isRevisionCursor = savedCursor != null && /^\d+$/.test(savedCursor);
-  let cursor = isRevisionCursor ? savedCursor : null;
-  let legacySince = savedCursor && !isRevisionCursor ? savedCursor : null;
+  // A legacy timestamp cursor is not safe to translate into a revision cursor.
+  // Rebuild once from the beginning after upgrade, then use revision cursors.
+  let cursor = savedCursor != null && /^\d+$/.test(savedCursor) ? savedCursor : null;
   const allRemoteRecords = [];
 
   while (true) {
     const params = new URLSearchParams({ limit: String(MAX_PULL_PAGE_SIZE) });
     if (cursor != null) params.set('cursor', cursor);
-    else if (legacySince) params.set('since', legacySince);
     const response = await apiFetch(`/sync/pull/${storeName}?${params.toString()}`);
     const page = Array.isArray(response)
       ? { records: response, nextCursor: null, hasMore: false }
@@ -208,7 +206,6 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
       }
       cursor = next;
       localStorage.setItem(key, cursor);
-      legacySince = null;
     } else if (page.records.length) {
       throw new Error(`The PostgreSQL service omitted the ${storeName} sync cursor.`);
     }
