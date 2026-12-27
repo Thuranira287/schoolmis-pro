@@ -129,3 +129,45 @@ test('rejects remote payment amounts outside the same sanity ceiling used for lo
     reference: 'REF-2'
   }), /outside the allowed range/);
 });
+
+
+test('remote bookkeeping timestamps cannot make an unchanged cloud copy look locally edited', () => {
+  const remote = normalizeRemoteRecord('marks', {
+    id: '2e6bcd5e-79e5-4ef0-85b7-6d1a3d9e1a02',
+    school_id: 'SCHOOL-A',
+    student_id: '9b1c3a22-5a66-4bb4-8a0b-1f8e7f5d6c11',
+    updated_at: '2026-12-28T10:00:05.000Z',
+    synced_at: '2026-12-28T10:00:01.000Z',
+    sync_version: '40',
+    sync_device_id: 'device_remote_1',
+    score: 75
+  });
+
+  assert.equal(remote.updatedAt, '2026-12-28T10:00:01.000Z');
+  assert.equal(remote._syncedAt, '2026-12-28T10:00:01.000Z');
+  assert.equal(remote._serverUpdatedAt, '2026-12-28T10:00:05.000Z');
+  assert.equal(shouldAcceptPostgresRemote(remote, {
+    _syncedAt: '2026-12-28T10:00:03.000Z',
+    _syncVersion: '41',
+    _syncDeviceId: 'device_remote_2'
+  }), true);
+});
+
+test('a local edit after the logical sync base remains protected from a later pull', () => {
+  const base = normalizeRemoteRecord('marks', {
+    id: '2e6bcd5e-79e5-4ef0-85b7-6d1a3d9e1a02',
+    school_id: 'SCHOOL-A',
+    updated_at: '2026-12-28T10:00:05.000Z',
+    synced_at: '2026-12-28T10:00:01.000Z',
+    sync_version: '40',
+    sync_device_id: 'device_remote_1',
+    score: 75
+  });
+  const localEdit = { ...base, score: 90, updatedAt: '2026-12-28T10:00:04.000Z' };
+
+  assert.equal(shouldAcceptPostgresRemote(localEdit, {
+    _syncedAt: '2026-12-28T10:00:03.000Z',
+    _syncVersion: '41',
+    _syncDeviceId: 'device_remote_2'
+  }, 'device_local_1'), false);
+});
