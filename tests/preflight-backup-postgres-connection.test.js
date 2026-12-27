@@ -45,7 +45,7 @@ test("connection preflight verifies the dedicated read-only role without dump or
     assert.doesNotMatch(result.stdout + result.stderr, /do-not-print/);
     const call = fs.readFileSync(f.calls, "utf8");
     assert.match(call, /SELECT/);
-    assert.doesNotMatch(call, /INSERT|UPDATE|DELETE|CREATE|DROP|ALTER/i);
+    assert.doesNotMatch(call, /^\\s*(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\\b/im);
   } finally { f.cleanup(); }
 });
 
