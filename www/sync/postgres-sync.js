@@ -176,7 +176,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
       const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
       assertPostgresCompatibleIds(storeName, [normalized]);
       const local = await dbGet(storeName, normalized.id);
-      if (shouldAcceptPostgresRemote(local, normalized)) {
+      if (shouldAcceptPostgresRemote(local, normalized, getSyncDeviceId())) {
         accepted.push(normalized);
       } else if (
         local &&
