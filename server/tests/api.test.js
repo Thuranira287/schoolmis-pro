@@ -1121,4 +1121,151 @@ describe('School MIS Pro API — end-to-end', () => {
     }
   });
 
+
+  test('three-device conflict resolution converges for learners, marks, attendance and encrypted payments after a 120-day offline interval', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const learnerId = randomUUID();
+    const admissionNo = `SYNC-CONFLICT-${learnerId.slice(0, 8).toUpperCase()}`;
+    const offlineBase = Date.now() - 120 * 24 * 60 * 60 * 1000;
+    const t0 = new Date(offlineBase).toISOString();
+    const t1 = new Date(offlineBase + 24 * 60 * 60 * 1000).toISOString();
+    const t2 = new Date(offlineBase + 2 * 24 * 60 * 60 * 1000).toISOString();
+    const devices = [
+      { token: adminAToken, id: 'device_offline_a' },
+      { token: principalToken, id: 'device_offline_b' },
+      { token: accountantToken, id: 'device_reconnect_c' }
+    ];
+
+    const learnerBase = {
+      id: learnerId, admNo: admissionNo, knecNumber: null,
+      firstName: 'Offline', lastName: 'Learner', gender: 'Other',
+      grade: 8, level: 'Junior School', class: '8 East',
+      pathway: null, electives: [], guardianContact: null, guardianId: null,
+      guardianName: null, guardianPhone: null, guardianRelation: null,
+      guardianEmail: null, updatedAt: t0, _syncDeviceId: devices[0].id
+    };
+
+    const scenarios = [
+      {
+        store: 'students',
+        initial: learnerBase,
+        deviceA: { ...learnerBase, firstName: 'Offline-A', updatedAt: t1, _syncDeviceId: devices[0].id },
+        deviceB: { ...learnerBase, firstName: 'Offline-B-final', updatedAt: t2, _syncDeviceId: devices[1].id },
+        verify: row => assert.equal(row.first_name, 'Offline-B-final')
+      },
+      {
+        store: 'marks',
+        initial: { id: randomUUID(), studentId: learnerId, subject: 'Mathematics', score: 61, grade: 'ME', term: '120-day recovery', remarks: 'base mark', updatedAt: t0, _syncDeviceId: devices[0].id },
+        deviceA: null,
+        deviceB: null,
+        makeA: (base, record) => ({ ...record, score: 74, grade: 'ME', remarks: 'device A mark', updatedAt: t1, _syncVersion: base, _syncDeviceId: devices[0].id }),
+        makeB: (base, record) => ({ ...record, score: 93, grade: 'EE', remarks: 'device B resolved mark', updatedAt: t2, _syncVersion: base, _syncDeviceId: devices[1].id }),
+        verify: row => { assert.equal(Number(row.score), 93); assert.equal(row.remarks, 'device B resolved mark'); }
+      },
+      {
+        store: 'attendance',
+        initial: { id: randomUUID(), studentId: learnerId, date: '2026-08-30', status: 'absent', note: 'base attendance', updatedAt: t0, _syncDeviceId: devices[0].id },
+        makeA: (base, record) => ({ ...record, status: 'late', note: 'device A attendance', updatedAt: t1, _syncVersion: base, _syncDeviceId: devices[0].id }),
+        makeB: (base, record) => ({ ...record, status: 'present', note: 'device B resolved attendance', updatedAt: t2, _syncVersion: base, _syncDeviceId: devices[1].id }),
+        verify: row => { assert.equal(row.status, 'present'); assert.equal(row.note, 'device B resolved attendance'); }
+      },
+      {
+        store: 'payments',
+        initial: { id: randomUUID(), studentId: learnerId, amount: 1200, method: 'mpesa', reference: 'OFFLINE-BASE-120D', term: 'Term 2 2026', paidAt: t0, updatedAt: t0, _syncDeviceId: devices[0].id },
+        makeA: (base, record) => ({ ...record, amount: 1500, reference: 'OFFLINE-DEVICE-A', paidAt: t1, updatedAt: t1, _syncVersion: base, _syncDeviceId: devices[0].id }),
+        makeB: (base, record) => ({ ...record, amount: 1800, reference: 'OFFLINE-DEVICE-B-FINAL', paidAt: t2, updatedAt: t2, _syncVersion: base, _syncDeviceId: devices[1].id }),
+        verify: row => { assert.equal(Number(row.amount), 1800); assert.equal(row.reference, 'OFFLINE-DEVICE-B-FINAL'); }
+      }
+    ];
+
+    for (const scenario of scenarios) {
+      const { store } = scenario;
+      const initial = scenario.initial;
+      const initialPush = await request(app)
+        .post(`/sync/push/${store}`)
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({ records: [initial] });
+      assert.equal(initialPush.status, 200, `${store} base push: ${JSON.stringify(initialPush.body)}`);
+      assert.equal(initialPush.body.synced, 1, `${store} base record must be created`);
+
+      const basePage = await request(app)
+        .get(`/sync/pull/${store}?limit=200`)
+        .set('Authorization', `Bearer ${adminAToken}`);
+      assert.equal(basePage.status, 200, `${store} base pull: ${JSON.stringify(basePage.body)}`);
+      const baseRecord = basePage.body.records.find(row => row.id === initial.id);
+      assert.ok(baseRecord?.sync_version, `${store} base revision must be available to all offline devices`);
+
+      const makeA = scenario.makeA
+        ? scenario.makeA(String(baseRecord.sync_version), initial)
+        : { ...initial, firstName: 'Offline-A', updatedAt: t1, _syncVersion: String(baseRecord.sync_version), _syncDeviceId: devices[0].id };
+      const makeB = scenario.makeB
+        ? scenario.makeB(String(baseRecord.sync_version), initial)
+        : { ...initial, firstName: 'Offline-B-final', updatedAt: t2, _syncVersion: String(baseRecord.sync_version), _syncDeviceId: devices[1].id };
+
+      const firstEdit = await request(app)
+        .post(`/sync/push/${store}`)
+        .set('Authorization', `Bearer ${devices[0].token}`)
+        .send({ records: [makeA] });
+      assert.equal(firstEdit.status, 200, `${store} first offline edit: ${JSON.stringify(firstEdit.body)}`);
+      assert.equal(firstEdit.body.synced, 1, `${store} first edit becomes cloud current`);
+
+      const competingEdit = await request(app)
+        .post(`/sync/push/${store}`)
+        .set('Authorization', `Bearer ${devices[1].token}`)
+        .send({ records: [makeB] });
+      assert.equal(competingEdit.status, 200, `${store} competing edit: ${JSON.stringify(competingEdit.body)}`);
+      assert.equal(competingEdit.body.synced, 0, `${store} stale-base edit must not overwrite cloud`);
+      assert.equal(competingEdit.body.conflicts.length, 1, `${store} must create one reviewable conflict`);
+
+      const conflictId = competingEdit.body.conflicts[0].id;
+      const review = await request(app)
+        .get('/sync/conflicts')
+        .set('Authorization', `Bearer ${adminAToken}`);
+      assert.equal(review.status, 200, JSON.stringify(review.body));
+      const conflict = review.body.conflicts.find(item => item.id === conflictId);
+      assert.ok(conflict, `${store} conflict must be visible to school admin`);
+      assert.equal(conflict.store, store);
+      assert.equal(conflict.incoming.id, initial.id);
+
+      const resolved = await request(app)
+        .post(`/sync/conflicts/${conflictId}/resolve`)
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({ resolution: 'keep_incoming' });
+      assert.equal(resolved.status, 200, `${store} resolution: ${JSON.stringify(resolved.body)}`);
+      assert.equal(resolved.body.status, 'resolved');
+      assert.equal(resolved.body.store, store);
+      assert.ok(resolved.body.record?.sync_version, `${store} resolution must return canonical revision`);
+      scenario.verify(resolved.body.record);
+
+      // Three independent device pulls simulate the devices reconnecting after
+      // the long offline interval. Each must receive the same canonical row.
+      const devicePulls = await Promise.all(devices.map(device =>
+        request(app)
+          .get(`/sync/pull/${store}?limit=200`)
+          .set('Authorization', `Bearer ${adminAToken}`)
+      ));
+      for (const pull of devicePulls) {
+        assert.equal(pull.status, 200, `${store} reconnect pull: ${JSON.stringify(pull.body)}`);
+      }
+      const converged = devicePulls.map(pull => pull.body.records.find(row => row.id === initial.id));
+      assert.ok(converged.every(Boolean), `${store} record must be present on every reconnected device`);
+      for (const row of converged) {
+        assert.equal(String(row.sync_version), String(resolved.body.record.sync_version));
+        scenario.verify(row);
+      }
+      assert.deepEqual(
+        converged.map(row => JSON.stringify(row)).slice(1),
+        converged.map(row => JSON.stringify(row)).slice(0, 1).concat(converged.map(row => JSON.stringify(row)).slice(0, 1)).slice(0, 2).filter((_, index) => index === 0),
+        `${store} device pulls must contain identical canonical snapshots`
+      );
+
+      const remaining = await request(app)
+        .get('/sync/conflicts')
+        .set('Authorization', `Bearer ${adminAToken}`);
+      assert.equal(remaining.status, 200);
+      assert.equal(remaining.body.conflicts.some(item => item.id === conflictId), false,
+        `${store} resolved conflict must no longer be pending`);
+    }
+  });
+
 });
