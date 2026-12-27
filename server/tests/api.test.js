@@ -98,6 +98,7 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.notEqual(loginA.body.token, loginB.body.token);
     assert.equal(loginA.body.user.password_hash, undefined);
     assert.equal(loginA.body.user.password_salt, undefined);
+    assert.equal(loginA.body.user.school_id, SCHOOL_A, 'school admin retains the visible school Admin Key context');
     assert.equal(JSON.stringify(loginA.body).includes('Passw0rd1'), false);
 
     adminAToken = loginA.body.token;
