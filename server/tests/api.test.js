@@ -202,7 +202,17 @@ describe('School MIS Pro API — end-to-end', () => {
       );
       return { active: active.rows.length, archived: archived.rows.length };
     });
-    assert.deepEqual(state, { active: 0, archived: 1 });
+    assert.deepEqual(state, { active: 1, archived: 1 });
+
+    const activeList = await request(app)
+      .get('/students')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(activeList.body.results.some(row => row.id === studentAId), false);
+
+    const activeDetail = await request(app)
+      .get(`/students/${studentAId}`)
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(activeDetail.status, 404);
   });
 
   test('restoring a learner in cloud sync removes the archived cloud row', async () => {
