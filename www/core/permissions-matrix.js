@@ -106,3 +106,12 @@ export function hasPermission(user, resource, action) {
 export function menuFor(role) {
   return MENU_ACCESS[role] || [];
 }
+
+
+// Route authorization is separate from navigation rendering: hiding a menu
+// item must not be the only control preventing direct hash navigation.
+export function canAccessPage(user, page) {
+  if (!user?.role || !ROLES.includes(user.role)) return false;
+  if (page === 'my_account') return true;
+  return menuFor(user.role).includes(page);
+}
