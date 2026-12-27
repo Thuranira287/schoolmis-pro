@@ -133,6 +133,68 @@ describe('core/db.js — CRUD layer', () => {
     assert.equal((await dbGet('settings', 'school:SCH-OTHER:config')).value.schoolName, 'Other School');
   });
 
+  test('backup and restore are restricted to school admins and platform super admins', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'student-backup-user',
+      role: 'student',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(() => exportAllData(), /Only a school admin or platform super admin/);
+    await assert.rejects(() => importAllData({
+      format: 'school-mis-pro-backup', version: 1, schoolId: 'SCH-BACKUP', stores: { students: [] }
+    }), /Only a school admin or platform super admin/);
+  });
+
+  test('restore reconciles archive-linked portal accounts without overriding manual deactivation', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await dbClear('students');
+    await dbClear('archived_students');
+    await dbPut('users', {
+      id: 'restore-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-active-learner',
+      active: false,
+      archivedStudent: true
+    });
+    await dbPut('users', {
+      id: 'manual-disabled-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-manual-disabled',
+      active: false,
+      archivedStudent: false
+    });
+
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'restore-active-learner',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'RESTORE-ACTIVE-1'
+        }],
+        archived_students: [{
+          id: 'restore-archived-learner',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'RESTORE-ARCHIVED-1'
+        }]
+      }
+    });
+
+    const restoredPortal = await dbGet('users', 'restore-portal-user');
+    assert.equal(restoredPortal.active, true);
+    assert.equal(restoredPortal.archivedStudent, false);
+
+    const archivedPortal = await dbGet('users', 'manual-disabled-portal-user');
+    assert.equal(archivedPortal.active, false);
+    assert.equal(archivedPortal.archivedStudent, false);
+  });
+
   test('school restore rejects cross-tenant records before writing anything', async () => {
     setCookie('mis_session', JSON.stringify({
       id: 'backup-admin',
