@@ -359,6 +359,7 @@ router.get('/conflicts', asyncHandler(async (req, res, next) => {
       throw syncError('Conflict page size must be between 1 and 100.');
     }
     const result = await withTenantContext(req.tenant, async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 88442211))', [req.tenant.schoolId]);
       const { rows } = await client.query(
         `SELECT id, store_name, record_id, base_sync_version, current_sync_version,
                 incoming_device_id, incoming_user_id, incoming_snapshot_enc,
@@ -369,18 +370,50 @@ router.get('/conflicts', asyncHandler(async (req, res, next) => {
          LIMIT $2`,
         [req.tenant.schoolId, limit]
       );
-      return rows.map(row => ({
-        id: row.id,
-        store: row.store_name,
-        recordId: row.record_id,
-        baseSyncVersion: String(row.base_sync_version),
-        currentSyncVersion: String(row.current_sync_version),
-        deviceId: row.incoming_device_id,
-        userId: row.incoming_user_id,
-        createdAt: row.created_at,
-        incoming: JSON.parse(decryptForSchool(req.tenant.schoolId, row.incoming_snapshot_enc)),
-        current: JSON.parse(decryptForSchool(req.tenant.schoolId, row.current_snapshot_enc))
-      }));
+      const conflicts = [];
+      for (const row of rows) {
+        const store = row.store_name;
+        getConfig(store);
+        const latest = await client.query(
+          `SELECT to_jsonb(t) AS snapshot, t.sync_version
+           FROM ${store} t WHERE t.id=$1 AND t.school_id=$2 LIMIT 1`,
+          [row.record_id, req.tenant.schoolId]
+        );
+        let currentSnapshot = latest.rows[0]?.snapshot ?? null;
+        let currentVersion = latest.rows[0]?.sync_version ?? null;
+        if (currentSnapshot && String(currentVersion) !== String(row.current_sync_version)) {
+          await client.query(
+            `UPDATE sync_conflicts
+             SET current_sync_version=$3, current_snapshot_enc=$4
+             WHERE id=$1 AND school_id=$2 AND status='pending'`,
+            [row.id, req.tenant.schoolId, String(currentVersion),
+              encryptForSchool(req.tenant.schoolId, JSON.stringify(currentSnapshot))]
+          );
+        } else if (currentSnapshot) {
+          currentSnapshot = JSON.parse(decryptForSchool(req.tenant.schoolId, row.current_snapshot_enc));
+        }
+        if (store === 'payments' && currentSnapshot) {
+          currentSnapshot.amount = Number(decryptForSchool(req.tenant.schoolId, currentSnapshot.amount_enc));
+          currentSnapshot.reference = currentSnapshot.reference_enc
+            ? decryptForSchool(req.tenant.schoolId, currentSnapshot.reference_enc)
+            : '';
+          delete currentSnapshot.amount_enc;
+          delete currentSnapshot.reference_enc;
+        }
+        conflicts.push({
+          id: row.id,
+          store,
+          recordId: row.record_id,
+          baseSyncVersion: String(row.base_sync_version),
+          currentSyncVersion: currentVersion == null ? null : String(currentVersion),
+          deviceId: row.incoming_device_id,
+          userId: row.incoming_user_id,
+          createdAt: row.created_at,
+          incoming: JSON.parse(decryptForSchool(req.tenant.schoolId, row.incoming_snapshot_enc)),
+          current: currentSnapshot
+        });
+      }
+      return conflicts;
     });
     res.set('Cache-Control', 'no-store');
     res.json({ conflicts: result });
