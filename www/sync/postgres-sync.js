@@ -155,7 +155,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   const key = lastPullKey(storeName, user.schoolId);
   const savedCursor = localStorage.getItem(key);
   // Migrate a prior timestamp cursor on the first request after this upgrade.
-  const isRevisionCursor = savedCursor != null && /^\\d+$/.test(savedCursor);
+  const isRevisionCursor = savedCursor != null && /^\d+$/.test(savedCursor);
   let cursor = isRevisionCursor ? savedCursor : null;
   let legacySince = savedCursor && !isRevisionCursor ? savedCursor : null;
   const allRemoteRecords = [];
@@ -186,7 +186,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
 
     if (page.nextCursor != null) {
       const next = String(page.nextCursor);
-      if (!/^\\d+$/.test(next) || (cursor != null && BigInt(next) <= BigInt(cursor))) {
+      if (!/^\d+$/.test(next) || (cursor != null && BigInt(next) <= BigInt(cursor))) {
         throw new Error(`The PostgreSQL service returned a non-advancing ${storeName} sync cursor.`);
       }
       cursor = next;
