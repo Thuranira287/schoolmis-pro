@@ -1,4 +1,4 @@
-import { dbPut, dbGet, dbDelete, dbQueryByIndex, dbGetAll } from '../core/db.js';
+import { dbPut, dbGet, dbDelete, dbQueryByIndex, dbGetAll, dbTransaction, generateId } from '../core/db.js';
 import { requirePermission } from '../core/rbac.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
@@ -9,6 +9,41 @@ import { findTeacherByEmail } from './teachers.js';
 import { canMarkAttendance, teacherCoversStream, teacherCoversStudent } from '../core/class-teacher.js';
 
 const STATUSES = ['present', 'absent', 'late', 'excused'];
+
+function normalizeAttendanceDate(value) {
+  const date = String(value ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('Attendance date must use YYYY-MM-DD format.');
+  }
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error('Enter a valid calendar date for attendance.');
+  }
+  return date;
+}
+
+async function saveDailyAttendance(record) {
+  return dbTransaction('attendance', 'readwrite', (tx, done, fail) => {
+    const store = tx.objectStore('attendance');
+    const request = store.index('studentId').getAll(record.studentId);
+    request.onsuccess = () => {
+      const existing = (request.result || []).find(row =>
+        row.schoolId === record.schoolId && row.date === record.date
+      );
+      const now = new Date().toISOString();
+      const saved = {
+        ...record,
+        id: existing?.id || generateId(),
+        createdAt: existing?.createdAt || now,
+        updatedAt: now
+      };
+      const write = store.put(saved);
+      write.onsuccess = () => done(saved);
+      write.onerror = () => fail(write.error);
+    };
+    request.onerror = () => fail(request.error);
+  });
+}
 
 async function assertTeacherMayMarkClass(user, student) {
   if (!user || user.role !== 'teacher') return;
@@ -38,26 +73,23 @@ export async function markAttendance(user, { studentId, date, status, note }) {
     throw new Error('Only school admins and class teachers may mark student attendance.');
   }
   if (!STATUSES.includes(status)) throw new Error(`Status must be one of: ${STATUSES.join(', ')}`);
+  const attendanceDate = normalizeAttendanceDate(date);
 
   const student = await dbGet('students', studentId);
   if (!student) throw new Error('Student not found.');
   assertSameSchool(student, user);
   await assertTeacherMayMarkClass(user, student);
 
-  const existingForDay = (await dbQueryByIndex('attendance', 'studentId', studentId))
-    .find(a => a.date === date);
-
   const record = scopeToSchool({
-    id: existingForDay?.id,
+    schoolId: student.schoolId,
     studentId,
-    date: sanitize(date),
+    date: attendanceDate,
     status,
     note: sanitize(note || ''),
     recordedBy: user.id
   }, user);
-  if (user.role === 'super_admin') record.schoolId = student.schoolId;
 
-  const saved = await dbPut('attendance', record);
+  const saved = await saveDailyAttendance(record);
   await writeAuditLog(user.id, 'attendance_marked', { studentId, date, status });
   return saved;
 }
