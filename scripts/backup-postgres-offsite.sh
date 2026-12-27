@@ -104,12 +104,110 @@ manifest = {
 }
 with open(os.environ["MANIFEST_PATH"], "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, sort_keys=True)
-    f.write("\n")
+    f.write("\\n")
 PY
 
+# Use S3 API object operations directly. Do not call ListBuckets, HeadBucket,
+# ListObjects, or ListMultipartUploads: the bucket-restricted B2 key has
+# listAllBucketNames disabled by design. Multipart uploads use only create,
+# upload-part, complete, and (on failure) abort operations.
+upload_s3_object() {
+  local source_file="$1"
+  local object_key="$2"
+  local content_type="$3"
+  export UPLOAD_SOURCE_FILE="$source_file"
+  export UPLOAD_OBJECT_KEY="$object_key"
+  export UPLOAD_CONTENT_TYPE="$content_type"
+  python3 <<'PY'
+import json, math, os, subprocess, sys, tempfile
+from pathlib import Path
+
+endpoint = os.environ["BACKUP_S3_ENDPOINT"]
+region = os.environ["BACKUP_S3_REGION"]
+bucket = os.environ["BACKUP_S3_BUCKET"]
+key = os.environ["UPLOAD_OBJECT_KEY"]
+source = Path(os.environ["UPLOAD_SOURCE_FILE"])
+content_type = os.environ["UPLOAD_CONTENT_TYPE"]
+size = source.stat().st_size
+threshold = int(os.environ.get("BACKUP_S3_MULTIPART_THRESHOLD_BYTES", str(5 * 1024**3)))
+part_size = int(os.environ.get("BACKUP_S3_MULTIPART_PART_SIZE_BYTES", str(128 * 1024**2)))
+part_size = max(part_size, 5 * 1024**2)
+part_size = math.ceil(part_size / (1024**2)) * (1024**2)
+if threshold < 1 or part_size < 5 * 1024**2:
+    raise SystemExit("Invalid S3 multipart configuration")
+
+base = ["aws", "s3api"]
+common = ["--endpoint-url", endpoint, "--region", region, "--no-cli-pager", "--output", "json"]
+
+def call(args):
+    result = subprocess.run(base + args + common, text=True, capture_output=True)
+    if result.returncode:
+        # Never echo command arguments or environment credentials.
+        sys.stderr.write("Backblaze S3 object operation failed (AWS CLI exit "
+                         + str(result.returncode) + "). Check the action log's "
+                         "sanitized provider error and key capabilities.\\n")
+        raise RuntimeError("S3 operation failed")
+    return result.stdout
+
+if size <= threshold:
+    call(["put-object", "--bucket", bucket, "--key", key,
+          "--body", str(source), "--content-type", content_type])
+    print("Uploaded object using S3 PutObject.")
+    raise SystemExit(0)
+
+part_count = math.ceil(size / part_size)
+if part_count > 10000:
+    part_size = math.ceil(size / 10000 / (1024**2)) * (1024**2)
+    part_count = math.ceil(size / part_size)
+if part_count > 10000 or part_size > 5 * 1024**3:
+    raise SystemExit("Encrypted backup exceeds supported multipart object limits")
+
+created = json.loads(call(["create-multipart-upload", "--bucket", bucket,
+                           "--key", key, "--content-type", content_type]))
+upload_id = created["UploadId"]
+parts = []
+try:
+    with tempfile.TemporaryDirectory(prefix="schoolmis-b2-part-") as tmp:
+        with source.open("rb") as src:
+            for number in range(1, part_count + 1):
+                part_path = Path(tmp) / ("part-%05d" % number)
+                remaining = min(part_size, size - (number - 1) * part_size)
+                with part_path.open("wb") as out:
+                    while remaining:
+                        chunk = src.read(min(8 * 1024**2, remaining))
+                        if not chunk:
+                            raise RuntimeError("Unexpected end of encrypted backup")
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                uploaded = json.loads(call([
+                    "upload-part", "--bucket", bucket, "--key", key,
+                    "--part-number", str(number), "--upload-id", upload_id,
+                    "--body", str(part_path)
+                ]))
+                parts.append({"ETag": uploaded["ETag"], "PartNumber": number})
+    completion = json.dumps({"Parts": parts}, separators=(",", ":"))
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as f:
+        f.write(completion)
+        completion_path = f.name
+    try:
+        call(["complete-multipart-upload", "--bucket", bucket, "--key", key,
+              "--upload-id", upload_id, "--multipart-upload", "file://" + completion_path])
+    finally:
+        os.unlink(completion_path)
+except Exception:
+    try:
+        call(["abort-multipart-upload", "--bucket", bucket, "--key", key,
+              "--upload-id", upload_id])
+    except Exception:
+        pass
+    raise
+print("Uploaded object using S3 multipart operations (%d parts)." % part_count)
+PY
+}
+
 echo "Uploading encrypted backup to the configured private object-storage bucket"
-aws s3 cp "$ENCRYPTED_DUMP" "s3://$BACKUP_S3_BUCKET/$OBJECT_KEY" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" --content-type application/octet-stream --only-show-errors
-aws s3 cp "$MANIFEST" "s3://$BACKUP_S3_BUCKET/$MANIFEST_KEY" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" --content-type application/json --only-show-errors
+upload_s3_object "$ENCRYPTED_DUMP" "$OBJECT_KEY" "application/octet-stream"
+upload_s3_object "$MANIFEST" "$MANIFEST_KEY" "application/json"
 
 echo "Encrypted backup and manifest uploaded."
 echo "Backup object: s3://$BACKUP_S3_BUCKET/$OBJECT_KEY"
