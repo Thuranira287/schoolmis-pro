@@ -1,5 +1,5 @@
-import { dbPut, dbGet, dbDelete, dbGetAllForSchool, dbGetAll, dbTransaction } from '../core/db.js';
-import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
+import { dbPut, dbGet, dbGetAllForSchool, dbGetAll, dbTransaction } from '../core/db.js';
+import { assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
 import { requirePermission } from '../core/rbac.js';
 import { levelForGrade } from '../core/curriculum.js';
@@ -94,15 +94,6 @@ export async function archiveStudentsByGrade(user, { grade, stream = "", reason 
   }
   await writeAuditLog(user.id, "students_archived", { grade, stream, reason, count: archived.length });
   return archived;
-}
-
-async function dbQueryUsers(schoolId) {
-  try {
-    const { dbQueryByIndex } = await import("../core/db.js");
-    return await dbQueryByIndex("users", "schoolId", schoolId);
-  } catch {
-    return [];
-  }
 }
 
 export async function listArchivedStudents(user, { grade = "", stream = "" } = {}) {
