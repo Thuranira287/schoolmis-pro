@@ -549,6 +549,7 @@ export async function importAllData(json, requestedSchoolId = null) {
   const targetStoreSet = new Set(storeNames);
   if (storeNames.includes('students')) targetStoreSet.add('archived_students');
   if (storeNames.includes('archived_students')) targetStoreSet.add('students');
+  if (storeNames.includes('students') || storeNames.includes('archived_students')) targetStoreSet.add('users');
   const targetStores = [...targetStoreSet];
   return dbTransaction(targetStores, 'readwrite', (tx, done, fail) => {
     let remaining = total;
@@ -609,7 +610,27 @@ export async function importAllData(json, requestedSchoolId = null) {
 
             store.put(record);
             counterpart.delete(key);
-            complete();
+
+            // Keep the linked portal account consistent with the learner's
+            // restored archive state without reactivating accounts that were
+            // independently disabled by an administrator.
+            const usersRequest = tx.objectStore('users').index('schoolId').getAll(schoolId);
+            usersRequest.onsuccess = () => {
+              for (const portalUser of usersRequest.result || []) {
+                if (String(portalUser.studentId || '') !== String(key)) continue;
+                if (storeName === 'archived_students') {
+                  portalUser.active = false;
+                  portalUser.archivedStudent = true;
+                  tx.objectStore('users').put(portalUser);
+                } else if (portalUser.archivedStudent === true) {
+                  portalUser.active = true;
+                  portalUser.archivedStudent = false;
+                  tx.objectStore('users').put(portalUser);
+                }
+              }
+              complete();
+            };
+            usersRequest.onerror = () => fail(usersRequest.error || new Error('Unable to reconcile the learner portal account during restore.'));
           };
           existingRequest.onsuccess = () => { existing = existingRequest.result; finalize(); };
           counterpartRequest.onsuccess = () => { opposite = counterpartRequest.result; finalize(); };
