@@ -8,6 +8,7 @@ import {
 
 import { renderSchoolSubscription } from './school-subscription.js';
 import { renderSchoolBackupTools } from '../components/school-backup.js';
+import { renderSyncConflictReview } from '../components/sync-conflict-review.js';
 
 import {
   submitSubscriptionPayment,
@@ -86,6 +87,7 @@ export async function renderSchoolSettingsPage(user) {
     }
   );
 
+  renderSyncConflictReview(page, user);
   renderSchoolBackupTools(page, user, user.schoolId);
 
   return page;
