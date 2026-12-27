@@ -79,3 +79,131 @@ test('a failed serialized sync releases the lock for a later retry', async () =>
   const retried = await runSerializedSync(async () => 'recovered');
   assert.equal(retried, 'recovered');
 });
+
+test('a partial outbound failure is safe to retry across three independently edited devices', async () => {
+  const cloud = new Map();
+  const deviceSnapshots = [
+    { id: 'device-a', rows: [{ id: 'learner-a', updatedAt: '2026-12-27T08:00:00.000Z', value: 'A1' }] },
+    { id: 'device-b', rows: [{ id: 'learner-b', updatedAt: '2026-12-27T08:05:00.000Z', value: 'B1' }] },
+    { id: 'device-c', rows: [{ id: 'learner-c', updatedAt: '2026-12-27T08:10:00.000Z', value: 'C1' }] }
+  ];
+  let failOnce = true;
+  const attempts = [];
+
+  const push = async (_store, rows) => {
+    for (const row of rows) {
+      attempts.push(row.id);
+      if (row.id === 'learner-b' && failOnce) {
+        failOnce = false;
+        throw new Error('simulated connection drop');
+      }
+      const previous = cloud.get(row.id);
+      if (!previous || row.updatedAt > previous.updatedAt) cloud.set(row.id, structuredClone(row));
+    }
+    return { synced: rows.length };
+  };
+
+  const run = async () => {
+    for (const device of deviceSnapshots) {
+      await runSyncPhases(
+        ['students'],
+        { students: device.rows },
+        push,
+        async () => {}
+      );
+    }
+  };
+
+  // Device A commits; B fails; C has not yet started. Re-running the
+  // durable snapshots must safely replay A and then complete B and C.
+  await assert.rejects(run(), /simulated connection drop/);
+  assert.equal(cloud.has('learner-a'), true);
+  assert.equal(cloud.has('learner-b'), false);
+  assert.equal(cloud.has('learner-c'), false);
+
+  await run();
+  assert.deepEqual([...cloud.keys()].sort(), ['learner-a', 'learner-b', 'learner-c']);
+  assert.equal(cloud.get('learner-a').value, 'A1');
+  assert.ok(attempts.filter(id => id === 'learner-a').length >= 2);
+});
+
+test('a failed inbound store does not advance its checkpoint and retry replays all pulls', async () => {
+  const cursors = new Map([['students', '2026-09-01T00:00:00.000Z']]);
+  const events = [];
+  let failAttendanceOnce = true;
+
+  const pull = async store => {
+    events.push(`pull:${store}`);
+    if (store === 'attendance' && failAttendanceOnce) {
+      failAttendanceOnce = false;
+      throw new Error('simulated pull timeout');
+    }
+    // A cursor is committed only after that store's complete response is
+    // received and applied successfully.
+    cursors.set(store, '2026-12-27T12:00:00.000Z');
+  };
+  const push = async () => ({ synced: 0 });
+
+  await assert.rejects(
+    runSyncPhases(['students', 'marks', 'attendance'], {}, push, pull),
+    /simulated pull timeout/
+  );
+  assert.equal(cursors.get('students'), '2026-12-27T12:00:00.000Z');
+  assert.equal(cursors.get('marks'), '2026-12-27T12:00:00.000Z');
+  assert.equal(cursors.has('attendance'), false);
+
+  events.length = 0;
+  await runSyncPhases(['students', 'marks', 'attendance'], {}, push, pull);
+  assert.deepEqual(events, ['pull:students', 'pull:marks', 'pull:attendance']);
+  assert.equal(cursors.get('attendance'), '2026-12-27T12:00:00.000Z');
+});
+
+test('a long-offline device converges after other devices create and update records', async () => {
+  const oldLocal = [
+    { id: 'learner-1', updatedAt: '2026-09-01T09:00:00.000Z', value: 'old local copy' },
+    { id: 'learner-2', updatedAt: '2026-09-01T09:00:00.000Z', value: 'unchanged local copy' }
+  ];
+  const cloud = [
+    { id: 'learner-1', _syncedAt: '2026-12-20T10:00:00.000Z', value: 'updated on device B' },
+    { id: 'learner-2', _syncedAt: '2026-12-21T10:00:00.000Z', value: 'updated on device C' },
+    { id: 'learner-3', _syncedAt: '2026-12-22T10:00:00.000Z', value: 'created while device A was offline' }
+  ];
+  const localById = new Map(oldLocal.map(row => [row.id, row]));
+
+  for (const remote of cloud) {
+    const local = localById.get(remote.id);
+    if (shouldAcceptPostgresRemote(local, remote)) {
+      localById.set(remote.id, { ...remote, updatedAt: remote._syncedAt });
+    }
+  }
+
+  assert.equal(localById.get('learner-1').value, 'updated on device B');
+  assert.equal(localById.get('learner-2').value, 'updated on device C');
+  assert.equal(localById.get('learner-3').value, 'created while device A was offline');
+  assert.equal(localById.size, 3);
+});
+
+test('an offline device accepts a newer archive transition and does not resurrect its stale active copy', () => {
+  const staleActive = {
+    id: 'learner-archive-1',
+    updatedAt: '2026-09-01T09:00:00.000Z',
+    value: 'active'
+  };
+  const remoteArchive = {
+    id: 'learner-archive-1',
+    _syncedAt: '2026-12-20T10:00:00.000Z',
+    archivedAt: '2026-12-20T09:55:00.000Z',
+    value: 'archived'
+  };
+
+  assert.equal(shouldAcceptPostgresRemote(staleActive, remoteArchive), true);
+  const active = new Map([[staleActive.id, staleActive]]);
+  const archived = new Map();
+  if (shouldAcceptPostgresRemote(active.get(remoteArchive.id), remoteArchive)) {
+    active.delete(remoteArchive.id);
+    archived.set(remoteArchive.id, remoteArchive);
+  }
+
+  assert.equal(active.has(remoteArchive.id), false);
+  assert.equal(archived.get(remoteArchive.id).value, 'archived');
+});
