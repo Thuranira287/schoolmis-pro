@@ -450,7 +450,7 @@ router.post('/conflicts/:id/resolve', asyncHandler(async (req, res, next) => {
             }
             return chosen[key] ?? null;
           });
-          const assignments = clientKeys.map((key, index) => `${config.columns[key]}=${index + 3}`);
+          const assignments = clientKeys.map((key, index) => `${config.columns[key]}=$${index + 3}`);
           assignments.push('synced_at=clock_timestamp()');
           await client.query(
             `UPDATE ${store} SET ${assignments.join(', ')}
