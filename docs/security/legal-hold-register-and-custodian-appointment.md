@@ -1,31 +1,31 @@
 # Legal Hold Register and Custodian Appointment Record
 
 **System:** School MIS Pro  
-**Register status:** BLOCKED — Legal/Compliance custodian not yet appointed; hold status unknown  
+**Register status:** Interim custodian designated by project owner; formal appointment instrument and initial hold attestation pending  
 **Last reviewed:** 2026-12-27
 
 ## 1. Purpose and authority
 
 This register records preservation instructions that may suspend ordinary deletion, anonymisation, archive-disposition, or retention-expiry activity for specified information. It is the authoritative operational index for legal, regulatory, contractual, litigation, investigation, and other formally authorised preservation holds affecting School MIS Pro.
 
-A blank register does **not** mean there are no legal holds. Until an authorised custodian completes and signs the initial review, hold status is **UNKNOWN — NOT ATTESTED**.
+A blank register does **not** mean there are no legal holds. Until the interim custodian completes and signs the initial review, hold status is **UNKNOWN — NOT ATTESTED**.
 
-This document does not appoint a person by itself. The organisation's authorised management or governing authority must make and record the appointment below.
+The project owner has designated themselves to act as the **interim Legal/Compliance custodian for now**, effective 2026-12-27. This is an operational interim designation recorded at the owner's instruction; it is not represented as a board, employer, or other formal legal appointment. The owner's full legal name, confirmed organisational title, scope of delegated authority, and any required management ratification or appointment instrument remain to be recorded. The interim custodian must not release legal holds or make legal determinations beyond their actual authority; uncertain matters must be escalated to qualified counsel or the competent authority.
 
 ## 2. Legal/Compliance custodian appointment
 
 | Appointment field | Required record |
 |---|---|
-| Appointing authority (name and title) | PENDING |
-| Appointee full name | PENDING — must be supplied and accepted |
-| Official role / department | Legal / Compliance — confirm actual role |
+| Designating authority | Project owner — self-designated interim arrangement, as instructed by owner |
+| Interim custodian | Project owner (user) — acting for now; full legal name to be confirmed |
+| Official role / department | Interim Legal/Compliance custodian; underlying organisational title to be confirmed |
 | Work contact / escalation channel | PENDING — use official contact details; do not publish personal contact data |
-| Appointment effective date | PENDING |
-| Delegated authority and limits | PENDING — define who can issue, vary, release, and approve holds |
+| Interim designation effective date | 2026-12-27 |
+| Delegated authority and limits | Limited to maintaining the register, coordinating preservation, and escalating matters; formal legal authority and release powers not established |
 | Alternate / deputy custodian | PENDING |
-| Appointment instrument / resolution reference | PENDING |
-| Appointee acknowledgement and date | PENDING |
-| Management approval and date | PENDING |
+| Formal appointment instrument / ratification | PENDING — obtain if required by the organisation's governance arrangements |
+| Custodian acknowledgement | User instruction in conversation, 2026-12-27; formal acknowledgement record pending |
+| Management approval / ratification | PENDING |
 
 ### Minimum custodian responsibilities
 
@@ -55,7 +55,7 @@ Create a distinct row for each matter/hold. If a hold applies to multiple school
 
 ## 4. Initial attestation and recurring review
 
-The appointed custodian must complete and sign an initial review after appointment:
+The interim custodian must complete and sign an initial review; this remains pending:
 
 - Review all notices, requests, disputes, investigations, claims, and preservation instructions held by the organisation and relevant service providers.
 - Confirm each active hold's scope, start date, issuing authority, required preservation, review date, and release conditions.
@@ -88,4 +88,4 @@ The appointed custodian must complete and sign an initial review after appointme
 
 ## 6. Change log
 
-- 2026-12-27 — Initial register and appointment record created. No person has been appointed by this document. No initial legal-hold search or attestation has been completed.
+- 2026-12-27 — Project owner designated themselves as interim Legal/Compliance custodian for now. Full legal name, organisational title, formal authority/ratification, and initial legal-hold search/attestation remain pending.
