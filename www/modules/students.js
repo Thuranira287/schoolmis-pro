@@ -1,4 +1,4 @@
-import { dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransaction, generateId } from '../core/db.js';
+import { dbPut, dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransaction, generateId } from '../core/db.js';
 import { requirePermission } from '../core/rbac.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
@@ -328,7 +328,10 @@ export async function updateStudent(user, id, changes) {
   }
 
   merged.updatedAt = new Date().toISOString();
-  const saved = await saveStudentWithUniqueIdentity(merged, { update: true });
+  const identityChanged = changes.admNo !== undefined || changes.knecNumber !== undefined;
+  const saved = identityChanged
+    ? await saveStudentWithUniqueIdentity(merged, { update: true })
+    : await dbPut('students', merged);
   await writeAuditLog(user.id, 'student_updated', { studentId: id, changes: Object.keys(changes) });
   return saved;
 }
