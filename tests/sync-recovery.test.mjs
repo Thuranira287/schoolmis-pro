@@ -19,6 +19,27 @@ test('sync completes every outbound store before beginning any inbound pull', as
   ]);
 });
 
+
+test('a detected edit conflict halts all pulls and leaves the inbound phase untouched', async () => {
+  const events = [];
+  const result = await runSyncPhases(
+    ['students', 'marks', 'attendance'],
+    { students: [{ id: 's1' }], marks: [{ id: 'm1' }], attendance: [] },
+    async store => {
+      events.push(`push:${store}`);
+      return store === 'marks'
+        ? { synced: 0, conflicts: [{ id: 'conflict-1', store: 'marks' }] }
+        : { synced: 1, conflicts: [] };
+    },
+    async store => { events.push(`pull:${store}`); }
+  );
+  assert.deepEqual(result, {
+    totalPushed: 2,
+    conflicts: [{ id: 'conflict-1', store: 'marks' }]
+  });
+  assert.deepEqual(events, ['push:students', 'push:marks', 'push:attendance']);
+});
+
 test('a failed outbound store stops the cycle before pulls so local records remain retryable', async () => {
   const events = [];
   await assert.rejects(() => runSyncPhases(
