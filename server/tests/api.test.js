@@ -906,4 +906,65 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(login.status, 200);
   });
+
+  test('stale base revisions are quarantined as reviewable sync conflicts', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID();
+    const baseTime = Date.now() - 30_000;
+    const make = (score, remarks, updatedAt, baseVersion) => ({
+      id, studentId: studentAId, subject: 'Mathematics', score, grade: 'ME',
+      term: 'Explicit conflict review', remarks, updatedAt,
+      ...(baseVersion == null ? {} : { _syncVersion: String(baseVersion) })
+    });
+
+    const initial = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make(60, 'Initial version', new Date(baseTime).toISOString(), null)] });
+    assert.equal(initial.status, 200, JSON.stringify(initial.body));
+    assert.equal(initial.body.synced, 1);
+
+    const pulled = await request(app)
+      .get('/sync/pull/marks?limit=200')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
+    const base = pulled.body.records.find(row => row.id === id);
+    assert.ok(base?.sync_version, 'initial cloud record must expose a server revision');
+
+    const firstEdit = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make(75, 'Device A edit', new Date(baseTime + 1000).toISOString(), base.sync_version)] });
+    assert.equal(firstEdit.status, 200, JSON.stringify(firstEdit.body));
+    assert.equal(firstEdit.body.synced, 1);
+    assert.deepEqual(firstEdit.body.conflicts, []);
+
+    const concurrentEdit = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [make(92, 'Device B competing edit', new Date(baseTime + 2000).toISOString(), base.sync_version)] });
+    assert.equal(concurrentEdit.status, 200, JSON.stringify(concurrentEdit.body));
+    assert.equal(concurrentEdit.body.synced, 0);
+    assert.equal(concurrentEdit.body.conflicts.length, 1);
+    assert.equal(concurrentEdit.body.conflicts[0].recordId, id);
+
+    const stored = await withSuperAdminContext(client => client.query(
+      'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
+      [id, SCHOOL_A]
+    ));
+    assert.equal(Number(stored.rows[0].score), 75);
+    assert.equal(stored.rows[0].remarks, 'Device A edit');
+
+    const review = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(review.status, 200, JSON.stringify(review.body));
+    const conflict = review.body.conflicts.find(item => item.recordId === id);
+    assert.ok(conflict, 'administrator must be able to review the pending conflict');
+    assert.equal(conflict.store, 'marks');
+    assert.equal(conflict.baseSyncVersion, String(base.sync_version));
+    assert.equal(conflict.incoming.remarks, 'Device B competing edit');
+    assert.equal(conflict.current.remarks, 'Device A edit');
+  });
+
 });
