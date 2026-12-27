@@ -57,7 +57,7 @@ async function prepareRemoteRecord(storeName, remote, schoolId) {
 
   if (storeName === 'payments') {
     const amount = Number(remote.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
       throw new Error('The cloud returned a payment with an invalid amount.');
     }
     normalized.amountEnc = await encryptForSchool(schoolId, String(amount));
@@ -112,11 +112,15 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   const remoteRecords = await apiFetch(
     `/sync/pull/${storeName}${since ? `?since=${encodeURIComponent(since)}` : ''}`
   );
+  if (!Array.isArray(remoteRecords)) {
+    throw new Error(`The PostgreSQL service returned an invalid ${storeName} sync response.`);
+  }
 
   let latestSyncedAt = since;
   const accepted = [];
   for (const remote of remoteRecords) {
     const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
+    assertPostgresCompatibleIds(storeName, [normalized]);
     const local = await dbGet(storeName, normalized.id);
     if (shouldAcceptPostgresRemote(local, normalized)) accepted.push(normalized);
     const stamp = normalized._syncedAt;
