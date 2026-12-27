@@ -79,6 +79,7 @@ export async function archiveStudentsByGrade(user, { grade, stream = "", reason 
     const record = {
       ...student,
       archivedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       archiveReason: reason,
       archiveNote: note || "",
       archivedBy: user.id
@@ -131,7 +132,11 @@ export async function restoreArchivedStudent(user, archivedId) {
   if ((results || []).some(s => String(s.admNo) === String(live.admNo) && s.schoolId === live.schoolId)) {
     throw new Error(`Admission ${live.admNo} is already active. Change the active learner first.`);
   }
-  const restored = { ...live, restoredAt: new Date().toISOString() };
+  const restored = {
+    ...live,
+    restoredAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
   await moveLearnerBetweenStores({
     fromStore: "archived_students",
     toStore: "students",
