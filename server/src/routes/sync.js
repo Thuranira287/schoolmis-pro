@@ -277,7 +277,7 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PULL_PAGE_SIZE) {
       throw syncError(`Pull page size must be between 1 and ${MAX_PULL_PAGE_SIZE}.`);
     }
-    if (cursor != null && (!/^\\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
+    if (cursor != null && (!/^\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
       throw syncError('Invalid sync revision cursor.');
     }
     if (cursor == null && since && !Number.isFinite(new Date(since).getTime())) {
@@ -376,7 +376,7 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PULL_PAGE_SIZE) {
       throw syncError(`Pull page size must be between 1 and ${MAX_PULL_PAGE_SIZE}.`);
     }
-    if (cursor != null && (!/^\\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
+    if (cursor != null && (!/^\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
       throw syncError('Invalid sync revision cursor.');
     }
     if (cursor == null && since && !Number.isFinite(new Date(since).getTime())) {
@@ -406,7 +406,7 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
     const records = store === 'payments'
       ? page.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
       : page;
-    const nextCursor = page.length ? String(page[page.length - 1].sync_version) : (cursor == null ? null : String(cursor));
+    const nextCursor = page.length ? String(page[page.length - 1].sync_version) : null;
     res.json({ records, nextCursor, hasMore: page.length === pageSize, pageSize });
   });
 }));
