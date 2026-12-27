@@ -61,6 +61,37 @@ describe('Atomic learner archive and restore transitions', () => {
     assert.equal(portal.archivedStudent, false);
   });
 
+  test('restoring a learner does not reactivate a portal account that was disabled before archiving', async () => {
+    await dbPut('students', {
+      id: 'archive-student-manually-disabled',
+      schoolId: user.schoolId,
+      admNo: 'ARC-MANUAL-001',
+      firstName: 'Manually',
+      lastName: 'Disabled',
+      grade: 11,
+      class: '11 East'
+    });
+    await dbPut('users', {
+      id: 'archive-manual-portal-user',
+      schoolId: user.schoolId,
+      studentId: 'archive-student-manually-disabled',
+      email: 'manual.disabled@example.test',
+      active: false,
+      archivedStudent: false
+    });
+
+    await archiveStudentsByGrade(user, { grade: 11, stream: '11 East' });
+    const archivedPortal = await dbGet('users', 'archive-manual-portal-user');
+    assert.equal(archivedPortal.active, false);
+    assert.equal(archivedPortal.archivedPortalWasActive, false);
+
+    await restoreArchivedStudent(user, 'archive-student-manually-disabled');
+    const restoredPortal = await dbGet('users', 'archive-manual-portal-user');
+    assert.equal(restoredPortal.active, false);
+    assert.equal(restoredPortal.archivedStudent, false);
+    assert.equal(Object.hasOwn(restoredPortal, 'archivedPortalWasActive'), false);
+  });
+
   test('restore refuses an admission number already used by another active learner', async () => {
     await archiveStudentsByGrade(user, { grade: 12, stream: '12 East' });
     await dbPut('students', {
