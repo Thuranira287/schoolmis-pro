@@ -4,14 +4,18 @@ on:
   pull_request:
     paths:
       - "scripts/backup-postgres-offsite.sh"
+      - "scripts/preflight-backup-postgres-connection.sh"
       - "tests/backup-postgres-offsite.test.js"
+      - "tests/preflight-backup-postgres-connection.test.js"
       - ".github/workflows/offsite-backup-script-ci.yml"
   push:
     branches:
       - v2-19-development
     paths:
       - "scripts/backup-postgres-offsite.sh"
+      - "scripts/preflight-backup-postgres-connection.sh"
       - "tests/backup-postgres-offsite.test.js"
+      - "tests/preflight-backup-postgres-connection.test.js"
       - ".github/workflows/offsite-backup-script-ci.yml"
 
 permissions:
@@ -28,6 +32,10 @@ jobs:
         with:
           node-version: 22
       - name: Check Bash syntax
-        run: bash -n scripts/backup-postgres-offsite.sh
+        run: |
+          bash -n scripts/backup-postgres-offsite.sh
+          bash -n scripts/preflight-backup-postgres-connection.sh
       - name: Run isolated backup tests
-        run: node --test tests/backup-postgres-offsite.test.js
+        run: |
+          node --test tests/backup-postgres-offsite.test.js
+          node --test tests/preflight-backup-postgres-connection.test.js
