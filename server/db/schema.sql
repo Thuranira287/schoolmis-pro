@@ -455,3 +455,17 @@ ALTER TABLE quiz_attempts FORCE ROW LEVEL SECURITY;
 CREATE POLICY quiz_attempts_tenant ON quiz_attempts
   USING (school_id = current_setting('app.current_school_id', true) OR current_setting('app.is_super_admin', true)::boolean = true)
   WITH CHECK (school_id = current_setting('app.current_school_id', true) OR current_setting('app.is_super_admin', true)::boolean = true);
+
+-- Tenant-scoped indexes keep keyset page reads bounded as school data grows.
+CREATE INDEX IF NOT EXISTS idx_sync_students_school_version ON public.students (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_teachers_school_version ON public.teachers (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_marks_school_version ON public.marks (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_attendance_school_version ON public.attendance (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_teacher_att_school_version ON public.teacher_attendance (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_payments_school_version ON public.payments (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_guardians_school_version ON public.guardians (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_notices_school_version ON public.staff_notices (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_archived_students_school_version ON public.archived_students (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_revision_materials_school_version ON public.revision_materials (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_quizzes_school_version ON public.quizzes (school_id, sync_version);
+CREATE INDEX IF NOT EXISTS idx_sync_quiz_attempts_school_version ON public.quiz_attempts (school_id, sync_version);
