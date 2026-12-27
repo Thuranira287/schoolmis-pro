@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROLES, PERMISSIONS, MENU_ACCESS, hasPermission, menuFor } from '../www/core/permissions-matrix.js';
+import { ROLES, PERMISSIONS, MENU_ACCESS, hasPermission, menuFor, canAccessPage } from '../www/core/permissions-matrix.js';
 
 test('every declared application role has an explicit permission and menu definition', () => {
   assert.deepEqual(Object.keys(PERMISSIONS).sort(), [...ROLES].sort());
@@ -68,4 +68,16 @@ test('student permissions are read-only and unknown guardian role fails closed',
   assert.equal(hasPermission({ role: 'guardian' }, 'students', 'view'), false);
   assert.deepEqual(menuFor('guardian'), []);
   assert.equal(hasPermission(null, 'students', 'view'), false);
+});
+
+
+test('direct route access follows the same role matrix as navigation menus', () => {
+  for (const role of ROLES) {
+    const user = { role };
+    for (const page of ['dashboard', 'settings', 'schools', 'payments', 'archive', 'my_account']) {
+      assert.equal(canAccessPage(user, page), page === 'my_account' || menuFor(role).includes(page), `${role}.${page}`);
+    }
+  }
+  assert.equal(canAccessPage({ role: 'guardian' }, 'dashboard'), false);
+  assert.equal(canAccessPage(null, 'dashboard'), false);
 });
