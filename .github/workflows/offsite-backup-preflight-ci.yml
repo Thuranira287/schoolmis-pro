@@ -1,5 +1,7 @@
 name: Off-site backup preflight CI
 
+# CI is intentionally scoped to v2-19-development; master is not an integration target.
+
 on:
   pull_request:
     branches: [v2-19-development]
