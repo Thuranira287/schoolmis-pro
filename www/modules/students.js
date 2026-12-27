@@ -215,6 +215,9 @@ export async function getStudent(user, id) {
     }
   }
   assertSameSchool(student, user);
+  if (user.role === 'teacher' && !(await teacherCoversStream(user, student.class, student.grade))) {
+    throw new Error('Teachers may only view learners in their assigned Grade/Stream groups.');
+  }
   return student;
 }
 
@@ -236,6 +239,12 @@ export async function listStudents(user, { search = '', grade = null, cls = null
     students = schoolId ? await dbGetAllForSchool('students', schoolId) : await dbGetAll('students');
   } else {
     students = await dbGetAllForSchool('students', user.schoolId);
+  }
+
+  if (user.role === 'teacher') {
+    students = (await Promise.all(students.map(async student =>
+      await teacherCoversStream(user, student.class, student.grade) ? student : null
+    ))).filter(Boolean);
   }
 
   if (grade) students = students.filter(s => s.grade === grade);
@@ -371,6 +380,10 @@ export async function getStudentByAdmNo(user, admNo) {
     return matches[0] || null;
   }
   const matches = await dbQueryByIndex('students', 'schoolId_admNo', [user.schoolId, sanitize(admNo)]);
-  return matches[0] || null;
+  const learner = matches[0] || null;
+  if (learner && user.role === 'teacher' && !(await teacherCoversStream(user, learner.class, learner.grade))) {
+    throw new Error('Teachers may only view learners in their assigned Grade/Stream groups.');
+  }
+  return learner;
 }
 
