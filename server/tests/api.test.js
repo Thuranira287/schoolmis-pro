@@ -998,4 +998,48 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(canonical.rows[0].remarks, 'Device B competing edit');
   });
 
+
+  test('a stale unchanged snapshot is ignored without creating a false conflict', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID();
+    const t1 = new Date(Date.now() - 20_000).toISOString();
+    const t2 = new Date(Date.now() - 10_000).toISOString();
+    const baseRecord = {
+      id, studentId: studentAId, subject: 'English', score: 68, grade: 'ME',
+      term: 'Stale unchanged snapshot', remarks: 'unchanged copy', updatedAt: t1
+    };
+    const initial = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [baseRecord] });
+    assert.equal(initial.status, 200, JSON.stringify(initial.body));
+
+    const pulled = await request(app)
+      .get('/sync/pull/marks?limit=200')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    const base = pulled.body.records.find(row => row.id === id);
+    assert.ok(base?.sync_version);
+
+    const remoteEdit = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${principalToken}`)
+      .send({ records: [{ ...baseRecord, score: 84, remarks: 'newer cloud edit', updatedAt: t2, _syncVersion: base.sync_version, _syncDeviceId: 'device_zzzzzzzz' }] });
+    assert.equal(remoteEdit.status, 200, JSON.stringify(remoteEdit.body));
+    assert.equal(remoteEdit.body.synced, 1);
+
+    const staleReplay = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [{ ...baseRecord, _syncVersion: base.sync_version, _syncDeviceId: 'device_aaaaaaaa' }] });
+    assert.equal(staleReplay.status, 200, JSON.stringify(staleReplay.body));
+    assert.equal(staleReplay.body.synced, 0);
+    assert.deepEqual(staleReplay.body.conflicts, []);
+
+    const review = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(review.status, 200, JSON.stringify(review.body));
+    assert.equal(review.body.conflicts.some(item => item.recordId === id), false);
+  });
+
 });
