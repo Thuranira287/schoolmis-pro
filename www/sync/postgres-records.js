@@ -43,7 +43,11 @@ export function normalizeRemoteRecord(storeName, remote) {
     delete mapped.created_at;
   }
   if (Object.prototype.hasOwnProperty.call(remote, 'updated_at')) {
-    mapped.updatedAt = remote.updated_at;
+    mapped._serverUpdatedAt = remote.updated_at;
+    // synced_at is the logical edit timestamp used by conflict ordering.
+    // Keep DB bookkeeping time separate so a server insert's later updated_at
+    // value cannot make an unchanged offline copy look like a new edit.
+    mapped.updatedAt = remote.synced_at ?? remote.updated_at;
     delete mapped.updated_at;
   }
   mapped._syncedAt = remote.synced_at ?? remote._syncedAt ?? null;
