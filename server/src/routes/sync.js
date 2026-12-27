@@ -213,7 +213,106 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           }
 
           const values = [record.id, schoolId, ...clientKeys.map(k => { if (k !== 'knecNumber') return record[k] ?? null; const value = record[k] ? String(record[k]).trim().toUpperCase() : null; if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) { const err = new Error('Invalid KNEC assessment number.'); err.statusCode = 400; throw err; } return value; }), incomingTime, deviceId];
-          const placeholders = values.map((_, i) => `${i + 1}`);
+          const placeholders = values.map((_, i) => '
+          const insertColumns = [...dbCols, 'sync_version', 'sync_device_id'];
+          const insertValues = [...placeholders.slice(0, -1), "nextval('public.sync_version_seq')", placeholders.at(-1)];
+          const updateSet = dbCols.slice(1, -1).map(col => `${col} = EXCLUDED.${col}`).join(', ');
+          const result = await client.query(
+            `INSERT INTO ${store} (${insertColumns.join(', ')}) VALUES (${insertValues.join(', ')})
+             ON CONFLICT (id) DO UPDATE SET ${updateSet}, synced_at = EXCLUDED.synced_at,
+               sync_version = nextval('public.sync_version_seq'), sync_device_id = EXCLUDED.sync_device_id
+             WHERE ${store}.school_id = EXCLUDED.school_id AND
+               (${store}.synced_at IS NULL OR
+                (${store}.synced_at, COALESCE(${store}.sync_device_id, '')) <
+                (EXCLUDED.synced_at, EXCLUDED.sync_device_id))`,
+            values
+          );
+          count += result.rowCount;
+
+          // Active and archived learner rows represent one logical learner.
+          // The server transaction must move the row between the two tables,
+          // never leave both copies active in parallel.
+          if (result.rowCount > 0 && store === 'students') {
+            // Restore the active listing but retain the canonical students row
+            // because marks, attendance and payments reference it by foreign key.
+            await client.query(
+              'DELETE FROM archived_students WHERE id = $1 AND school_id = $2',
+              [record.id, schoolId]
+            );
+            await client.query(
+              "UPDATE users SET active = true WHERE student_id = $1 AND school_id = $2 AND role = 'student'",
+              [record.id, schoolId]
+            );
+          } else if (result.rowCount > 0 && store === 'archived_students') {
+            // Keep the students parent row for historical FK integrity. The
+            // archive table controls active visibility; disable the portal login.
+            await client.query(
+              "UPDATE users SET active = false WHERE student_id = $1 AND school_id = $2 AND role = 'student'",
+              [record.id, schoolId]
+            );
+          }
+        }
+      }
+      if (count) {
+        await client.query('INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1,$2,$3,$4)',
+          [schoolId, req.user.id, 'sync_push', JSON.stringify({ store, count })]);
+      }
+      return count;
+    });
+
+    res.json({ synced });
+  });
+}));
+
+// PULL: bounded keyset pagination ordered by server-issued sync_version.
+router.get('/pull/:store', asyncHandler(async (req, res, next) => {
+  const { store } = req.params;
+  const config = getConfig(store);
+  return requirePermission(config.resource, 'view')(req, res, async () => {
+    if (req.tenant.isSuperAdmin || !req.tenant.schoolId) {
+      throw syncError('Cloud sync is available only to an authenticated school account.', 403);
+    }
+    const { since, cursor } = req.query;
+    const pageSize = req.query.limit == null ? 200 : Number(req.query.limit);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PULL_PAGE_SIZE) {
+      throw syncError(`Pull page size must be between 1 and ${MAX_PULL_PAGE_SIZE}.`);
+    }
+    if (cursor != null && (!/^\\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
+      throw syncError('Invalid sync revision cursor.');
+    }
+    if (cursor == null && since && !Number.isFinite(new Date(since).getTime())) {
+      throw syncError('Invalid legacy sync timestamp cursor.');
+    }
+
+    const page = await withTenantContext(req.tenant, async (client) => {
+      const activeStudentFilter = store === 'students'
+        ? ' AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)'
+        : '';
+      let query;
+      let values;
+      if (cursor != null) {
+        query = `SELECT * FROM ${store} WHERE sync_version > $1${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
+        values = [String(cursor), pageSize];
+      } else if (since) {
+        query = `SELECT * FROM ${store} WHERE (synced_at IS NULL OR synced_at >= $1)${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
+        values = [since, pageSize];
+      } else {
+        query = `SELECT * FROM ${store} WHERE TRUE${activeStudentFilter} ORDER BY sync_version ASC LIMIT $1`;
+        values = [pageSize];
+      }
+      const { rows } = await client.query(query, values);
+      return rows;
+    });
+
+    const records = store === 'payments'
+      ? page.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
+      : page;
+    const nextCursor = page.length ? String(page[page.length - 1].sync_version) : null;
+    res.json({ records, nextCursor, hasMore: page.length === pageSize, pageSize });
+  });
+}));
+export default router;
+ + (i + 1));
           const insertColumns = [...dbCols, 'sync_version', 'sync_device_id'];
           const insertValues = [...placeholders.slice(0, -1), "nextval('public.sync_version_seq')", placeholders.at(-1)];
           const updateSet = dbCols.slice(1, -1).map(col => `${col} = EXCLUDED.${col}`).join(', ');
