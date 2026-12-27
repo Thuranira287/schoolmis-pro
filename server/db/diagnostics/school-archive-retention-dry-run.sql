@@ -2,6 +2,12 @@
 -- Execute with psql only:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v request_id='<deletion-request-uuid>' -f server/db/diagnostics/school-archive-retention-dry-run.sql
 --
+-- Run only under an independently provisioned PostgreSQL SELECT-only role.
+-- The role must not own objects, administer roles, mutate data, or have BYPASSRLS.
+-- Existing RLS and tenant context must remain in force; never weaken them to run this.
+-- If the authorised role cannot see the exact school scope, stop and record BLOCKED.
+-- Neon infrastructure evidence must be captured separately in the Console by a
+-- designated Viewer. Do not use a Neon project-scoped Editor API key, even for GETs.
 -- This script is intentionally evidence-incomplete and therefore fail-closed.
 -- It inventories database metadata/counts only. It does NOT authenticate/decrypt
 -- the archive, inspect backup/replica/export inventories, or query a legal-hold
