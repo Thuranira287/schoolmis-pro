@@ -81,3 +81,18 @@ test('preflight blocks non-UUID foreign keys before any sync starts', () => {
     /legacy non-UUID reference/
   );
 });
+
+test('rejects remote payment amounts outside the same sanity ceiling used for local payments', () => {
+  assert.throws(() => normalizeRemoteRecord('payments', {
+    id: 'payment-1',
+    school_id: 'SCHOOL-A',
+    amount: 10_000_001,
+    reference: 'REF-1'
+  }), /outside the allowed range/);
+  assert.throws(() => normalizeRemoteRecord('payments', {
+    id: 'payment-2',
+    school_id: 'SCHOOL-A',
+    amount: Number.POSITIVE_INFINITY,
+    reference: 'REF-2'
+  }), /outside the allowed range/);
+});
