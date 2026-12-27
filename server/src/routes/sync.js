@@ -381,6 +381,113 @@ router.get('/conflicts', asyncHandler(async (req, res, next) => {
   });
 }));
 
+
+router.post('/conflicts/:id/resolve', asyncHandler(async (req, res, next) => {
+  return requirePermission('settings', 'update')(req, res, async () => {
+    if (req.tenant.isSuperAdmin || !req.tenant.schoolId) {
+      throw syncError('Conflict resolution is available only to an authenticated school account.', 403);
+    }
+    const { resolution, mergedRecord } = req.body || {};
+    if (!['keep_current', 'keep_incoming', 'merged'].includes(resolution)) {
+      throw syncError('Choose keep_current, keep_incoming or merged.');
+    }
+    if (resolution === 'merged' && (!mergedRecord || typeof mergedRecord !== 'object' || Array.isArray(mergedRecord))) {
+      throw syncError('A complete merged record is required.');
+    }
+
+    const result = await withTenantContext(req.tenant, async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 88442211))', [req.tenant.schoolId]);
+      const selected = await client.query(
+        'SELECT * FROM sync_conflicts WHERE id=$1 AND school_id=$2 FOR UPDATE',
+        [req.params.id, req.tenant.schoolId]
+      );
+      const conflict = selected.rows[0];
+      if (!conflict || conflict.status !== 'pending') throw syncError('This conflict is no longer pending.', 404);
+
+      const store = conflict.store_name;
+      const config = getConfig(store);
+      const current = await client.query(
+        `SELECT sync_version FROM ${store} WHERE id=$1 AND school_id=$2 LIMIT 1`,
+        [conflict.record_id, req.tenant.schoolId]
+      );
+      if (!current.rows[0] || String(current.rows[0].sync_version) !== String(conflict.current_sync_version)) {
+        throw syncError('The cloud record changed again. Refresh the conflict before resolving it.', 409);
+      }
+
+      let chosen = null;
+      if (resolution === 'keep_incoming') {
+        chosen = JSON.parse(decryptForSchool(req.tenant.schoolId, conflict.incoming_snapshot_enc));
+      } else if (resolution === 'merged') {
+        chosen = mergedRecord;
+      }
+
+      if (chosen) {
+        if (String(chosen.id) !== String(conflict.record_id)) throw syncError('The resolved record ID cannot be changed.');
+        await client.query("SELECT set_config('app.sync_device_id', 'conflict-review', true)");
+        if (store === 'payments') {
+          const amount = Number(chosen.amount);
+          if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_REASONABLE_PAYMENT) throw syncError('Resolved payment amount is invalid.');
+          if (!PAYMENT_METHODS.has(chosen.method)) throw syncError('Resolved payment method is invalid.');
+          if (typeof chosen.term !== 'string' || !chosen.term.trim() || chosen.term.trim().length > 100) throw syncError('Resolved payment term is invalid.');
+          const student = await client.query('SELECT id FROM students WHERE id=$1 AND school_id=$2 LIMIT 1', [chosen.studentId, req.tenant.schoolId]);
+          if (!student.rows.length) throw syncError('Resolved payment learner does not belong to this school.', 403);
+          await client.query(
+            `UPDATE payments SET student_id=$3, amount_enc=$4, reference_enc=$5,
+              method=$6, term=$7, paid_at=$8, synced_at=clock_timestamp()
+             WHERE id=$1 AND school_id=$2`,
+            [conflict.record_id, req.tenant.schoolId, chosen.studentId,
+              encryptForSchool(req.tenant.schoolId, amount),
+              chosen.reference ? encryptForSchool(req.tenant.schoolId, String(chosen.reference)) : null,
+              chosen.method, chosen.term.trim(), parseSyncTimestamp(chosen.paidAt)]
+          );
+        } else {
+          const clientKeys = Object.keys(config.columns);
+          const values = clientKeys.map(key => {
+            if (key === 'knecNumber') {
+              const value = chosen[key] ? String(chosen[key]).trim().toUpperCase() : null;
+              if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) throw syncError('Invalid KNEC assessment number.');
+              return value;
+            }
+            return chosen[key] ?? null;
+          });
+          const assignments = clientKeys.map((key, index) => `${config.columns[key]}=${index + 3}`);
+          assignments.push('synced_at=clock_timestamp()');
+          await client.query(
+            `UPDATE ${store} SET ${assignments.join(', ')}
+             WHERE id=$1 AND school_id=$2`,
+            [conflict.record_id, req.tenant.schoolId, ...values]
+          );
+
+          if (store === 'students') {
+            await client.query('DELETE FROM archived_students WHERE id=$1 AND school_id=$2', [conflict.record_id, req.tenant.schoolId]);
+            await client.query("UPDATE users SET active=true WHERE student_id=$1 AND school_id=$2 AND role='student'", [conflict.record_id, req.tenant.schoolId]);
+          } else if (store === 'archived_students') {
+            await client.query("UPDATE users SET active=false WHERE student_id=$1 AND school_id=$2 AND role='student'", [conflict.record_id, req.tenant.schoolId]);
+          }
+        }
+      }
+
+      const resolutionSnapshot = chosen
+        ? encryptForSchool(req.tenant.schoolId, JSON.stringify(chosen))
+        : null;
+      await client.query(
+        `UPDATE sync_conflicts
+         SET status='resolved', resolution=$3, resolution_snapshot_enc=$4,
+             resolved_by=$5, resolved_at=now()
+         WHERE id=$1 AND school_id=$2 AND status='pending'`,
+        [conflict.id, req.tenant.schoolId, resolution, resolutionSnapshot, req.user.id]
+      );
+      await client.query(
+        'INSERT INTO audit_logs (school_id,user_id,action,meta) VALUES ($1,$2,$3,$4)',
+        [req.tenant.schoolId, req.user.id, 'sync_conflict_resolved',
+          JSON.stringify({ conflictId: conflict.id, store, recordId: conflict.record_id, resolution })]
+      );
+      return { id: conflict.id, status: 'resolved', resolution };
+    });
+    res.json(result);
+  });
+}));
+
 // PULL: bounded keyset pagination ordered by server-issued sync_version.
 router.get('/pull/:store', asyncHandler(async (req, res, next) => {
   const { store } = req.params;
