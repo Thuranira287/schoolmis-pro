@@ -19,6 +19,35 @@ test('normalizes student database columns without losing school or sync identity
   assert.equal('synced_at' in record, false);
 });
 
+test('normalizes server-issued revision and device ordering metadata', () => {
+  const record = normalizeRemoteRecord('students', {
+    id: 'student-revision-1',
+    school_id: 'SCHOOL-A',
+    synced_at: '2026-12-28T10:00:00.000Z',
+    sync_version: '9007199254740993',
+    sync_device_id: 'device_zzzzzzzz'
+  });
+  assert.equal(record._syncVersion, '9007199254740993');
+  assert.equal(record._syncDeviceId, 'device_zzzzzzzz');
+  assert.equal('sync_version' in record, false);
+  assert.equal('sync_device_id' in record, false);
+});
+
+test('server revision order takes precedence over client timestamp comparison', () => {
+  assert.equal(shouldAcceptPostgresRemote(
+    { _syncVersion: '41', updatedAt: '2026-12-28T12:00:00.000Z' },
+    { _syncVersion: '42', _syncedAt: '2026-12-28T11:00:00.000Z' }
+  ), true);
+  assert.equal(shouldAcceptPostgresRemote(
+    { _syncVersion: '42', updatedAt: '2026-12-28T10:00:00.000Z' },
+    { _syncVersion: '41', _syncedAt: '2026-12-28T12:00:00.000Z' }
+  ), false);
+  assert.equal(shouldAcceptPostgresRemote(
+    { _syncVersion: '42' },
+    { _syncVersion: '42' }
+  ), false);
+});
+
 test('normalizes payment metadata and strips server-only ciphertext', () => {
   const record = normalizeRemoteRecord('payments', {
     id: 'payment-1', school_id: 'SCHOOL-A', student_id: 'student-1',
