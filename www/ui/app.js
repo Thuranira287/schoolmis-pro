@@ -465,9 +465,15 @@ function renderStatusBar(user) {
         showToast('Cloud sync is not enabled — set a provider in Settings.', 'info');
         return;
       }
-      const { fullSync } = provider === 'postgres'
-        ? await import('../sync/postgres-sync.js')
-        : await import('../sync/sync-engine.js');
+      if (provider === 'firebase') {
+        showToast('Firebase sync is disabled until secure Firebase Authentication and school-level Firestore rules are configured. Use PostgreSQL Backend.', 'warning');
+        return;
+      }
+      if (provider !== 'postgres') {
+        showToast('Choose a supported cloud sync provider in Settings.', 'warning');
+        return;
+      }
+      const { fullSync } = await import('../sync/postgres-sync.js');
       const result = await fullSync();
       if (result.status === 'synced') showToast(`Synced ${result.pushed} record(s) to the cloud`, 'success');
       else if (result.status === 'offline') showToast('No connection — sync will resume automatically once online', 'info');
