@@ -1039,4 +1039,58 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(review.body.conflicts.some(item => item.recordId === id), false);
   });
 
+
+  test('simultaneous writes from two devices converge to the deterministic winner without a lost cloud update', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID();
+    const t1 = new Date(Date.now() - 30_000).toISOString();
+    const t2 = new Date(Date.now() - 20_000).toISOString();
+    const t3 = new Date(Date.now() - 10_000).toISOString();
+    const initial = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [{
+        id, studentId: studentAId, subject: 'Science', score: 60, grade: 'ME',
+        term: 'Concurrent write lock test', remarks: 'base', updatedAt: t1
+      }] });
+    assert.equal(initial.status, 200, JSON.stringify(initial.body));
+
+    const basePage = await request(app)
+      .get('/sync/pull/marks?limit=200')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    const base = basePage.body.records.find(row => row.id === id);
+    assert.ok(base?.sync_version);
+
+    const make = (score, remarks, updatedAt, deviceId) => ({
+      id, studentId: studentAId, subject: 'Science', score, grade: 'ME',
+      term: 'Concurrent write lock test', remarks, updatedAt,
+      _syncVersion: base.sync_version, _syncDeviceId: deviceId
+    });
+    const results = await Promise.all([
+      request(app).post('/sync/push/marks').set('Authorization', `Bearer ${adminAToken}`)
+        .send({ records: [make(70, 'device A lower logical tuple', t2, 'device_aaaaaaaa')] }),
+      request(app).post('/sync/push/marks').set('Authorization', `Bearer ${principalToken}`)
+        .send({ records: [make(95, 'device B higher logical tuple', t3, 'device_zzzzzzzz')] })
+    ]);
+    for (const response of results) assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(results.reduce((sum, response) => sum + response.body.synced, 0), 1);
+
+    const stored = await withSuperAdminContext(client => client.query(
+      'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
+      [id, SCHOOL_A]
+    ));
+    assert.equal(Number(stored.rows[0].score), 95);
+    assert.equal(stored.rows[0].remarks, 'device B higher logical tuple');
+
+    const conflicts = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(conflicts.status, 200, JSON.stringify(conflicts.body));
+    const relevant = conflicts.body.conflicts.filter(item => item.recordId === id);
+    assert.ok(relevant.length <= 1);
+    if (relevant.length) {
+      assert.equal(relevant[0].incoming.remarks, 'device B higher logical tuple');
+    }
+  });
+
 });
