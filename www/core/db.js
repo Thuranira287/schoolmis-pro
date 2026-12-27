@@ -525,7 +525,28 @@ export async function importAllData(json, requestedSchoolId = null) {
     total += records.length;
   }
 
-  const targetStores = storeNames;
+  // A learner must exist in exactly one of the active or archived stores.
+  // Backups bypass normal enrolment forms, so re-check this invariant here.
+  const activeLearners = normalized.students || [];
+  const archivedLearners = normalized.archived_students || [];
+  const activeIds = new Set(activeLearners.map(row => row.id));
+  const admissions = new Map();
+  for (const learner of [...activeLearners, ...archivedLearners]) {
+    const admission = String(learner.admNo || '').trim().replace(/\\s+/g, '').toUpperCase();
+    if (!admission) throw new Error('Backup contains a learner without an admission number.');
+    if (admissions.has(admission) && admissions.get(admission) !== learner.id) {
+      throw new Error('Backup contains duplicate admission numbers across active and archived learners.');
+    }
+    admissions.set(admission, learner.id);
+  }
+  if (archivedLearners.some(row => activeIds.has(row.id))) {
+    throw new Error('Backup contains the same learner as both active and archived.');
+  }
+
+  const targetStoreSet = new Set(storeNames);
+  if (storeNames.includes('students')) targetStoreSet.add('archived_students');
+  if (storeNames.includes('archived_students')) targetStoreSet.add('students');
+  const targetStores = [...targetStoreSet];
   return dbTransaction(targetStores, 'readwrite', (tx, done, fail) => {
     let remaining = total;
     if (remaining === 0) {
@@ -543,6 +564,53 @@ export async function importAllData(json, requestedSchoolId = null) {
       for (const record of normalized[storeName]) {
         const keyPath = STORES[storeName].keyPath;
         const key = record[keyPath];
+
+        if (storeName === 'students' || storeName === 'archived_students') {
+          const counterpartName = storeName === 'students' ? 'archived_students' : 'students';
+          const counterpart = tx.objectStore(counterpartName);
+          const existingRequest = store.get(key);
+          const counterpartRequest = counterpart.get(key);
+          const counterpartRowsRequest = counterpart.index('schoolId').getAll(schoolId);
+          let pending = 3;
+          let existing;
+          let opposite;
+          let oppositeRows;
+          const finalize = () => {
+            pending -= 1;
+            if (pending !== 0) return;
+
+            if (existing && existing.schoolId !== schoolId) {
+              fail(new Error(`Restore would overwrite another school's record in ${storeName}. No data was restored.`));
+              return;
+            }
+            if (opposite && opposite.schoolId !== schoolId) {
+              fail(new Error(`Restore would overwrite another school's learner in ${counterpartName}. No data was restored.`));
+              return;
+            }
+
+            const admission = String(record.admNo || '').trim().replace(/\\s+/g, '').toUpperCase();
+            const duplicate = (oppositeRows || []).find(row =>
+              row.id !== key &&
+              String(row.admNo || '').trim().replace(/\\s+/g, '').toUpperCase() === admission
+            );
+            if (duplicate) {
+              fail(new Error('Restore would duplicate an admission number across active and archived learners. No data was restored.'));
+              return;
+            }
+
+            store.put(record);
+            counterpart.delete(key);
+            complete();
+          };
+          existingRequest.onsuccess = () => { existing = existingRequest.result; finalize(); };
+          counterpartRequest.onsuccess = () => { opposite = counterpartRequest.result; finalize(); };
+          counterpartRowsRequest.onsuccess = () => { oppositeRows = counterpartRowsRequest.result || []; finalize(); };
+          existingRequest.onerror = () => fail(existingRequest.error || new Error(`Unable to validate existing ${storeName} data.`));
+          counterpartRequest.onerror = () => fail(counterpartRequest.error || new Error(`Unable to validate existing ${counterpartName} data.`));
+          counterpartRowsRequest.onerror = () => fail(counterpartRowsRequest.error || new Error(`Unable to validate ${counterpartName} admission numbers.`));
+          continue;
+        }
+
         const request = store.get(key);
         request.onsuccess = () => {
           const existing = request.result;
