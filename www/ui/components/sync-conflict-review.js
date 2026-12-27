@@ -138,5 +138,6 @@ export function renderSyncConflictReview(page, user) {
 
   refreshButton.addEventListener('click', loadConflicts);
   page.appendChild(section);
+  loadConflicts();
   return section;
 }
