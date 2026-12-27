@@ -1,9 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-const { shouldCacheRequest } = require('../www/core/service-worker-cache-policy.js');
+await import('../www/core/service-worker-cache-policy.js');
+const { shouldCacheRequest } = globalThis.SchoolMisCachePolicy;
 
 function request(url, { method = 'GET', headers = {} } = {}) {
   const normalized = new Map(
