@@ -73,7 +73,9 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
         const plan = school.plan === 'trial' && school.trial_ends_at && new Date(school.trial_ends_at) > new Date() ? 'trial' : school.plan;
         const countTable = store === 'students' ? 'students' : 'teachers';
         const limitKey = store === 'students' ? 'maxStudents' : 'maxTeachers';
-        const { rows: countRows } = await client.query(`SELECT COUNT(*)::int AS count FROM ${countTable}`);
+        const { rows: countRows } = await client.query(store === 'students'
+          ? `SELECT COUNT(*)::int AS count FROM students s WHERE NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = s.id AND a.school_id = s.school_id)`
+          : `SELECT COUNT(*)::int AS count FROM ${countTable}`);
         const ids = [...new Set(records.map(r => r.id).filter(Boolean))];
         const { rows: existingRows } = ids.length ? await client.query(`SELECT COUNT(*)::int AS count FROM ${countTable} WHERE id = ANY($1::uuid[])`, [ids]) : { rows: [{ count: 0 }] };
         const newCount = Math.max(0, ids.length - existingRows[0].count);
