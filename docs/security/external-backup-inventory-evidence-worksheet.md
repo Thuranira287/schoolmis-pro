@@ -4,7 +4,7 @@
 **Register:** [External Backup-Copy Register](./external-backup-copy-register.md)  
 **Technical verifier:** Almark Tech Solutions  
 **Current authorised technical representative:** Alexander Thuranira Zachary  
-**Status:** NOT STARTED — this worksheet is a collection aid, not evidence that any backup exists.  
+**Status:** PARTIALLY STARTED — GitHub artifact metadata and one representative Lighthouse artifact inspected; Neon, Render, Cloudflare and other copy sources remain unverified.  
 **Handling:** Record metadata and evidence references only. Do not copy credentials, key material, personal data, raw database rows, or backup contents into this worksheet.
 
 ## 1. Evidence collection rules
@@ -57,7 +57,7 @@ Complete each item from the actual console. Do not treat the register's discover
 
 **Inspection date:** 2026-12-27  
 **Source:** GitHub REST repository Actions artifacts listing, pages 1 and 2, `per_page=100`.  
-**Scope:** Repository artifact metadata only. No artifact ZIP was downloaded or opened.
+**Scope:** Repository artifact metadata; no artifact deletion, expiry change, or retention change.
 
 | Observation | Result |
 |---|---|
@@ -70,14 +70,41 @@ Complete each item from the actual console. Do not treat the register's discover
 | Marked expired at inspection | 0 |
 | Marked unexpired at inspection | 151 |
 | Combined reported size | 378,568,789 bytes (approximately 361 MiB) |
-| Content / data classification | NOT INSPECTED — cannot determine whether artifacts contain tenant or personal data |
 | Access principals / region / encryption / deletion lag | NOT ESTABLISHED by the listing |
 
-**Interpretation:** This is evidence that GitHub-hosted CI artifact objects existed at inspection time. It is not evidence that the objects are database backups or contain production/tenant data. The artifact name suggests Lighthouse reports, but the contents were not verified. Keep BK-006 at **METADATA OBSERVED; CONTENT / SCOPE NOT VERIFIED** until a separately authorised, non-destructive content review establishes what the artifacts contain.
+**Interpretation:** The listing establishes that GitHub-hosted CI artifact objects existed at inspection time. It does not establish that they are database backups or contain production/tenant data. Content review is recorded separately below.
 
 **Retention note:** The API's `expired` flag and `expires_at` fields are provider metadata, not proof of physical deletion at expiry or of the absence of replicas/downstream copies. Do not delete or shorten retention as part of this inventory.
 
-**Evidence limitation:** The API response was reviewed in-session but was not saved as a separate evidence file with a SHA-256 digest. For a formal audit trail, retain a timestamped metadata export in an access-controlled evidence location, calculate its SHA-256 digest, and record the custodian-approved evidence reference. Do not retain artifact download URLs in the general register.
+## 3B. GitHub Lighthouse artifact content inspection (read-only)
+
+**Inspection date/time:** 2026-12-27  
+**Artifact:** `school-mis-pro-lighthouse-reports`, ID `17961260382`  
+**Associated workflow run:** `52071597090`  
+**Branch / commit:** `feature/anonymised-fee-ledger-design` / `48d5e32ce96307952cfba8976ebd7205e8ca0a71`  
+**Created:** 2026-12-27 06:55:09Z  
+**Expires:** 2027-01-10 06:55:08Z  
+**Reported size:** 2,504,351 bytes  
+**GitHub SHA-256 digest:** `a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8`  
+**Downloaded ZIP SHA-256:** `a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8` — matches GitHub's reported digest.
+
+**Archive inventory:** Seven files:
+- Three Lighthouse HTML reports.
+- Three Lighthouse JSON reports.
+- One `manifest.json` with tested URL, report paths and category summaries.
+
+**Report scope and content:**
+- All three JSON reports identify the tested URL as `http://localhost:4173/schools/`.
+- Each report contains 155 Lighthouse audits across Performance, Accessibility, Best Practices and SEO.
+- JSON also contains browser/environment metadata, timing/configuration, entity metadata and full-page screenshot data.
+- The inspected screenshot is the School MIS Pro public `/schools/` landing page from a local test server. It shows marketing/product information and feature descriptions; visual inspection did not reveal learner records, staff records or live school data.
+- The HTML files are complete Lighthouse report presentations, not performance scores alone.
+
+**Classification:** CONFIRMED — these inspected files contain website report material and a full-page screenshot in addition to performance metrics. In the inspected sample, the screenshot depicts the public marketing page, not an authenticated school workspace or learner/staff records. This does not prove that every artifact among the 151 is byte-identical or has the same data scope.
+
+**Evidence limitation:** One representative artifact was downloaded and inspected. The ZIP was held in the working session for inspection; it has not been placed in the organisation's designated evidence repository. Preserve the digest and inspection notes in the approved evidence location if required. No artifact was deleted or modified.
+
+**Current GitHub finding:** Metadata for 151 artifacts observed; content of one representative artifact verified. Continue classifying GitHub artifact scope as **PARTIALLY VERIFIED** until the workflow upload configuration and representative artifacts from materially different workflow branches/runs are checked. Do not infer that artifacts contain database backups.
 
 ## 4. Other service and copy-source checks
 
@@ -87,7 +114,7 @@ For every service, confirm whether it stores School MIS Pro data or only source 
 |---|---|---|---|---|
 | S-01 | Render | Persistent disks, snapshots, database exports, service backups, logs or support copies; retention and deletion behavior | Pending | NOT STARTED |
 | S-02 | Cloudflare | R2/object storage, logs, cached/exported data, account backups; distinguish edge cache from durable backup | Pending | NOT STARTED |
-| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Pending | NOT STARTED |
+| S-03 | GitHub | Actions artifacts, release assets, repository-held exports/fixtures, issue attachments; distinguish source code from tenant data | Artifact 17961260382; SHA-256 a35734c390612c79c4cd53249343cce3b7e5fbcefa6da4f4fae6fbe9fa4f53f8 (working-session copy; not yet in evidence repository) | PARTIALLY VERIFIED — one Lighthouse artifact inspected; remaining artifacts and workflow upload configuration not fully checked |
 | S-04 | External storage/provider | Identify any configured object storage, backup vendor, or export destination; record region, retention and access | Pending | NOT STARTED |
 | S-05 | Human-held copies | Obtain custodian attestations for administrator exports, spreadsheets, CSV/PDF reports, local downloads and support copies | Pending | NOT STARTED |
 | S-06 | Other processors | Identify any service provider that receives or retains tenant/payment/audit/archive data | Pending | NOT STARTED |
