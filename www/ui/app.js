@@ -13,6 +13,7 @@ import { showToast } from './components.js';
 import { iconHTML } from './icons.js';
 import { dbQueryByIndex } from '../core/db.js';
 import { getSchoolConfig } from '../modules/settings.js';
+import { canAccessPage } from '../core/permissions-matrix.js';
 //SideBar Pages
 import { renderDashboard } from '../modules/dashboard.js';
 import { renderSbaPage } from './sba-page.js';
@@ -360,6 +361,15 @@ const PAGES = {
 };
 
 async function navigate(page, user, contentEl, sidebarEl) {
+  if (!canAccessPage(user, page)) {
+    contentEl.replaceChildren();
+    const denied = document.createElement('section');
+    denied.className = 'settings-card';
+    denied.innerHTML = '<h2>Access restricted</h2><p class="hint">Your account role does not have access to this page.</p>';
+    contentEl.appendChild(denied);
+    showToast('You do not have permission to open that page.', 'warning');
+    return;
+  }
   sidebarEl?.querySelectorAll('a[data-page]').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   contentEl.innerHTML = '<p class="loading">Loading…</p>';
   try {
