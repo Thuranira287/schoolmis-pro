@@ -34,7 +34,7 @@ function fixture(overrides = {}) {
       'output=""',
       'while (($#)); do if [[ "$1" == "--output" ]]; then shift; output="$1"; fi; shift; done',
       'if [[ -z "$output" ]]; then exit 0; fi',
-      "head -c \"\${FAKE_AGE_PAYLOAD_BYTES:-23}\" /dev/zero > \"$output\"",
+      "head -c \"${FAKE_AGE_PAYLOAD_BYTES:-23}\" /dev/zero > \"$output\"",
     ].join("\n"),
     aws: [
       "#!/usr/bin/env bash",
