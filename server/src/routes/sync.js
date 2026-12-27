@@ -158,6 +158,42 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           const dbCols = ['id', 'school_id', ...clientKeys.map(k => config.columns[k]), 'synced_at'];
           if (!record?.id) throw syncError('A record ID is required.');
           const incomingTime = parseSyncTimestamp(record.updatedAt || record._updatedAt || record._syncedAt || Date.now());
+
+          // Active/archive are one logical learner state. A stale device must
+          // not resurrect an archived learner or re-archive a restored one.
+          // Restore is explicit: the client stamps restoredAt when the admin
+          // performs the restore action. Compare transitions against the
+          // opposite store's server timestamp before changing either state.
+          if (store === 'students') {
+            const { rows: archivedRows } = await client.query(
+              'SELECT synced_at FROM archived_students WHERE id = $1 AND school_id = $2 LIMIT 1',
+              [record.id, schoolId]
+            );
+            if (archivedRows.length) {
+              const restoreAt = record.restoredAt
+                ? parseSyncTimestamp(record.restoredAt)
+                : null;
+              const archivedStamp = archivedRows[0].synced_at
+                ? new Date(archivedRows[0].synced_at).toISOString()
+                : null;
+              if (
+                !restoreAt ||
+                (archivedStamp && (restoreAt <= archivedStamp || incomingTime <= archivedStamp))
+              ) {
+                continue;
+              }
+            }
+          } else if (store === 'archived_students') {
+            const { rows: activeRows } = await client.query(
+              'SELECT synced_at FROM students WHERE id = $1 AND school_id = $2 LIMIT 1',
+              [record.id, schoolId]
+            );
+            const activeStamp = activeRows[0]?.synced_at
+              ? new Date(activeRows[0].synced_at).toISOString()
+              : null;
+            if (activeStamp && incomingTime <= activeStamp) continue;
+          }
+
           const values = [record.id, schoolId, ...clientKeys.map(k => { if (k !== 'knecNumber') return record[k] ?? null; const value = record[k] ? String(record[k]).trim().toUpperCase() : null; if (value && (value.length > 30 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(value))) { const err = new Error('Invalid KNEC assessment number.'); err.statusCode = 400; throw err; } return value; }), incomingTime];
           const placeholders = values.map((_, i) => `$${i + 1}`);
           const updateSet = dbCols.slice(1, -1).map(col => `${col} = EXCLUDED.${col}`).join(', ');
