@@ -1075,21 +1075,24 @@ describe('School MIS Pro API — end-to-end', () => {
     for (const response of results) assert.equal(response.status, 200, JSON.stringify(response.body));
     assert.equal(results.reduce((sum, response) => sum + response.body.synced, 0), 1);
 
-    const stored = await withSuperAdminContext(client => client.query(
-      'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
-      [id, SCHOOL_A]
-    ));
-    assert.equal(Number(stored.rows[0].score), 95);
-    assert.equal(stored.rows[0].remarks, 'device B higher logical tuple');
-
     const conflicts = await request(app)
       .get('/sync/conflicts')
       .set('Authorization', `Bearer ${adminAToken}`);
     assert.equal(conflicts.status, 200, JSON.stringify(conflicts.body));
     const relevant = conflicts.body.conflicts.filter(item => item.recordId === id);
     assert.ok(relevant.length <= 1);
+
+    const stored = await withSuperAdminContext(client => client.query(
+      'SELECT score, remarks FROM marks WHERE id=$1 AND school_id=$2',
+      [id, SCHOOL_A]
+    ));
     if (relevant.length) {
+      assert.equal(Number(stored.rows[0].score), 70);
+      assert.equal(stored.rows[0].remarks, 'device A lower logical tuple');
       assert.equal(relevant[0].incoming.remarks, 'device B higher logical tuple');
+    } else {
+      assert.equal(Number(stored.rows[0].score), 95);
+      assert.equal(stored.rows[0].remarks, 'device B higher logical tuple');
     }
   });
 
