@@ -965,6 +965,22 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(conflict.incoming.remarks, 'Device B competing edit');
     assert.equal(conflict.current.remarks, 'Device A edit');
 
+    const laterCloudEdit = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${principalToken}`)
+      .send({ records: [make(88, 'Later cloud edit while review was pending',
+        new Date(baseTime + 3_000).toISOString(), conflict.currentSyncVersion)] });
+    assert.equal(laterCloudEdit.status, 200, JSON.stringify(laterCloudEdit.body));
+    assert.equal(laterCloudEdit.body.synced, 1);
+
+    const refreshedReview = await request(app)
+      .get('/sync/conflicts')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(refreshedReview.status, 200, JSON.stringify(refreshedReview.body));
+    const refreshedConflict = refreshedReview.body.conflicts.find(item => item.id === conflict.id);
+    assert.equal(refreshedConflict.current.remarks, 'Later cloud edit while review was pending');
+    assert.notEqual(refreshedConflict.currentSyncVersion, conflict.currentSyncVersion);
+
     const isolatedReview = await request(app)
       .get('/sync/conflicts')
       .set('Authorization', `Bearer ${adminBToken}`);
