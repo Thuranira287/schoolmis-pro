@@ -1,6 +1,7 @@
 import { resolveDefaultApiUrl, discoverApiUrl, setStoredApiUrl, getStoredApiUrl } from '../core/config.js';
 
 const TOKEN_KEY = 'mis_pg_token';
+const TOKEN_IDENTITY_KEY = 'mis_pg_token_identity';
 
 export function getApiUrl() {
   return getStoredApiUrl() || resolveDefaultApiUrl() || '';
@@ -18,12 +19,30 @@ export function getToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
 }
 
-export function setToken(token) {
+export function getTokenIdentity() {
+  try {
+    return JSON.parse(localStorage.getItem(TOKEN_IDENTITY_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token, identity = null) {
   localStorage.setItem(TOKEN_KEY, token);
+  if (identity && typeof identity === 'object') {
+    localStorage.setItem(TOKEN_IDENTITY_KEY, JSON.stringify({
+      email: String(identity.email || '').toLowerCase(),
+      role: identity.role || '',
+      schoolId: identity.school_id ?? identity.schoolId ?? null
+    }));
+  } else {
+    localStorage.removeItem(TOKEN_IDENTITY_KEY);
+  }
 }
 
 export function clearConnection() {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_IDENTITY_KEY);
 }
 
 export function clearAllCloudConfig() {
@@ -71,7 +90,7 @@ export async function connectToServer(email, password, schoolId) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || 'Cloud sync login failed.');
-  setToken(body.token);
+  setToken(body.token, body.user);
   return { ...body.user, billingOnly: !!body.billingOnly };
 }
 
