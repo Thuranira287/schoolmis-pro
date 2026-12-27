@@ -402,6 +402,9 @@ function resolveBackupSchoolId(requestedSchoolId = null) {
   if (!user?.id || !user?.role) {
     throw new Error('Sign in before backing up or restoring school data.');
   }
+  if (!['admin', 'super_admin'].includes(user.role)) {
+    throw new Error('Only a school admin or platform super admin can back up or restore school data.');
+  }
 
   if (user.role === 'super_admin') {
     if (!requestedSchoolId || typeof requestedSchoolId !== 'string') {
