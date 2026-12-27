@@ -11,6 +11,18 @@ export const SYNC_STORES = [
 ];
 
 const MAX_SYNC_BATCH = 500;
+const MAX_PULL_PAGE_SIZE = 200;
+const SYNC_DEVICE_KEY = 'mis_pg_sync_device_id';
+
+function getSyncDeviceId() {
+  let id = localStorage.getItem(SYNC_DEVICE_KEY);
+  if (!id) {
+    id = globalThis.crypto?.randomUUID?.()
+      || `device_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+    localStorage.setItem(SYNC_DEVICE_KEY, id);
+  }
+  return id;
+}
 let activeSyncPromise = null;
 
 // Share one in-flight sync across manual, reconnect and background triggers.
@@ -31,7 +43,7 @@ function requireSchoolUser(user) {
 }
 
 
-async function serializePaymentForPush(record, schoolId) {
+async function serializePaymentForPush(record, schoolId, deviceId) {
   if (record.schoolId !== schoolId) {
     throw new Error('A payment from another school was blocked from cloud sync.');
   }
@@ -53,7 +65,8 @@ async function serializePaymentForPush(record, schoolId) {
     method: record.method,
     term: record.term,
     paidAt: record.paidAt,
-    updatedAt: record.updatedAt || record._syncedAt || record.paidAt
+    updatedAt: record.updatedAt || record._syncedAt || record.paidAt,
+    _syncDeviceId: deviceId
   };
 }
 
@@ -98,11 +111,12 @@ export async function pushToCloud(storeName, records, user = getCurrentUser()) {
   }
 
   let synced = 0;
+  const deviceId = getSyncDeviceId();
   for (let offset = 0; offset < scoped.length; offset += MAX_SYNC_BATCH) {
     const batch = scoped.slice(offset, offset + MAX_SYNC_BATCH);
     const payload = storeName === 'payments'
-      ? await Promise.all(batch.map(record => serializePaymentForPush(record, user.schoolId)))
-      : batch;
+      ? await Promise.all(batch.map(record => serializePaymentForPush(record, user.schoolId, deviceId)))
+      : batch.map(record => ({ ...record, _syncDeviceId: deviceId }));
     const result = await apiFetch(`/sync/push/${storeName}`, {
       method: 'POST',
       body: JSON.stringify({ records: payload })
@@ -138,32 +152,57 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
   requireSchoolUser(user);
   if (!navigator.onLine || !isConfigured()) return [];
 
-  const since = localStorage.getItem(lastPullKey(storeName, user.schoolId));
-  const remoteRecords = await apiFetch(
-    `/sync/pull/${storeName}${since ? `?since=${encodeURIComponent(since)}` : ''}`
-  );
-  if (!Array.isArray(remoteRecords)) {
-    throw new Error(`The PostgreSQL service returned an invalid ${storeName} sync response.`);
-  }
+  const key = lastPullKey(storeName, user.schoolId);
+  const savedCursor = localStorage.getItem(key);
+  // Migrate a prior timestamp cursor on the first request after this upgrade.
+  const isRevisionCursor = savedCursor != null && /^\\d+$/.test(savedCursor);
+  let cursor = isRevisionCursor ? savedCursor : null;
+  let legacySince = savedCursor && !isRevisionCursor ? savedCursor : null;
+  const allRemoteRecords = [];
 
-  let latestSyncedAt = since;
-  const accepted = [];
-  for (const remote of remoteRecords) {
-    const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
-    assertPostgresCompatibleIds(storeName, [normalized]);
-    const local = await dbGet(storeName, normalized.id);
-    if (shouldAcceptPostgresRemote(local, normalized)) accepted.push(normalized);
-    const stamp = normalized._syncedAt;
-    if (stamp && (!latestSyncedAt || stamp > latestSyncedAt)) latestSyncedAt = stamp;
-  }
+  while (true) {
+    const params = new URLSearchParams({ limit: String(MAX_PULL_PAGE_SIZE) });
+    if (cursor != null) params.set('cursor', cursor);
+    else if (legacySince) params.set('since', legacySince);
+    const response = await apiFetch(`/sync/pull/${storeName}?${params.toString()}`);
+    const page = Array.isArray(response)
+      ? { records: response, nextCursor: null, hasMore: false }
+      : response;
+    if (!page || !Array.isArray(page.records) || page.records.length > MAX_PULL_PAGE_SIZE) {
+      throw new Error(`The PostgreSQL service returned an invalid ${storeName} sync page.`);
+    }
 
-  // dbBulkPut deliberately preserves server timestamps; dbPut would stamp
-  // updatedAt locally and make a downloaded record appear locally modified.
-  if (accepted.length) await persistPulledRecords(storeName, accepted);
-  if (latestSyncedAt) localStorage.setItem(lastPullKey(storeName, user.schoolId), latestSyncedAt);
-  return remoteRecords;
+    const accepted = [];
+    for (const remote of page.records) {
+      const normalized = await prepareRemoteRecord(storeName, remote, user.schoolId);
+      assertPostgresCompatibleIds(storeName, [normalized]);
+      const local = await dbGet(storeName, normalized.id);
+      if (shouldAcceptPostgresRemote(local, normalized)) accepted.push(normalized);
+    }
+    // Apply a page before committing its cursor. A failed write retries this
+    // page next time; already-applied rows are safe to replay by revision.
+    if (accepted.length) await persistPulledRecords(storeName, accepted);
+    allRemoteRecords.push(...page.records);
+
+    if (page.nextCursor != null) {
+      const next = String(page.nextCursor);
+      if (!/^\\d+$/.test(next) || (cursor != null && BigInt(next) <= BigInt(cursor))) {
+        throw new Error(`The PostgreSQL service returned a non-advancing ${storeName} sync cursor.`);
+      }
+      cursor = next;
+      localStorage.setItem(key, cursor);
+      legacySince = null;
+    } else if (page.records.length) {
+      throw new Error(`The PostgreSQL service omitted the ${storeName} sync cursor.`);
+    }
+
+    if (!page.hasMore) break;
+    if (!page.records.length || page.nextCursor == null) {
+      throw new Error(`The PostgreSQL service returned an incomplete ${storeName} sync page.`);
+    }
+  }
+  return allRemoteRecords;
 }
-
 export async function runSyncPhases(stores, localByStore, push, pull) {
   let totalPushed = 0;
   for (const store of stores) {
