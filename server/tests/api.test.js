@@ -311,6 +311,81 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.ok(pulled.body.some(row => row.id === markId && Number(row.score) === 90));
   });
 
+  test('a failed multi-record push rolls back the whole batch and can be retried safely', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const missingStudentId = randomUUID();
+    const stamp = new Date(Date.now() - 5_000).toISOString();
+    const makeRecord = (id, studentId, remarks) => ({
+      id, studentId, subject: 'Mathematics', score: 65, grade: 'ME',
+      term: 'Partial batch recovery', remarks, updatedAt: stamp
+    });
+
+    const failedBatch = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [
+        makeRecord(firstId, studentAId, 'valid record before failure'),
+        makeRecord(secondId, missingStudentId, 'invalid foreign key')
+      ] });
+    assert.notEqual(failedBatch.status, 200);
+
+    const afterRollback = await withSuperAdminContext(client => client.query(
+      'SELECT id FROM marks WHERE id = ANY($1::uuid[])',
+      [[firstId, secondId]]
+    ));
+    assert.equal(afterRollback.rows.length, 0, 'first record must roll back with the failed batch');
+
+    const retry = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records: [
+        makeRecord(firstId, studentAId, 'valid record after retry'),
+        makeRecord(secondId, studentAId, 'second record after retry')
+      ] });
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
+    assert.equal(retry.body.synced, 2);
+
+    const afterRetry = await withSuperAdminContext(client => client.query(
+      'SELECT id FROM marks WHERE id = ANY($1::uuid[])',
+      [[firstId, secondId]]
+    ));
+    assert.equal(afterRetry.rows.length, 2);
+  });
+
+  test('a device reconnecting after a long offline period can pull all missed records', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const oldest = Date.now() - 120 * 24 * 60 * 60 * 1000;
+    const records = ids.map((id, index) => ({
+      id,
+      studentId: studentAId,
+      subject: 'English',
+      score: 60 + index,
+      grade: 'ME',
+      term: 'Long offline recovery',
+      remarks: `Offline interval record ${index + 1}`,
+      updatedAt: new Date(oldest + index * 24 * 60 * 60 * 1000).toISOString()
+    }));
+
+    const pushed = await request(app)
+      .post('/sync/push/marks')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ records });
+    assert.equal(pushed.status, 200, JSON.stringify(pushed.body));
+    assert.equal(pushed.body.synced, 3);
+
+    const since = new Date(oldest - 24 * 60 * 60 * 1000).toISOString();
+    const pulled = await request(app)
+      .get(`/sync/pull/marks?since=${encodeURIComponent(since)}`)
+      .set('Authorization', `Bearer ${principalToken}`);
+    assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
+    const recovered = pulled.body.filter(row => ids.includes(row.id));
+    assert.equal(recovered.length, 3);
+    assert.deepEqual(recovered.map(row => row.id).sort(), [...ids].sort());
+  });
+
   test('School B cannot see School A student', async () => {
     const list = await request(app)
       .get('/students')
