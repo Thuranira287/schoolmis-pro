@@ -39,6 +39,8 @@ jobs:
           node --check www/sync/postgres-records.js
           node --check www/ui/app.js
           node --check www/ui/pages/settings-common.js
+          node --check www/core/service-worker-cache-policy.js
+          node --check www/sw.js
           node --check tests/attendance-access.test.js
           node --check tests/reports-grade-export.test.js
           node --check tests/student-ownership.test.js
@@ -47,5 +49,6 @@ jobs:
           node --check tests/grade-stream-ranking.test.js
           node --check tests/sync-school-scope.test.js
           node --check tests/sync-provider.test.js
+          node --check tests/service-worker-cache.test.js
       - name: Run complete web application regression suite
         run: npm test
