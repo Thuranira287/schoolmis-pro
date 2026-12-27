@@ -6,7 +6,7 @@ import { sanitize } from '../security/sanitize.js';
 import { upsertGuardian, normalizePhone } from './guardians.js';
 import { levelForGrade, SENIOR_SCHOOL_PATHWAYS, SCHOOL_LEVELS } from '../core/curriculum.js';
 import { normalizeKnecNumber, knecNumberProblem } from '../core/learner-id.js';
-import { teacherCoversStream, isClassTeacher } from '../core/class-teacher.js';
+import { teacherCoversStream, isClassTeacher, getAssignedStreams, assignmentCoversLearner } from '../core/class-teacher.js';
 import { requireActiveSubscription } from '../core/licence.js';
 import { assertClientLimit } from '../core/plan-features.js';
 
@@ -242,9 +242,12 @@ export async function listStudents(user, { search = '', grade = null, cls = null
   }
 
   if (user.role === 'teacher') {
-    students = (await Promise.all(students.map(async student =>
-      await teacherCoversStream(user, student.class, student.grade) ? student : null
-    ))).filter(Boolean);
+    const assignments = await getAssignedStreams(user);
+    students = students.filter(student =>
+      (assignments || []).some(assignment =>
+        assignmentCoversLearner(assignment, student.class, student.grade)
+      )
+    );
   }
 
   if (grade) students = students.filter(s => s.grade === grade);
