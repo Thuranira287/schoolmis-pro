@@ -1,7 +1,7 @@
 import '../tests/setup.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runSyncPhases } from '../www/sync/postgres-sync.js';
+import { runSyncPhases, runSerializedSync } from '../www/sync/postgres-sync.js';
 import { shouldAcceptPostgresRemote } from '../www/sync/postgres-records.js';
 
 test('sync completes every outbound store before beginning any inbound pull', async () => {
@@ -52,4 +52,30 @@ test('conflict resolution accepts only a newer server version over a local edit'
   assert.equal(shouldAcceptPostgresRemote(local, { _syncedAt: '2026-12-27T10:00:02.000Z' }), false);
   assert.equal(shouldAcceptPostgresRemote(local, { _syncedAt: '2026-12-27T10:00:03.000Z' }), true);
   assert.equal(shouldAcceptPostgresRemote(local, {}), false);
+});
+
+
+test('manual and reconnect triggers share one in-flight synchronization attempt', async () => {
+  let release;
+  let calls = 0;
+  const operation = () => {
+    calls += 1;
+    return new Promise(resolve => { release = resolve; });
+  };
+  const first = runSerializedSync(operation);
+  const second = runSerializedSync(operation);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  assert.equal(first, second);
+  release('synced');
+  assert.equal(await first, 'synced');
+});
+
+test('a failed serialized sync releases the lock for a later retry', async () => {
+  await assert.rejects(
+    () => runSerializedSync(async () => { throw new Error('offline'); }),
+    /offline/
+  );
+  const retried = await runSerializedSync(async () => 'recovered');
+  assert.equal(retried, 'recovered');
 });
