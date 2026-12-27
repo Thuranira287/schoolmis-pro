@@ -482,7 +482,18 @@ router.post('/conflicts/:id/resolve', asyncHandler(async (req, res, next) => {
         [req.tenant.schoolId, req.user.id, 'sync_conflict_resolved',
           JSON.stringify({ conflictId: conflict.id, store, recordId: conflict.record_id, resolution })]
       );
-      return { id: conflict.id, status: 'resolved', resolution };
+      const saved = await client.query(
+        `SELECT * FROM ${store} WHERE id=$1 AND school_id=$2 LIMIT 1`,
+        [conflict.record_id, req.tenant.schoolId]
+      );
+      const resolvedRecord = saved.rows[0] || null;
+      if (store === 'payments' && resolvedRecord) {
+        resolvedRecord.amount = Number(decryptForSchool(req.tenant.schoolId, resolvedRecord.amount_enc));
+        resolvedRecord.reference = resolvedRecord.reference_enc
+          ? decryptForSchool(req.tenant.schoolId, resolvedRecord.reference_enc)
+          : '';
+      }
+      return { id: conflict.id, status: 'resolved', resolution, store, record: resolvedRecord };
     });
     res.json(result);
   });
