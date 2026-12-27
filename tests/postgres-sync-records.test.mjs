@@ -33,13 +33,17 @@ test('normalizes server-issued revision and device ordering metadata', () => {
   assert.equal('sync_device_id' in record, false);
 });
 
-test('server revision order takes precedence over client timestamp comparison', () => {
+test('server revision order wins for clean records but does not erase a newer local edit', () => {
   assert.equal(shouldAcceptPostgresRemote(
-    { _syncVersion: '41', updatedAt: '2026-12-28T12:00:00.000Z' },
+    { _syncVersion: '41', updatedAt: '2026-12-28T12:00:00.000Z', _syncedAt: '2026-12-28T12:00:00.000Z' },
     { _syncVersion: '42', _syncedAt: '2026-12-28T11:00:00.000Z' }
   ), true);
   assert.equal(shouldAcceptPostgresRemote(
-    { _syncVersion: '42', updatedAt: '2026-12-28T10:00:00.000Z' },
+    { _syncVersion: '41', updatedAt: '2026-12-28T12:00:05.000Z', _syncedAt: '2026-12-28T12:00:00.000Z' },
+    { _syncVersion: '42', _syncedAt: '2026-12-28T12:00:03.000Z' }
+  ), false);
+  assert.equal(shouldAcceptPostgresRemote(
+    { _syncVersion: '42', updatedAt: '2026-12-28T10:00:00.000Z', _syncedAt: '2026-12-28T10:00:00.000Z' },
     { _syncVersion: '41', _syncedAt: '2026-12-28T12:00:00.000Z' }
   ), false);
   assert.equal(shouldAcceptPostgresRemote(
