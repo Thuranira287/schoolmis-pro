@@ -1181,9 +1181,12 @@ describe('School MIS Pro API — end-to-end', () => {
     for (const scenario of scenarios) {
       const { store } = scenario;
       const initial = scenario.initial;
+      // Payments are restricted to the accountant role; other test stores
+      // use the school administrator. Device identity remains independent.
+      const storeToken = store === 'payments' ? accountantToken : adminAToken;
       const initialPush = await request(app)
         .post(`/sync/push/${store}`)
-        .set('Authorization', `Bearer ${adminAToken}`)
+        .set('Authorization', `Bearer ${storeToken}`)
         .send({ records: [initial] });
       assert.equal(initialPush.status, 200, `${store} base push: ${JSON.stringify(initialPush.body)}`);
       assert.equal(initialPush.body.synced, 1, `${store} base record must be created`);
@@ -1204,14 +1207,14 @@ describe('School MIS Pro API — end-to-end', () => {
 
       const firstEdit = await request(app)
         .post(`/sync/push/${store}`)
-        .set('Authorization', `Bearer ${devices[0].token}`)
+        .set('Authorization', `Bearer ${storeToken}`)
         .send({ records: [makeA] });
       assert.equal(firstEdit.status, 200, `${store} first offline edit: ${JSON.stringify(firstEdit.body)}`);
       assert.equal(firstEdit.body.synced, 1, `${store} first edit becomes cloud current`);
 
       const competingEdit = await request(app)
         .post(`/sync/push/${store}`)
-        .set('Authorization', `Bearer ${devices[1].token}`)
+        .set('Authorization', `Bearer ${storeToken}`)
         .send({ records: [makeB] });
       assert.equal(competingEdit.status, 200, `${store} competing edit: ${JSON.stringify(competingEdit.body)}`);
       assert.equal(competingEdit.body.synced, 0, `${store} stale-base edit must not overwrite cloud`);
@@ -1242,7 +1245,7 @@ describe('School MIS Pro API — end-to-end', () => {
       const devicePulls = await Promise.all(devices.map(device =>
         request(app)
           .get(`/sync/pull/${store}?limit=200`)
-          .set('Authorization', `Bearer ${adminAToken}`)
+          .set('Authorization', `Bearer ${storeToken}`)
       ));
       for (const pull of devicePulls) {
         assert.equal(pull.status, 200, `${store} reconnect pull: ${JSON.stringify(pull.body)}`);
