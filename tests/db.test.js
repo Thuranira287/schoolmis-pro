@@ -161,6 +161,13 @@ describe('core/db.js — CRUD layer', () => {
       archivedStudent: true
     });
     await dbPut('users', {
+      id: 'restore-archived-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-archived-learner',
+      active: true,
+      archivedStudent: false
+    });
+    await dbPut('users', {
       id: 'manual-disabled-portal-user',
       schoolId: 'SCH-BACKUP',
       studentId: 'restore-manual-disabled',
@@ -190,9 +197,13 @@ describe('core/db.js — CRUD layer', () => {
     assert.equal(restoredPortal.active, true);
     assert.equal(restoredPortal.archivedStudent, false);
 
-    const archivedPortal = await dbGet('users', 'manual-disabled-portal-user');
+    const archivedPortal = await dbGet('users', 'restore-archived-portal-user');
     assert.equal(archivedPortal.active, false);
-    assert.equal(archivedPortal.archivedStudent, false);
+    assert.equal(archivedPortal.archivedStudent, true);
+
+    const manuallyDisabledPortal = await dbGet('users', 'manual-disabled-portal-user');
+    assert.equal(manuallyDisabledPortal.active, false);
+    assert.equal(manuallyDisabledPortal.archivedStudent, false);
   });
 
   test('school restore rejects cross-tenant records before writing anything', async () => {
