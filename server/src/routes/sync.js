@@ -261,7 +261,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
   });
 }));
 
-// PULL: return records changed since `since` (ISO timestamp)
+// PULL: bounded keyset pagination ordered by server-issued sync_version.
 router.get('/pull/:store', asyncHandler(async (req, res, next) => {
   const { store } = req.params;
   const config = getConfig(store);
@@ -269,25 +269,43 @@ router.get('/pull/:store', asyncHandler(async (req, res, next) => {
     if (req.tenant.isSuperAdmin || !req.tenant.schoolId) {
       throw syncError('Cloud sync is available only to an authenticated school account.', 403);
     }
-    const { since } = req.query;
-    if (since && !Number.isFinite(new Date(since).getTime())) throw syncError('Invalid sync cursor.');
+    const { since, cursor } = req.query;
+    const pageSize = req.query.limit == null ? 200 : Number(req.query.limit);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PULL_PAGE_SIZE) {
+      throw syncError(`Pull page size must be between 1 and ${MAX_PULL_PAGE_SIZE}.`);
+    }
+    if (cursor != null && (!/^\\d+$/.test(String(cursor)) || BigInt(cursor) < 0n)) {
+      throw syncError('Invalid sync revision cursor.');
+    }
+    if (cursor == null && since && !Number.isFinite(new Date(since).getTime())) {
+      throw syncError('Invalid legacy sync timestamp cursor.');
+    }
 
-    const rows = await withTenantContext(req.tenant, async (client) => {
+    const page = await withTenantContext(req.tenant, async (client) => {
       const activeStudentFilter = store === 'students'
         ? ' AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)'
         : '';
-      const query = since
-        ? `SELECT * FROM ${store} WHERE (synced_at IS NULL OR synced_at >= $1)${activeStudentFilter} ORDER BY synced_at ASC NULLS LAST, id ASC`
-        : `SELECT * FROM ${store} WHERE 1=1${activeStudentFilter} ORDER BY synced_at ASC NULLS LAST, id ASC`;
-      const { rows } = await client.query(query, since ? [since] : []);
+      let query;
+      let values;
+      if (cursor != null) {
+        query = `SELECT * FROM ${store} WHERE sync_version > $1${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
+        values = [String(cursor), pageSize];
+      } else if (since) {
+        query = `SELECT * FROM ${store} WHERE (synced_at IS NULL OR synced_at >= $1)${activeStudentFilter} ORDER BY sync_version ASC LIMIT $2`;
+        values = [since, pageSize];
+      } else {
+        query = `SELECT * FROM ${store} WHERE TRUE${activeStudentFilter} ORDER BY sync_version ASC LIMIT $1`;
+        values = [pageSize];
+      }
+      const { rows } = await client.query(query, values);
       return rows;
     });
 
-    if (store === 'payments') {
-      return res.json(rows.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' })));
-    }
-    res.json(rows);
+    const records = store === 'payments'
+      ? page.map(r => ({ ...r, amount: Number(decryptForSchool(r.school_id, r.amount_enc)), reference: r.reference_enc ? decryptForSchool(r.school_id, r.reference_enc) : '' }))
+      : page;
+    const nextCursor = page.length ? String(page[page.length - 1].sync_version) : (cursor == null ? null : String(cursor));
+    res.json({ records, nextCursor, hasMore: page.length === pageSize, pageSize });
   });
 }));
-
 export default router;
