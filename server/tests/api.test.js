@@ -189,7 +189,7 @@ describe('School MIS Pro API — end-to-end', () => {
         }]
       });
 
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     const state = await withSuperAdminContext(async client => {
       const active = await client.query(
         'SELECT id FROM students WHERE id = $1 AND school_id = $2',
@@ -222,7 +222,7 @@ describe('School MIS Pro API — end-to-end', () => {
         }]
       });
 
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     const state = await withSuperAdminContext(async client => {
       const active = await client.query(
         'SELECT id FROM students WHERE id = $1 AND school_id = $2',
