@@ -1,0 +1,34 @@
+name: Off-site backup preflight CI
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "scripts/preflight-backup-postgres-connection.sh"
+      - "tests/preflight-backup-postgres-connection.test.js"
+      - ".github/workflows/offsite-backup-connection-preflight.yml"
+      - ".github/workflows/offsite-backup-preflight-ci.yml"
+  push:
+    branches: [master]
+    paths:
+      - "scripts/preflight-backup-postgres-connection.sh"
+      - "tests/preflight-backup-postgres-connection.test.js"
+      - ".github/workflows/offsite-backup-connection-preflight.yml"
+      - ".github/workflows/offsite-backup-preflight-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  preflight-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check shell syntax
+        run: bash -n scripts/preflight-backup-postgres-connection.sh
+      - name: Run isolated preflight tests
+        run: node --test tests/preflight-backup-postgres-connection.test.js
