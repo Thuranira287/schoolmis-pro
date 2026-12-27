@@ -619,12 +619,14 @@ export async function importAllData(json, requestedSchoolId = null) {
               for (const portalUser of usersRequest.result || []) {
                 if (String(portalUser.studentId || '') !== String(key)) continue;
                 if (storeName === 'archived_students') {
+                  portalUser.archivedPortalWasActive = portalUser.active !== false;
                   portalUser.active = false;
                   portalUser.archivedStudent = true;
                   tx.objectStore('users').put(portalUser);
                 } else if (portalUser.archivedStudent === true) {
-                  portalUser.active = true;
+                  portalUser.active = portalUser.archivedPortalWasActive === true;
                   portalUser.archivedStudent = false;
+                  delete portalUser.archivedPortalWasActive;
                   tx.objectStore('users').put(portalUser);
                 }
               }
