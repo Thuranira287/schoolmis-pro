@@ -13,7 +13,7 @@ export function canPromoteStudents(user) {
 }
 
 function normalizeAdmissionNumber(value) {
-  return String(value || '').trim().replace(/\\s+/g, '').toUpperCase();
+  return String(value || '').trim().replace(/\s+/g, '').toUpperCase();
 }
 
 async function moveLearnerBetweenStores({ fromStore, toStore, record, schoolId, restore = false }) {
