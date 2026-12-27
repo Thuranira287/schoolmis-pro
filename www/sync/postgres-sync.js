@@ -1,4 +1,4 @@
-import { dbGet, dbBulkPut, dbGetAllForSchool } from '../core/db.js';
+import { dbGet, dbBulkPut, dbGetAllForSchool, dbTransaction } from '../core/db.js';
 import { getCurrentUser } from '../core/auth.js';
 import { decryptForSchool, encryptForSchool } from '../security/tenant-encryption.js';
 import { apiFetch, isConfigured } from './postgres-client.js';
@@ -101,6 +101,28 @@ export async function pushToCloud(storeName, records, user = getCurrentUser()) {
   return { synced };
 }
 
+async function persistPulledRecords(storeName, records) {
+  if (!records.length) return 0;
+  if (storeName !== 'students' && storeName !== 'archived_students') {
+    return dbBulkPut(storeName, records);
+  }
+
+  const counterpart = storeName === 'students' ? 'archived_students' : 'students';
+  return dbTransaction([storeName, counterpart], 'readwrite', (tx, done, fail) => {
+    try {
+      const primary = tx.objectStore(storeName);
+      const opposite = tx.objectStore(counterpart);
+      for (const record of records) {
+        primary.put(record);
+        opposite.delete(record.id);
+      }
+      done(records.length);
+    } catch (error) {
+      fail(error);
+    }
+  });
+}
+
 export async function pullFromCloud(storeName, user = getCurrentUser()) {
   requireSchoolUser(user);
   if (!navigator.onLine || !isConfigured()) return [];
@@ -126,7 +148,7 @@ export async function pullFromCloud(storeName, user = getCurrentUser()) {
 
   // dbBulkPut deliberately preserves server timestamps; dbPut would stamp
   // updatedAt locally and make a downloaded record appear locally modified.
-  if (accepted.length) await dbBulkPut(storeName, accepted);
+  if (accepted.length) await persistPulledRecords(storeName, accepted);
   if (latestSyncedAt) localStorage.setItem(lastPullKey(storeName, user.schoolId), latestSyncedAt);
   return remoteRecords;
 }
