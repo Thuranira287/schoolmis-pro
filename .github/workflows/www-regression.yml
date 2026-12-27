@@ -29,9 +29,11 @@ jobs:
       - name: Check changed application modules
         run: |
           node --check www/modules/attendance.js
+          node --check www/modules/marks.js
           node --check www/modules/students.js
           node --check www/modules/reports.js
           node --check tests/attendance-access.test.js
           node --check tests/reports-grade-export.test.js
+          node --check tests/student-ownership.test.js
       - name: Run complete web application regression suite
         run: npm test
