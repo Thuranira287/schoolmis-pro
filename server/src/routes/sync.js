@@ -193,7 +193,10 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
                 : null;
               if (
                 !restoreAt ||
-                (archivedStamp && (restoreAt <= archivedStamp || incomingTime <= archivedStamp))
+                (archivedStamp && (
+                  compareSyncTuple(restoreAt, deviceId, archivedStamp, archivedRows[0].sync_device_id) <= 0 ||
+                  compareSyncTuple(incomingTime, deviceId, archivedStamp, archivedRows[0].sync_device_id) <= 0
+                ))
               ) {
                 continue;
               }
