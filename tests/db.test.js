@@ -159,6 +159,88 @@ describe('core/db.js — CRUD layer', () => {
     assert.equal(await dbGet('students', 'should-not-restore'), null);
   });
 
+  test('backup restore reconciles the active and archived copy of the same learner', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await dbClear('students');
+    await dbClear('archived_students');
+
+    await dbPut('archived_students', {
+      id: 'backup-transition-1',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-RESTORE-1',
+      firstName: 'Returning',
+      lastName: 'Learner'
+    });
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'backup-transition-1',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'BK-RESTORE-1',
+          firstName: 'Returning',
+          lastName: 'Learner'
+        }]
+      }
+    });
+    assert.ok(await dbGet('students', 'backup-transition-1'));
+    assert.equal(await dbGet('archived_students', 'backup-transition-1'), null);
+
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        archived_students: [{
+          id: 'backup-transition-1',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'BK-RESTORE-1',
+          firstName: 'Returning',
+          lastName: 'Learner',
+          archivedAt: '2026-12-27T00:00:00.000Z'
+        }]
+      }
+    });
+    assert.equal(await dbGet('students', 'backup-transition-1'), null);
+    assert.ok(await dbGet('archived_students', 'backup-transition-1'));
+  });
+
+  test('backup restore rejects duplicate active/archived learner identity before writing', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-BACKUP',
+        stores: {
+          students: [{
+            id: 'duplicate-active',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK-DUP-1'
+          }],
+          archived_students: [{
+            id: 'duplicate-archived',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK DUP 1'
+          }]
+        }
+      }),
+      /duplicate admission numbers/
+    );
+    assert.equal(await dbGet('students', 'duplicate-active'), null);
+    assert.equal(await dbGet('archived_students', 'duplicate-archived'), null);
+  });
+
   test('school restore rejects backups belonging to another school', async () => {
     setCookie('mis_session', JSON.stringify({
       id: 'backup-admin',
