@@ -167,6 +167,76 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(res.body.adm_no, 'API-TEST-A1');
   });
 
+  test('archiving a learner in cloud sync removes the active cloud row', async () => {
+    const archivedAt = new Date().toISOString();
+    const res = await request(app)
+      .post('/sync/push/archived_students')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        records: [{
+          id: studentAId,
+          admNo: 'API-TEST-A1',
+          firstName: 'Alice',
+          lastName: 'Anderson',
+          gender: 'female',
+          grade: 8,
+          class: '8 East',
+          archiveReason: 'graduated',
+          archiveNote: 'API archive transition test',
+          archivedBy: null,
+          archivedAt,
+          updatedAt: archivedAt
+        }]
+      });
+
+    assert.equal(res.status, 200);
+    const state = await withSuperAdminContext(async client => {
+      const active = await client.query(
+        'SELECT id FROM students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      const archived = await client.query(
+        'SELECT id FROM archived_students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      return { active: active.rows.length, archived: archived.rows.length };
+    });
+    assert.deepEqual(state, { active: 0, archived: 1 });
+  });
+
+  test('restoring a learner in cloud sync removes the archived cloud row', async () => {
+    const updatedAt = new Date(Date.now() + 1000).toISOString();
+    const res = await request(app)
+      .post('/sync/push/students')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        records: [{
+          id: studentAId,
+          admNo: 'API-TEST-A1',
+          firstName: 'Alice',
+          lastName: 'Anderson',
+          gender: 'female',
+          grade: 8,
+          class: '8 East',
+          updatedAt
+        }]
+      });
+
+    assert.equal(res.status, 200);
+    const state = await withSuperAdminContext(async client => {
+      const active = await client.query(
+        'SELECT id FROM students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      const archived = await client.query(
+        'SELECT id FROM archived_students WHERE id = $1 AND school_id = $2',
+        [studentAId, SCHOOL_A]
+      );
+      return { active: active.rows.length, archived: archived.rows.length };
+    });
+    assert.deepEqual(state, { active: 1, archived: 0 });
+  });
+
   test('a request without a token is rejected', async () => {
     const res = await request(app).get('/students');
     assert.equal(res.status, 401);
