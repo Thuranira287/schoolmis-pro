@@ -41,6 +41,7 @@ jobs:
           node --check www/sync/provider-policy.js
           node --check www/sync/sync-cursor.js
           node --check tests/postgres-sync-cursor.test.mjs
+          node --check tests/postgres-sync-archive-state.test.js
           node --check www/ui/app.js
           node --check www/ui/pages/settings-common.js
           node --check www/core/service-worker-cache-policy.js
