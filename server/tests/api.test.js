@@ -1193,7 +1193,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
       const basePage = await request(app)
         .get(`/sync/pull/${store}?limit=200`)
-        .set('Authorization', `Bearer ${adminAToken}`);
+        .set('Authorization', `Bearer ${storeToken}`);
       assert.equal(basePage.status, 200, `${store} base pull: ${JSON.stringify(basePage.body)}`);
       const baseRecord = basePage.body.records.find(row => row.id === initial.id);
       assert.ok(baseRecord?.sync_version, `${store} base revision must be available to all offline devices`);
