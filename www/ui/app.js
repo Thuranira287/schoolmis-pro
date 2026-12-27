@@ -427,6 +427,8 @@ function renderStatusBar(user) {
   syncBtn.className = 'status-sync-btn';
   syncBtn.innerHTML = `${iconHTML('sync', 15)}<span>Sync Now</span>`;
 
+  let syncInProgress = false;
+
   async function refreshConnectionState() {
     const browserOnline = navigator.onLine;
     let apiOk = false;
@@ -453,19 +455,21 @@ function renderStatusBar(user) {
   
   refreshConnectionState();
   window.addEventListener('online', async () => {
-    refreshConnectionState();
+    await refreshConnectionState();
     // IndexedDB remains the durable local source of truth while offline.
     // When connectivity returns, retry the PostgreSQL push/pull cycle without
     // requiring the user to reopen Settings or press Sync manually.
-    if (syncBtn.disabled) return;
+    if (syncInProgress) return;
     const config = await getSchoolConfig(user).catch(() => ({}));
-    if (config.cloudProvider === 'postgres' && !syncBtn.disabled) {
+    if (config.cloudProvider === 'postgres' && !syncInProgress) {
       syncBtn.click();
     }
   });
   window.addEventListener('offline', () => refreshConnectionState());
 
   syncBtn.onclick = async () => {
+    if (syncInProgress) return;
+    syncInProgress = true;
     syncBtn.disabled = true;
     const originalHTML = syncBtn.innerHTML;
     syncBtn.innerHTML = `${iconHTML('sync', 15)}<span>Syncing…</span>`;
@@ -492,6 +496,7 @@ function renderStatusBar(user) {
     } catch (err) {
       showToast(err.message || 'Cloud sync is not configured for this school yet.', 'danger');
     } finally {
+      syncInProgress = false;
       syncBtn.disabled = !navigator.onLine;
       syncBtn.innerHTML = originalHTML;
     }
