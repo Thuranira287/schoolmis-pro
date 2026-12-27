@@ -63,18 +63,32 @@ export function normalizeRemoteRecord(storeName, remote) {
   return mapped;
 }
 
-export function shouldAcceptPostgresRemote(local, remote) {
+export function shouldAcceptPostgresRemote(local, remote, localDeviceId = '') {
   if (!local) return true;
+
+  // Preserve a local edit made after the last cloud revision. Compare the
+  // edit's logical timestamp and stable device ID against the remote tuple.
+  // This prevents a larger server revision alone from silently discarding
+  // an offline edit that is logically newer.
+  const localStamp = local?.updatedAt || '';
+  const lastCloudStamp = local?._syncedAt || '';
+  const hasLocalEdit = !!localStamp && (!lastCloudStamp || localStamp > lastCloudStamp);
+  if (hasLocalEdit) {
+    const remoteStamp = remote?._syncedAt || '';
+    if (!remoteStamp) return false;
+    const left = [localStamp, String(localDeviceId || local?._syncDeviceId || '')];
+    const right = [remoteStamp, String(remote?._syncDeviceId || '')];
+    if (left[0] !== right[0]) return left[0] > right[0];
+    return left[1] <= right[1];
+  }
+
   if (local?._syncVersion != null && remote?._syncVersion != null) {
     try { return BigInt(remote._syncVersion) > BigInt(local._syncVersion); }
     catch { return false; }
   }
   const remoteStamp = remote?._syncedAt || '';
-  const localStamp = [local?._syncedAt, local?.updatedAt]
-    .filter(Boolean)
-    .sort()
-    .at(-1) || '';
-  return !!remoteStamp && remoteStamp > localStamp;
+  const priorStamp = [local?._syncedAt, local?.updatedAt].filter(Boolean).sort().at(-1) || '';
+  return !!remoteStamp && remoteStamp > priorStamp;
 }
 
 
