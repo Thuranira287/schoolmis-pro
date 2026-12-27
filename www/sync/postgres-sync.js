@@ -3,6 +3,7 @@ import { getCurrentUser } from '../core/auth.js';
 import { decryptForSchool, encryptForSchool } from '../security/tenant-encryption.js';
 import { apiFetch, isConfigured } from './postgres-client.js';
 import { normalizeRemoteRecord, shouldAcceptPostgresRemote, assertPostgresCompatibleIds } from './postgres-records.js';
+import { lastPullKey } from './sync-cursor.js';
 
 export const SYNC_STORES = [
   'guardians', 'students', 'archived_students', 'teachers', 'marks',
