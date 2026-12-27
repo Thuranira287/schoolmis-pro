@@ -21,8 +21,12 @@ function syncError(message, statusCode = 400) {
 }
 
 function compareSyncTuple(leftTime, leftDevice, rightTime, rightDevice) {
-  const timeOrder = String(leftTime || '').localeCompare(String(rightTime || ''));
-  return timeOrder || String(leftDevice || '').localeCompare(String(rightDevice || ''));
+  const leftStamp = String(leftTime || '');
+  const rightStamp = String(rightTime || '');
+  if (leftStamp !== rightStamp) return leftStamp < rightStamp ? -1 : 1;
+  const leftId = String(leftDevice || '');
+  const rightId = String(rightDevice || '');
+  return leftId === rightId ? 0 : (leftId < rightId ? -1 : 1);
 }
 
 function parseSyncTimestamp(value, fallback = null) {
@@ -159,7 +163,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
              WHERE payments.school_id = EXCLUDED.school_id
                AND (payments.synced_at IS NULL OR
                     (payments.synced_at, COALESCE(payments.sync_device_id, '')) <
-                    (EXCLUDED.synced_at, EXCLUDED.sync_device_id))`,
+                    (EXCLUDED.synced_at, EXCLUDED.sync_device_id COLLATE "C"))`,
             [record.id, schoolId, record.studentId, encryptForSchool(schoolId, amount),
               record.reference?.trim() ? encryptForSchool(schoolId, record.reference.trim()) : null,
               record.method, record.term.trim(), paidAt, req.user.id, incomingAt, deviceId]
@@ -226,7 +230,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
              WHERE ${store}.school_id = EXCLUDED.school_id AND
                (${store}.synced_at IS NULL OR
                 (${store}.synced_at, COALESCE(${store}.sync_device_id, '')) <
-                (EXCLUDED.synced_at, EXCLUDED.sync_device_id))`,
+                (EXCLUDED.synced_at, EXCLUDED.sync_device_id COLLATE "C"))`,
             values
           );
           count += result.rowCount;
