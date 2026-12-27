@@ -239,6 +239,32 @@ describe('core/db.js — CRUD layer', () => {
     );
     assert.equal(await dbGet('students', 'duplicate-active'), null);
     assert.equal(await dbGet('archived_students', 'duplicate-archived'), null);
+
+    await dbPut('students', {
+      id: 'backup-existing-admission',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-EXISTING-1',
+      firstName: 'Existing',
+      lastName: 'Learner'
+    });
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-BACKUP',
+        stores: {
+          students: [{
+            id: 'backup-new-duplicate',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK- EXISTING-1',
+            firstName: 'New',
+            lastName: 'Learner'
+          }]
+        }
+      }),
+      /duplicate an admission number/
+    );
+    assert.equal(await dbGet('students', 'backup-new-duplicate'), null);
   });
 
   test('school restore rejects backups belonging to another school', async () => {
