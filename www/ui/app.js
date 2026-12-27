@@ -5,6 +5,7 @@ import { formatClassTeacherScope, getAssignedStreams } from '../core/class-teach
 import { claimStudentIdentity, getActiveClaim, completeStudentRegistration } from '../core/student-claim.js';
 import { dualLogin, dualRegisterSchool } from '../core/cloud-auth.js';
 import { ensureApiUrl, resolveApiUrl } from '../sync/postgres-client.js';
+import { isSupportedSyncProvider } from '../sync/provider-policy.js';
 import { getEntitlement, refreshLicenceFromServer, saveLicence } from '../core/licence.js';
 import { renderExpiryNotifications } from '../core/notifications.js';
 import { renderSidebar } from './sidebar.js';
@@ -648,12 +649,12 @@ window.addEventListener('message', async (e) => {
     const config = await getSchoolConfig(currentUser);
     const provider = config.cloudProvider || 'none';
 
-    if (provider === 'none') return;
+    // Background sync must obey the same provider allow-list as the
+    // manual control. In particular, old Firebase registrations must not
+    // reactivate the retired Firebase engine after a settings upgrade.
+    if (!isSupportedSyncProvider(provider)) return;
 
-    const syncModule = provider === 'postgres'
-      ? await import('../sync/postgres-sync.js')
-      : await import('../sync/sync-engine.js');
-
+    const syncModule = await import('../sync/postgres-sync.js');
     const result = await syncModule.fullSync();
 
     if (result.status === 'synced') {
