@@ -39,6 +39,9 @@ test('offline account storage keeps only a salted password hash and exposes no c
   // A browser/device has one active local session slot. A second account login
   // replaces that device's session without invalidating the first account's
   // independent server-side token on another device.
+  const { setToken, getToken } = await import('../www/sync/postgres-client.js');
+  setToken('first-account-cloud-token', { email: session.email, role: session.role, schoolId: session.schoolId });
+
   const { dbPut } = await import('../www/core/db.js');
   const { generateSalt, hashPassword } = await import('../www/core/auth.js');
   const secondSalt = generateSalt();
@@ -58,4 +61,12 @@ test('offline account storage keeps only a salted password hash and exposes no c
   assert.equal(secondLogin.email, 'second-device@example.test');
   assert.equal(getCurrentUser().email, 'second-device@example.test');
   assert.notEqual(getCurrentUser().email, session.email);
+  assert.equal(getToken(), '', 'switching accounts clears the previous cloud token');
+
+  setToken('second-account-cloud-token', {
+    email: 'second-device@example.test', role: 'teacher', schoolId: 'SCHOOL-DEVICE-TEST'
+  });
+  const { logout } = await import('../www/core/auth.js');
+  await logout();
+  assert.equal(getToken(), '', 'logging out clears the device cloud token');
 });
