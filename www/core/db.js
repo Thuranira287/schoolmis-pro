@@ -591,11 +591,15 @@ export async function importAllData(json, requestedSchoolId = null) {
             }
 
             const admission = String(record.admNo || '').trim().replace(/\s+/g, '').toUpperCase();
-            const duplicate = (oppositeRows || []).find(row =>
+            const duplicateInTarget = (targetRows || []).find(row =>
               row.id !== key &&
               String(row.admNo || '').trim().replace(/\s+/g, '').toUpperCase() === admission
             );
-            if (duplicate) {
+            const duplicateInCounterpart = (oppositeRows || []).find(row =>
+              row.id !== key &&
+              String(row.admNo || '').trim().replace(/\s+/g, '').toUpperCase() === admission
+            );
+            if (duplicateInTarget || duplicateInCounterpart) {
               fail(new Error('Restore would duplicate an admission number across active and archived learners. No data was restored.'));
               return;
             }
