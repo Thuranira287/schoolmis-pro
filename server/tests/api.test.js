@@ -1139,7 +1139,7 @@ describe('School MIS Pro API — end-to-end', () => {
     const learnerBase = {
       id: learnerId, admNo: admissionNo, knecNumber: null,
       firstName: 'Offline', lastName: 'Learner', gender: null,
-      grade: 8, level: null, class: '8 East',
+      grade: 8, level: 'junior', class: '8 East',
       pathway: null, electives: [], guardianContact: null, guardianId: null,
       guardianName: null, guardianPhone: null, guardianRelation: null,
       guardianEmail: null, updatedAt: t0, _syncDeviceId: devices[0].id
