@@ -95,6 +95,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
     assert.equal(loginA.status, 200);
     assert.equal(loginB.status, 200);
+    assert.equal(loginA.headers['cache-control'], 'no-store');
     assert.notEqual(loginA.body.token, loginB.body.token);
     assert.equal(loginA.body.user.password_hash, undefined);
     assert.equal(loginA.body.user.password_salt, undefined);
