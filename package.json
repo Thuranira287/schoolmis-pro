@@ -42,11 +42,13 @@
     },
     "files": [
       "www/**/*",
-      "electron/main.js",
-      "electron/preload.js",
-      "electron/backup.js",
-      "electron/tray.js",
-      "electron/updater.js",
+      {
+        "from": "electron",
+        "to": "electron",
+        "filter": [
+          "**/*"
+        ]
+      },
       "package.json"
     ],
     "win": {
