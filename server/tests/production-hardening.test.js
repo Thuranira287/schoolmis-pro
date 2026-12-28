@@ -2,11 +2,17 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 
-import app from '../src/index.js';
+import app, { shouldSkipRequestLog } from '../src/index.js';
 import pool, { closePool } from '../src/db.js';
 
 after(async () => {
   await closePool();
+});
+
+test('routine health probes are excluded from access logs', () => {
+  assert.equal(shouldSkipRequestLog({ path: '/health' }), true);
+  assert.equal(shouldSkipRequestLog({ path: '/health/details' }), true);
+  assert.equal(shouldSkipRequestLog({ path: '/auth/login' }), false);
 });
 
 test('Render proxy trust is limited to one proxy hop', () => {
