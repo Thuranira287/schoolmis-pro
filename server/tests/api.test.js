@@ -1279,4 +1279,45 @@ describe('School MIS Pro API — end-to-end', () => {
     }
   });
 
+  test('password changes and administrator resets immediately revoke all existing sessions', async () => {
+    const oldAdminBToken = adminBToken;
+    const changed = await request(app)
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${oldAdminBToken}`)
+      .send({ currentPassword: 'Passw0rd1', newPassword: 'Passw0rd2' });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+
+    const revokedAfterSelfChange = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${oldAdminBToken}`);
+    assert.equal(revokedAfterSelfChange.status, 401);
+
+    const loginAfterSelfChange = await request(app)
+      .post('/auth/login')
+      .send({ email: 'adminb@api.test', password: 'Passw0rd2', schoolId: SCHOOL_B });
+    assert.equal(loginAfterSelfChange.status, 200, JSON.stringify(loginAfterSelfChange.body));
+    const tokenBeforeAdminReset = loginAfterSelfChange.body.token;
+
+    const reset = await request(app)
+      .post('/auth/reset-password')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        targetUserId: loginAfterSelfChange.body.user.id,
+        newPassword: 'Passw0rd3',
+        confirmPassword: 'Passw0rd1'
+      });
+    assert.equal(reset.status, 200, JSON.stringify(reset.body));
+
+    const revokedAfterAdminReset = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${tokenBeforeAdminReset}`);
+    assert.equal(revokedAfterAdminReset.status, 401);
+
+    const finalLogin = await request(app)
+      .post('/auth/login')
+      .send({ email: 'adminb@api.test', password: 'Passw0rd3', schoolId: SCHOOL_B });
+    assert.equal(finalLogin.status, 200, JSON.stringify(finalLogin.body));
+    assert.ok(finalLogin.body.token);
+  });
+
 });
