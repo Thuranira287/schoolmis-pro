@@ -241,7 +241,7 @@ async function main() {
       [backupRoleName]
     );
     assert.equal(backupDefaults.rows[0]?.has_table_defaults, true);
-    assert.equal(backupDefaults.rows[0]?.has_function_defaults, null);
+    assert.equal(backupDefaults.rows[0]?.has_function_defaults, false);
 
     const testUrl = new URL(adminUrl);
     testUrl.username = roleName;
