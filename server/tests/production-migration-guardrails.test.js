@@ -57,3 +57,10 @@ test('baseline defines audit_logs.user_id before its index and upgrade stays ide
   assert.match(auditMigration, /ADD COLUMN IF NOT EXISTS user_id UUID/);
   assert.match(auditMigration, /CREATE INDEX IF NOT EXISTS idx_audit_logs_user/);
 });
+
+test('backup-reader table-only defaults are not mistaken for the application role', () => {
+  const runbook = read('../db/PRODUCTION_MIGRATION.md');
+  assert.match(runner, /HAVING bool_or\(d\\.defaclobjtype = 'r'\)[\\s\\S]*AND bool_or\(d\\.defaclobjtype = 'f'\)/);
+  assert.match(aclMigration, /backup role.*table-only SELECT/s);
+  assert.match(runbook, /schoolmis_backup_reader/);
+});
