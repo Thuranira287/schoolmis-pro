@@ -10,14 +10,14 @@ const MAX_SAVE_BYTES = 50 * 1024 * 1024;
 const MAX_OPEN_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'json', 'csv', 'xlsx', 'png', 'jpg', 'jpeg', 'webp', 'txt', 'doc', 'docx']);
 const ALLOWED_IMPORT_EXTENSIONS = new Set(['json']);
-const APP_ROOT = path.resolve(__dirname, '../www');
+const APP_ROOT = path.join(app.getAppPath(), 'www');
 const APP_ENTRY = path.join(APP_ROOT, 'index.html');
 
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
     title: 'School MIS Pro',
-    icon: path.join(__dirname, `../www/icons/${process.platform === 'win32' ? 'icon.ico' : 'icon-512.png'}`),
+    icon: path.join(APP_ROOT, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon-512.png'),
     backgroundColor: '#f5f7fb',
     webPreferences: {
       nodeIntegration: false,
@@ -25,7 +25,7 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(app.isPackaged ? app.getAppPath() : __dirname, 'preload.js')
     }
   });
 
