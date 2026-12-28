@@ -38,7 +38,7 @@ async function generateReportCardPDF(student, marks, options = {}) {
     schoolInfo = {}, term = '',
     rank = null, totalStudents = null, attendancePercent = null,
     feeBalance = null, nextTermFee = null, nextTermName = '', nextTermBegins = '', nextTermEnds = '',
-    classTeacherRemarks = '', principalRemarks = '', preview = false
+    classTeacherRemarks = '', principalRemarks = '', sbaResults = [], preview = false
   } = options;
 
   const jsPDF = getJsPDF();
@@ -112,6 +112,28 @@ async function generateReportCardPDF(student, marks, options = {}) {
       }
     }
   });
+
+  // FINALIZED SBA RESULTS — included alongside ordinary marks when available.
+  const finalizedSbaResults = (Array.isArray(sbaResults) ? sbaResults : [])
+    .filter(result => result && result.reviewState === 'finalized');
+  if (finalizedSbaResults.length) {
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 3,
+      head: [['SBA Assessment', 'Subject', 'Outcome', 'Score', 'Level / Remarks']],
+      body: finalizedSbaResults.map(result => [
+        result.assessmentTitle || '—',
+        result.subject || '—',
+        result.state === 'assessed' ? 'Assessed' : (result.state || '—'),
+        result.state === 'assessed'
+          ? `${result.rawScore} / ${result.maxScore ?? '—'}${result.percentage == null ? '' : ` (${Math.round(result.percentage * 10) / 10}%)`}`
+          : '—',
+        [result.levelLabel, result.remarks].filter(Boolean).join(' — ') || '—'
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+      styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' }
+    });
+  }
 
   // SUMMARY
   const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : 0;
