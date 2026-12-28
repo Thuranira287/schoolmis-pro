@@ -43,7 +43,16 @@
     .faq{max-width:850px}.faq details{border-bottom:1px solid var(--line);padding:17px 0}.faq summary{font-weight:750;color:var(--navy);cursor:pointer}.faq details p{color:var(--muted);margin:10px 0 0}
     .cta{background:var(--navy);color:#fff;text-align:center;padding:58px 20px}.cta h2{font-size:2rem;margin:0 0 10px}.cta p{color:#d7e5f2;margin:0 auto 22px;max-width:650px}.cta .btn{background:#fff;color:var(--navy);border-color:#fff}
     footer{padding:28px 0;background:#0a2747;color:#d3dfeb}.foot{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap}.foot a{color:#fff}.foot p{margin:0;font-size:.9rem}
-    @media(max-width:800px){.hero-grid,.split{grid-template-columns:1fr;gap:28px}.cards{grid-template-columns:repeat(2,1fr)}.hero{padding:54px 0}.navlinks a:not(.btn){display:none}}
+    .downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+    .download-card{display:flex;gap:20px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 10px 30px rgba(15,52,96,.05)}
+    .os-art{width:84px;height:84px;flex:0 0 84px;object-fit:contain;padding:10px;border-radius:16px;background:#f3f7fb}
+    .download-card h3{margin:0 0 5px;color:var(--navy);font-size:1.2rem}
+    .download-card p{margin:0 0 14px;color:var(--muted)}
+    .download-actions{display:flex;flex-wrap:wrap;gap:9px}
+    .download-actions .btn{min-height:40px;padding:8px 13px;font-size:.9rem}
+    .download-meta{display:block;margin-top:12px;color:var(--muted);font-size:.82rem}
+    .download-note{margin-top:18px;color:var(--muted);font-size:.9rem}
+    @media(max-width:800px){.hero-grid,.split{grid-template-columns:1fr;gap:28px}.cards{grid-template-columns:repeat(2,1fr)}.downloads{grid-template-columns:1fr}.hero{padding:54px 0}.navlinks a:not(.btn){display:none}}
     @media(max-width:540px){.wrap{width:min(100% - 30px,1100px)}.cards{grid-template-columns:1fr}.nav{min-height:66px}.brand{font-size:1rem}.navlinks{gap:0}.hero-panel{padding:20px}section{padding:52px 0}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
   </style>
@@ -104,7 +113,7 @@
     <div class="wrap nav">
       <a class="brand" href="/schools/" aria-label="School MIS Pro home"><img src="/icons/48x48.png?v=1" srcset="/icons/48x48.png?v=1 48w, /icons/96x96.png?v=1 96w" sizes="48px" width="48" height="48" alt=""><span>School MIS Pro</span></a>
       <nav class="navlinks" aria-label="Main navigation">
-        <a href="#features">Features</a><a href="#offline">Offline-first</a><a href="#faq">FAQs</a>
+        <a href="#features">Features</a><a href="#offline">Offline-first</a><a href="#downloads">Downloads</a><a href="#faq">FAQs</a>
         <a class="btn" href="/">Open School MIS Pro</a>
       </nav>
     </div>
@@ -153,6 +162,42 @@
           <div class="step"><span class="num">2</span><div><strong>Manage access</strong><br><span>Use role-based access for school staff, learners and platform administration.</span></div></div>
           <div class="step"><span class="num">3</span><div><strong>Configure cloud when needed</strong><br><span>Enable supported cloud synchronisation for schools that require it.</span></div></div>
         </div>
+      </div>
+    </section>
+
+    <section id="downloads" class="section-soft">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="eyebrow">Desktop editions</div>
+          <h2>Download School MIS Pro for your computer</h2>
+          <p>Choose the installer that matches your operating system. The desktop app uses the same offline-first School MIS Pro workspace.</p>
+        </div>
+        <div class="downloads">
+          <article class="download-card">
+            <img class="os-art" src="/assets/os/windows.svg" width="84" height="84" alt="Microsoft Windows logo">
+            <div>
+              <h3>Windows 10 and 11</h3>
+              <p>64-bit Windows installer with a guided setup and optional installation location.</p>
+              <div class="download-actions">
+                <a class="btn" href="https://github.com/Thuranira287/schoolmis-pro/releases/latest/download/School-MIS-Pro-Windows-Setup.exe" aria-label="Download School MIS Pro for Windows 64-bit">Download for Windows</a>
+              </div>
+              <span class="download-meta">64-bit · NSIS installer · .exe</span>
+            </div>
+          </article>
+          <article class="download-card">
+            <img class="os-art" src="/assets/os/linux.svg" width="84" height="84" alt="Linux Tux penguin logo">
+            <div>
+              <h3>Linux</h3>
+              <p>Choose the package format supported by your Linux distribution.</p>
+              <div class="download-actions">
+                <a class="btn" href="https://github.com/Thuranira287/schoolmis-pro/releases/latest/download/School-MIS-Pro-Linux-x64.AppImage" aria-label="Download School MIS Pro Linux 64-bit AppImage">AppImage</a>
+                <a class="btn secondary" href="https://github.com/Thuranira287/schoolmis-pro/releases/latest/download/School-MIS-Pro-Linux-x64.deb" aria-label="Download School MIS Pro Linux 64-bit Debian package">.deb package</a>
+              </div>
+              <span class="download-meta">64-bit · AppImage (portable) or Debian/Ubuntu .deb</span>
+            </div>
+          </article>
+        </div>
+        <p class="download-note">Installers are published with tagged releases. If a download is not available yet, check the <a href="https://github.com/Thuranira287/schoolmis-pro/releases" target="_blank" rel="noopener">release page</a> for the latest build. Only install releases published by School MIS Pro.</p>
       </div>
     </section>
 
