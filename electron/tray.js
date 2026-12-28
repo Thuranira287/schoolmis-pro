@@ -11,7 +11,7 @@ const fs = require('fs');
 // than take the whole app down, especially since this runs during
 // app.whenReady() before the user has any window open to see an error in.
 function createTray(mainWindow) {
-  const iconPath = path.join(__dirname, '../www/icons/icon-192.png');
+  const iconPath = path.join(app.getAppPath(), 'www', 'icons', 'icon-192.png');
   if (!fs.existsSync(iconPath)) {
     console.error(`Tray icon not found at ${iconPath} — skipping tray creation. Run 'npm run generate-icons' after adding www/assets/logo.png.`);
     return null;
