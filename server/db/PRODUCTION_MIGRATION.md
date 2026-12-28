@@ -6,6 +6,7 @@ This procedure is intentionally separate from `src/migrate.js`. The existing `pn
 
 - Run migrations with the dedicated Neon migration-owner role (currently identified as `neondb_owner`).
 - Run the API with a separate, least-privileged login role (recommended name: `schoolmis_app`).
+- Keep the independent `schoolmis_backup_reader` role read-only. Its table-only SELECT defaults are not the application role and must not receive function privileges.
 - The application role must not be a superuser, have `BYPASSRLS`, create databases/roles, replicate, or belong to another role.
 - The migration runner verifies the Neon hostname, TLS mode, database name, migration role, application role, explicit confirmation value, and database identity after connecting.
 - It requires a direct (non-pooler) Neon connection so its session-level PostgreSQL advisory lock is reliable. It records each applied migration, wraps each migration in a transaction, and refuses ambiguous existing schemas or unknown migration history.
@@ -42,11 +43,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT EXECUTE ON FUNCTIONS TO schoolmis_app;
 ```
 
-Do not configure global (all-schema) default privileges for `schoolmis_app`.
+The production project also has a separate `schoolmis_backup_reader` role. Its public-schema defaults grant SELECT on tables and sequences only; it is intentionally not the application role. The ACL migration identifies the application role by requiring both table and function defaults, so the read-only backup role is excluded.
+
+Do not configure global (all-schema) default privileges for `schoolmis_app` or `schoolmis_backup_reader`.
 PostgreSQL combines global and schema-specific default ACLs; a schema-specific
 `REVOKE` does not cancel a global grant. Both the migration runner and the
 reservation ACL migration reject direct global default table/function grants
-to the application role. Keep the intended defaults scoped to `public` as
+to any non-owner role. Keep the intended defaults scoped to `public` as
 shown above. Sequence defaults remain scoped to `public` and are intentionally
 preserved.
 
