@@ -52,8 +52,8 @@ test('admission reservation migration retains forced tenant RLS and scoped polic
 test('baseline defines audit_logs.user_id before its index and upgrade stays idempotent', () => {
   const schema = read('../db/schema.sql');
   const auditMigration = read('../db/migrations/20261224_audit_logs_user_id.sql');
-  assert.match(schema, /user_id\\s+UUID REFERENCES users\\(id\\) ON DELETE SET NULL/);
-  assert.match(schema, /CREATE INDEX idx_audit_logs_user ON audit_logs\\(user_id\\)/);
+  assert.ok(schema.includes('  user_id     UUID REFERENCES users(id) ON DELETE SET NULL,'));
+  assert.ok(schema.includes('CREATE INDEX idx_audit_logs_user ON audit_logs(user_id);'));
   assert.match(auditMigration, /ADD COLUMN IF NOT EXISTS user_id UUID/);
   assert.match(auditMigration, /CREATE INDEX IF NOT EXISTS idx_audit_logs_user/);
 });
