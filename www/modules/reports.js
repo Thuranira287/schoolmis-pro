@@ -32,53 +32,13 @@ function saveOrDownload(doc, filename) {
   return Promise.resolve();
 }
 
-// Build one chronological assessment ledger for a learner report card.
-// Ordinary school examination marks and finalized KNEC-aligned SBA results share
-// the same table while retaining their own score and grading semantics.
-export function buildCombinedAssessmentRows(marks = [], sbaResults = []) {
-  const subjectMap = {};
-  (Array.isArray(marks) ? marks : []).forEach(mark => {
-    if (!subjectMap[mark.subject] || String(mark.recordedAt || '') > String(subjectMap[mark.subject].recordedAt || '')) {
-      subjectMap[mark.subject] = mark;
-    }
-  });
-
-  const schoolRows = Object.entries(subjectMap).map(([subject, mark]) => ({
-    type: 'School Examination',
-    assessment: 'School Exam',
-    subject,
-    score: `${mark.score}/100`,
-    grade: scoreToAchievementLevel(mark.score),
-    remarks: mark.remarks || '—',
-    sortDate: String(mark.recordedAt || '')
-  }));
-
-  const sbaRows = (Array.isArray(sbaResults) ? sbaResults : [])
-    .filter(result => result && result.reviewState === 'finalized')
-    .map(result => ({
-      type: 'KNEC SBA',
-      assessment: result.assessmentTitle || 'SBA Assessment',
-      subject: result.subject || '—',
-      score: result.state === 'assessed'
-        ? `${result.rawScore} / ${result.maxScore ?? '—'}${result.percentage == null ? '' : ` (${Math.round(result.percentage * 10) / 10}%)`}`
-        : result.state === 'missing' ? 'Missing' : result.state === 'absent' ? 'Absent' : '—',
-      grade: result.levelLabel || '—',
-      remarks: result.remarks || '—',
-      sortDate: String(result.assessmentDate || '')
-    }));
-
-  return [...schoolRows, ...sbaRows].sort((a, b) =>
-    a.sortDate && b.sortDate ? a.sortDate.localeCompare(b.sortDate) : 0
-  ).map(({ sortDate, ...row }) => row);
-}
-
 // CBC STUDENT REPORT CARD 
 async function generateReportCardPDF(student, marks, options = {}) {
   const {
     schoolInfo = {}, term = '',
     rank = null, totalStudents = null, attendancePercent = null,
     feeBalance = null, nextTermFee = null, nextTermName = '', nextTermBegins = '', nextTermEnds = '',
-    classTeacherRemarks = '', principalRemarks = '', sbaResults = [], preview = false
+    classTeacherRemarks = '', principalRemarks = '', preview = false
   } = options;
 
   const jsPDF = getJsPDF();
@@ -129,25 +89,23 @@ async function generateReportCardPDF(student, marks, options = {}) {
     styles: { fontSize: 8, cellPadding: 2.2 }
   });
 
-  // COMBINED SCHOOL EXAMINATION + KNEC SBA ASSESSMENT LEDGER
-  const assessmentRows = buildCombinedAssessmentRows(marks, sbaResults);
+  // STANDALONE SCHOOL EXAMINATION RESULTS — keep the existing 8-point grading.
+  const subjectMap = {};
+  marks.forEach(mark => {
+    if (!subjectMap[mark.subject] || String(mark.recordedAt || '') > String(subjectMap[mark.subject].recordedAt || '')) {
+      subjectMap[mark.subject] = mark;
+    }
+  });
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 3,
-    head: [['Assessment Type', 'Assessment', 'Subject', 'Score', 'Grade / Level', 'Remarks']],
-    body: assessmentRows.map(row => [
-      row.type, row.assessment, row.subject, row.score, row.grade, row.remarks
+    head: [['Subject', 'Score (%)', 'Grade', 'Points', 'Remarks']],
+    body: Object.entries(subjectMap).map(([subject, mark]) => [
+      subject, `${mark.score}%`, scoreToGrade(mark.score),
+      achievementPoints(mark.score), mark.remarks || '—'
     ]),
     theme: 'striped',
     headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 8, fontStyle: 'bold' },
-    styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' },
-    columnStyles: {
-      0: { cellWidth: 27 },
-      1: { cellWidth: 35 },
-      2: { cellWidth: 28 },
-      3: { cellWidth: 23, halign: 'center' },
-      4: { cellWidth: 25, halign: 'center' },
-      5: { cellWidth: 'auto' }
-    },
+    styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak' },
     showHead: 'everyPage'
   });
 
@@ -159,7 +117,7 @@ async function generateReportCardPDF(student, marks, options = {}) {
   const totalPts = marks.reduce((s, m) => s + achievementPoints(m.score), 0);
 
   const summaryBody = [[
-    { content: `School Exam Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
+    { content: `Examination Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
     { content: overallLevel ? `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)` : 'Overall Grade: —', styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
    ]];
   summaryBody.push([
