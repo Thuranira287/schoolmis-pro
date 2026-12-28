@@ -40,17 +40,6 @@
       "output": "dist-electron",
       "buildResources": "www/icons"
     },
-    "files": [
-      "www/**/*",
-      {
-        "from": "electron",
-        "to": ".",
-        "filter": [
-          "**/*"
-        ]
-      },
-      "package.json"
-    ],
     "win": {
       "target": [
         "nsis"
@@ -76,7 +65,7 @@
     },
     "asar": true,
     "extraMetadata": {
-      "main": "main.js"
+      "main": "electron/main.js"
     }
   },
   "main": "electron/main.js"
