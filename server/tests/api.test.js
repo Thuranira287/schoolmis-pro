@@ -1279,6 +1279,68 @@ describe('School MIS Pro API — end-to-end', () => {
     }
   });
 
+  test('account deactivation, role changes and school reassignment immediately invalidate existing sessions', async () => {
+    const fixtures = [
+      { email: 'deactivate-session@api.test', role: 'teacher', change: "UPDATE users SET active = false WHERE email = $1" },
+      { email: 'role-change-session@api.test', role: 'teacher', change: "UPDATE users SET role = 'principal' WHERE email = $1" },
+      { email: 'school-change-session@api.test', role: 'teacher', change: "UPDATE users SET school_id = $2 WHERE email = $1" }
+    ];
+
+    for (const fixture of fixtures) {
+      const existing = await withSuperAdminContext(client =>
+        client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [fixture.email])
+      );
+      if (!existing.rows.length) {
+        const created = await request(app)
+          .post('/auth/register')
+          .set('Authorization', `Bearer ${superToken}`)
+          .send({
+            email: fixture.email,
+            password: 'Passw0rd1',
+            role: fixture.role,
+            schoolId: SCHOOL_B,
+            name: fixture.email
+          });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+      }
+
+      const login = await request(app).post('/auth/login').send({
+        email: fixture.email,
+        password: 'Passw0rd1',
+        schoolId: SCHOOL_B
+      });
+      assert.equal(login.status, 200, JSON.stringify(login.body));
+
+      await withSuperAdminContext(client => fixture.email === 'school-change-session@api.test'
+        ? client.query(fixture.change, [fixture.email, SCHOOL_A])
+        : client.query(fixture.change, [fixture.email]));
+
+      const staleSession = await request(app)
+        .get('/users/me')
+        .set('Authorization', `Bearer ${login.body.token}`);
+      assert.equal(staleSession.status, 401, `${fixture.email} must lose its old session after identity changes`);
+    }
+  });
+
+  test('School B cannot retrieve School A teacher records by identifier', async () => {
+    const created = await request(app)
+      .post('/teachers')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        firstName: 'Tenant',
+        lastName: 'Isolation',
+        email: 'tenant-isolation-teacher@api.test',
+        subjects: ['Mathematics'],
+        classesTaught: ['8 East']
+      });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+
+    const denied = await request(app)
+      .get(`/teachers/${created.body.id}`)
+      .set('Authorization', `Bearer ${adminBToken}`);
+    assert.equal(denied.status, 404, 'School B must not retrieve a School A teacher by ID');
+  });
+
   test('password changes and administrator resets immediately revoke all existing sessions', async () => {
     const oldAdminBToken = adminBToken;
     const changed = await request(app)
