@@ -48,7 +48,7 @@ function teacherFormFields(teacher = null) {
     <label><span class="field-label">Assign Stream (optional)</span>
       <input name="assignStream" placeholder="e.g. East / West — only if school uses streams" value=""></label>
     <label><span class="field-label">Class teacher download assignment (exact grade / stream)</span>
-      <input name="classTeacherClasses" placeholder="e.g. 8 East, 9 West" value="${sanitize((teacher?.classTeacherClasses || []).join(', '))}">
+      <input name="classTeacherClasses" placeholder="e.g. 8 East, 9 West" value="${sanitize((teacher?.classTeacherClasses ?? teacher?.classesTaught ?? []).join(', '))}">
       <small>Only these assigned grades/streams may be included in batch results downloads. Subject teaching assignments do not grant this access.</small></label>
   `;
 }
