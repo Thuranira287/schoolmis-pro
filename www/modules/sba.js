@@ -620,6 +620,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
           academicYear: assessment.academicYear,
           term: assessment.term,
           state: row.state,
+          reviewState: row.reviewState,
           rawScore: row.rawScore,
           maxScore: row.maxScore ?? assessment.maxScore,
           percentage: row.percentage,
