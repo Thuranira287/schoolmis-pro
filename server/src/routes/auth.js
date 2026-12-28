@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { withTenantContext, withSuperAdminContext } from '../db.js';
 import { hashPassword, verifyPassword, generateSalt, validatePasswordStrength } from '../utils/password.js';
 import { checkRateLimit, recordFailedLogin, clearRateLimit } from '../utils/rateLimiter.js';
@@ -16,8 +17,23 @@ function toSafeUser(row) {
 
 // BOOTSTRAP
 router.post('/bootstrap', asyncHandler(async (req, res) => {
+  // First-admin creation is disabled unless an operator configures a dedicated
+  // one-time capability in the server environment. Never accept it in a URL.
+  const configuredSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
+  if (typeof configuredSecret !== 'string' || configuredSecret.length < 32) {
+    return res.status(503).json({ error: 'Initial administrator setup is not enabled.' });
+  }
+  const suppliedSecret = req.get('x-bootstrap-secret') || '';
+  const expected = Buffer.from(configuredSecret, 'utf8');
+  const supplied = Buffer.from(suppliedSecret, 'utf8');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.status(403).json({ error: 'Bootstrap authorization failed.' });
+  }
+
   const { email, password, name } = req.body;
   const result = await withSuperAdminContext(async (client) => {
+    // Serialize concurrent first-admin attempts within this transaction.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('schoolmis:first-super-admin-bootstrap'))");
     const { rows: existing } = await client.query('SELECT 1 FROM users LIMIT 1');
     if (existing.length) {
       const err = new Error('The system already has accounts.');

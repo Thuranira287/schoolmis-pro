@@ -26,6 +26,7 @@ jobs:
       CI_DATABASE_ADMIN_URL: postgres://mispro:ci_bootstrap_only@127.0.0.1:5432/school_mis_pro_test
       NODE_ENV: test
       JWT_SECRET: ci-test-secret-not-for-production
+      SUPER_ADMIN_BOOTSTRAP_SECRET: ci-bootstrap-secret-at-least-32-characters-long
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
