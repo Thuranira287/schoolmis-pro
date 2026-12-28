@@ -464,7 +464,7 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
   });
 
   test('an accountant cannot export SBA results', async () => {
-    await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to download bulk/);
+    await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to view sba/);
   });
 
   test('a results slip for one learner contains only that learner\'s results and names no one else', async () => {
