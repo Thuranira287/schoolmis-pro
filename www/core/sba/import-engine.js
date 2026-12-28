@@ -412,6 +412,7 @@ export function buildResult(row, assessment, { batchId, now, revision }) {
   return {
     id: row.resultKey,
     schoolId: assessment.schoolId,
+    sourceKind: assessment.sourceKind || 'knec_import',
     assessmentId: assessment.id,
     studentId: row.studentId,
     knecNumber: row.knecNumber,

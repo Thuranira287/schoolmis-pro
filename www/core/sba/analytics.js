@@ -52,7 +52,8 @@ export function joinResults({ assessments, students, results }) {
       remarks: result.remarks || '',
       reviewState: result.reviewState || 'imported',
       sourceRow: result.sourceRow ?? null,
-      batchId: result.batchId ?? null
+      batchId: result.batchId ?? null,
+      sourceKind: result.sourceKind || assessment.sourceKind || 'knec_import'
     });
   }
   return rows;
