@@ -32,6 +32,46 @@ function saveOrDownload(doc, filename) {
   return Promise.resolve();
 }
 
+// Build one chronological assessment ledger for a learner report card.
+// Ordinary school examination marks and finalized KNEC-aligned SBA results share
+// the same table while retaining their own score and grading semantics.
+export function buildCombinedAssessmentRows(marks = [], sbaResults = []) {
+  const subjectMap = {};
+  (Array.isArray(marks) ? marks : []).forEach(mark => {
+    if (!subjectMap[mark.subject] || String(mark.recordedAt || '') > String(subjectMap[mark.subject].recordedAt || '')) {
+      subjectMap[mark.subject] = mark;
+    }
+  });
+
+  const schoolRows = Object.entries(subjectMap).map(([subject, mark]) => ({
+    type: 'School Examination',
+    assessment: 'School Exam',
+    subject,
+    score: `${mark.score}/100`,
+    grade: scoreToAchievementLevel(mark.score),
+    remarks: mark.remarks || '—',
+    sortDate: String(mark.recordedAt || '')
+  }));
+
+  const sbaRows = (Array.isArray(sbaResults) ? sbaResults : [])
+    .filter(result => result && result.reviewState === 'finalized')
+    .map(result => ({
+      type: 'KNEC SBA',
+      assessment: result.assessmentTitle || 'SBA Assessment',
+      subject: result.subject || '—',
+      score: result.state === 'assessed'
+        ? `${result.rawScore} / ${result.maxScore ?? '—'}${result.percentage == null ? '' : ` (${Math.round(result.percentage * 10) / 10}%)`}`
+        : result.state === 'missing' ? 'Missing' : result.state === 'absent' ? 'Absent' : '—',
+      grade: result.levelLabel || '—',
+      remarks: result.remarks || '—',
+      sortDate: String(result.assessmentDate || '')
+    }));
+
+  return [...schoolRows, ...sbaRows].sort((a, b) =>
+    a.sortDate && b.sortDate ? a.sortDate.localeCompare(b.sortDate) : 0
+  ).map(({ sortDate, ...row }) => row);
+}
+
 // CBC STUDENT REPORT CARD 
 async function generateReportCardPDF(student, marks, options = {}) {
   const {
@@ -89,51 +129,27 @@ async function generateReportCardPDF(student, marks, options = {}) {
     styles: { fontSize: 8, cellPadding: 2.2 }
   });
 
-  // GRADES TABLE
-  const subjectMap = {};
-  marks.forEach(m => { if (!subjectMap[m.subject] || m.recordedAt > subjectMap[m.subject].recordedAt) subjectMap[m.subject] = m; });
-  const rows = Object.entries(subjectMap).map(([subj, m]) => {
-    const level = scoreToAchievementLevel(m.score);
-    return [subj, m.score + '/100', level, String(achievementPoints(m.score)), m.remarks || '—'];
-  });
-
+  // COMBINED SCHOOL EXAMINATION + KNEC SBA ASSESSMENT LEDGER
+  const assessmentRows = buildCombinedAssessmentRows(marks, sbaResults);
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 3,
-    head: [['Subject', 'Score', 'Grade', 'Pts', 'Remarks']],
-    body: rows,
+    head: [['Assessment Type', 'Assessment', 'Subject', 'Score', 'Grade / Level', 'Remarks']],
+    body: assessmentRows.map(row => [
+      row.type, row.assessment, row.subject, row.score, row.grade, row.remarks
+    ]),
     theme: 'striped',
-    headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 10, fontStyle: 'bold' },
-    styles: { fontSize: 8, cellPadding: 2.2 },
-    columnStyles: { 1: { halign: 'center' }, 2: { halign: 'center', fontStyle: 'bold' }, 3: { halign: 'center' } },
-    didParseCell(data) {
-      if (data.column.index === 2 && data.section === 'body') {
-        const g = data.cell.raw;
-        if (GRADE_COLORS[g]) { data.cell.styles.fillColor = GRADE_COLORS[g]; data.cell.styles.textColor = 255; }
-      }
-    }
+    headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: 27 },
+      1: { cellWidth: 35 },
+      2: { cellWidth: 28 },
+      3: { cellWidth: 23, halign: 'center' },
+      4: { cellWidth: 25, halign: 'center' },
+      5: { cellWidth: 'auto' }
+    },
+    showHead: 'everyPage'
   });
-
-  // FINALIZED SBA RESULTS — included alongside ordinary marks when available.
-  const finalizedSbaResults = (Array.isArray(sbaResults) ? sbaResults : [])
-    .filter(result => result && result.reviewState === 'finalized');
-  if (finalizedSbaResults.length) {
-    doc.autoTable({
-      startY: doc.lastAutoTable.finalY + 3,
-      head: [['SBA Assessment', 'Subject', 'Outcome', 'Score', 'Level / Remarks']],
-      body: finalizedSbaResults.map(result => [
-        result.assessmentTitle || '—',
-        result.subject || '—',
-        result.state === 'assessed' ? 'Assessed' : (result.state || '—'),
-        result.state === 'assessed'
-          ? `${result.rawScore} / ${result.maxScore ?? '—'}${result.percentage == null ? '' : ` (${Math.round(result.percentage * 10) / 10}%)`}`
-          : '—',
-        [result.levelLabel, result.remarks].filter(Boolean).join(' — ') || '—'
-      ]),
-      theme: 'striped',
-      headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 8, fontStyle: 'bold' },
-      styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' }
-    });
-  }
 
   // SUMMARY
   const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : null;
@@ -143,7 +159,7 @@ async function generateReportCardPDF(student, marks, options = {}) {
   const totalPts = marks.reduce((s, m) => s + achievementPoints(m.score), 0);
 
   const summaryBody = [[
-    { content: `Overall Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
+    { content: `School Exam Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
     { content: overallLevel ? `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)` : 'Overall Grade: —', styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
    ]];
   summaryBody.push([
