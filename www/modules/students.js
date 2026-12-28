@@ -6,7 +6,7 @@ import { sanitize } from '../security/sanitize.js';
 import { upsertGuardian, normalizePhone } from './guardians.js';
 import { levelForGrade, SENIOR_SCHOOL_PATHWAYS, SCHOOL_LEVELS } from '../core/curriculum.js';
 import { normalizeKnecNumber, knecNumberProblem } from '../core/learner-id.js';
-import { teacherCoversStream, isClassTeacher, getAssignedStreams, assignmentCoversLearner } from '../core/class-teacher.js';
+import { teacherCoversStream, isClassTeacher, getAssignedStreams, getAssignedClassTeacherStreams, assignmentCoversLearner } from '../core/class-teacher.js';
 import { requireActiveSubscription } from '../core/licence.js';
 import { assertClientLimit } from '../core/plan-features.js';
 
@@ -221,7 +221,7 @@ export async function getStudent(user, id) {
   return student;
 }
 
-export async function listStudents(user, { search = '', grade = null, cls = null, schoolId = null, page = 1, pageSize = 25 } = {}) {
+export async function listStudents(user, { search = '', grade = null, cls = null, schoolId = null, page = 1, pageSize = 25, reportCardScope = false } = {}) {
   await requirePermission(user, 'students', 'view');
   if (user.role === 'student') {
     if (!user.studentId) {
@@ -242,7 +242,9 @@ export async function listStudents(user, { search = '', grade = null, cls = null
   }
 
   if (user.role === 'teacher') {
-    const assignments = await getAssignedStreams(user);
+    const assignments = reportCardScope
+      ? await getAssignedClassTeacherStreams(user)
+      : await getAssignedStreams(user);
     students = students.filter(student =>
       (assignments || []).some(assignment =>
         assignmentCoversLearner(assignment, student.class, student.grade)
