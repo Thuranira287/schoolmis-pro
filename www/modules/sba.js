@@ -11,6 +11,7 @@ import { mappingProblems, profileFromMapping } from '../core/sba/mapping.js';
 import { joinResults, filterAssessments, filterStudents, buildPairs, summarizePairs, subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList } from '../core/sba/analytics.js';
 import { buildLearnerSlip, resultsCsv } from '../core/sba/slip.js';
 import { requireActiveSubscription } from '../core/licence.js';
+import { parseGradeStream } from '../core/class-teacher.js';
 import { assertClientFeature } from '../core/plan-features.js';
 
 export const ASSESSMENT_TYPES = ['Test', 'Exam', 'Assignment', 'Project', 'Observation', 'Other'];
@@ -605,31 +606,58 @@ export function analysisSummaryFor(data) {
   };
 }
 
+function managementCanDownload(user) {
+  return ['super_admin', 'admin', 'principal', 'deputy_principal'].includes(user?.role);
+}
+
+async function isDesignatedClassTeacher(user, learner, schoolId) {
+  if (user?.role !== 'teacher') return false;
+  const teachers = await dbGetAllForSchool('teachers', schoolId);
+  const profile = teachers.find(item => normalize(item.email) === normalize(user.email));
+  const assigned = profile?.classTeacherClasses || profile?.classTeacherOf || [];
+  if (!Array.isArray(assigned) || !assigned.length) return false;
+  const target = parseGradeStream(learner.class);
+  return assigned.some(label => {
+    const candidate = parseGradeStream(label);
+    return candidate.grade === target.grade && candidate.stream === target.stream;
+  });
+}
+
+async function requireBulkDownload(user, schoolId, learners) {
+  if (managementCanDownload(user)) return;
+  if (user?.role !== 'teacher' || !learners.length) throw new Error('You are not permitted to download bulk SBA results.');
+  for (const learner of learners) {
+    if (!(await isDesignatedClassTeacher(user, learner, schoolId))) {
+      throw new Error('Batch downloads are restricted to the class teacher assigned to the selected grade and stream.');
+    }
+  }
+}
+
 export async function summaryForReport(user, { schoolId: requested, filters = {} } = {}) {
-  await requirePermission(user, 'sba', 'export');
   const data = await loadAnalysis(user, { schoolId: requested, filters });
+  await requireBulkDownload(user, data.schoolId, [...new Map(data.pairs.map(pair => [pair.studentId, { id: pair.studentId, class: pair.classLabel, grade: pair.grade }])).values()]);
   await writeAuditLog(user.id, 'sba_summary_report_generated', { schoolId: data.schoolId, filters, learners: data.students.length });
   return { schoolId: data.schoolId, summary: analysisSummaryFor(data) };
 }
 
 export async function exportResultsCsv(user, { schoolId: requested, filters = {} } = {}) {
-  await requirePermission(user, 'sba', 'export');
   const data = await loadAnalysis(user, { schoolId: requested, filters });
+  await requireBulkDownload(user, data.schoolId, data.students);
   await writeAuditLog(user.id, 'sba_bulk_export', { schoolId: data.schoolId, format: 'csv', rows: data.rows.length, filters });
   return resultsCsv(data.rows);
 }
 
 export async function buildLearnerSlipFor(user, { schoolId: requested, studentId, academicYear, term, signOff }) {
-  await requirePermission(user, 'sba', 'export');
   const schoolId = schoolIdFor(user, requested);
   const learner = await dbGet('students', studentId);
   if (!learner) throw new Error('Learner not found.');
   assertSameSchool(learner, { ...user, schoolId });
-  const scope = await scopeFor(user, schoolId);
-  if (scope && !scope.classes.has(normalize(learner.class))) {
-    throw new Error('You can only create slips for learners in your assigned classes.');
+  if (user?.role === 'student') {
+    if (!user.studentId || user.studentId !== studentId) throw new Error('Students may only download their own results slip.');
+  } else if (!managementCanDownload(user) && !(await isDesignatedClassTeacher(user, learner, schoolId))) {
+    throw new Error('Only school management or the assigned class teacher may download this learner results slip.');
   }
-  const data = await loadAnalysis(user, { schoolId, filters: { academicYear, term } });
+  const data = await loadAnalysis({ ...user, role: user.role === 'student' ? 'admin' : user.role }, { schoolId, filters: { academicYear, term, classLabel: learner.class } });
   const slip = buildLearnerSlip({
     school: await schoolProfileFor(user, schoolId),
     learner,

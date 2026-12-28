@@ -75,7 +75,7 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     principal = await registerUser(admin, { email: 'principal@sba.test', password: 'Passw0rd1', role: 'principal', schoolId: 'SCH-SBA-A', name: 'Principal' });
     teacher = await registerUser(admin, { email: 'teacher@sba.test', password: 'Passw0rd1', role: 'teacher', schoolId: 'SCH-SBA-A', name: 'Grace' });
     accountant = await registerUser(admin, { email: 'accounts@sba.test', password: 'Passw0rd1', role: 'accountant', schoolId: 'SCH-SBA-A', name: 'Accounts' });
-    await createTeacher(admin, { firstName: 'Grace', lastName: 'Njeri', email: 'teacher@sba.test', subjects: ['Mathematics'], classesTaught: ['8 East'] });
+    await createTeacher(admin, { firstName: 'Grace', lastName: 'Njeri', email: 'teacher@sba.test', subjects: ['Mathematics'], classesTaught: ['8 East'], classTeacherClasses: ['8 East'] });
     await createStudent(admin, { admNo: 'ADM-A-001', knecNumber: 'SBA-001', firstName: 'Amina', lastName: 'Wanjiku', grade: 8, class: '8 East' });
     await createStudent(admin, { admNo: 'ADM-A-002', knecNumber: 'SBA-002', firstName: 'Brian', lastName: 'Otieno', grade: 8, class: '8 East' });
     await createStudent(admin, { admNo: 'ADM-A-003', knecNumber: 'SBA-003', firstName: 'Cynthia', lastName: 'Achieng', grade: 8, class: '8 East' });
@@ -449,6 +449,14 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     assert.doesNotMatch(csv, /,=HYPERLINK/);
   });
 
+  test('a subject teacher without an explicit class-teacher assignment cannot batch download', async () => {
+    const profile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
+    const saved = { ...profile, classTeacherClasses: [] };
+    await dbPut('teachers', saved);
+    await assert.rejects(() => exportResultsCsv(teacher, {}), /restricted to the class teacher/);
+    await dbPut('teachers', profile);
+  });
+
   test('a teacher gets only their assigned class in exports', async () => {
     const csv = await exportResultsCsv(teacher, {});
     assert.doesNotMatch(csv, /SBA-010/);
@@ -456,7 +464,7 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
   });
 
   test('an accountant cannot export SBA results', async () => {
-    await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to export sba/);
+    await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to view sba/);
   });
 
   test('a results slip for one learner contains only that learner\'s results and names no one else', async () => {
@@ -480,7 +488,7 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
   test('a teacher cannot create a slip for a learner outside their class', async () => {
     const esther = await dbGetAllForSchool('students', 'SCH-SBA-A');
     const outside = esther.find(item => item.knecNumber === 'SBA-010');
-    await assert.rejects(() => buildLearnerSlipFor(teacher, { studentId: outside.id, academicYear: '2026', term: 'Term 3' }), /assigned classes/);
+    await assert.rejects(() => buildLearnerSlipFor(teacher, { studentId: outside.id, academicYear: '2026', term: 'Term 3' }), /assigned class teacher/);
   });
 
   test('the audit trail records each sensitive action with its actor and school', async () => {
