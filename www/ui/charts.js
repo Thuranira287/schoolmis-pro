@@ -1,5 +1,10 @@
 const instances = new WeakMap();
 
+const BAR_PALETTE = [
+  '#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626',
+  '#0891b2', '#c026d3', '#4f46e5', '#65a30d', '#ea580c'
+];
+
 function getChartCtor() {
   const C = window.Chart;
   if (typeof C === 'function') return C;
@@ -31,7 +36,9 @@ export function renderBarChart(canvas, data, { label = '', color = '#4f8ef7' } =
       datasets: [{
         label,
         data: data.map(d => d.value),
-        backgroundColor: color,
+        backgroundColor: data.map((item, index) => item.color || BAR_PALETTE[index % BAR_PALETTE.length]),
+        borderColor: data.map((item, index) => item.borderColor || BAR_PALETTE[index % BAR_PALETTE.length]),
+        borderWidth: 1,
         borderRadius: 4
       }]
     },

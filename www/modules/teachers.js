@@ -35,7 +35,8 @@ export async function createTeacher(user, teacherData) {
     email: sanitize(teacherData.email).toLowerCase(),
     phone: sanitize(teacherData.phone || ''),
     subjects: normalizeSubjectList(teacherData.subjects),
-    classesTaught: normalizeClassList(teacherData.classesTaught)
+    classesTaught: normalizeClassList(teacherData.classesTaught),
+    classTeacherClasses: normalizeClassList(teacherData.classTeacherClasses)
   }, user);
 
   const saved = await dbPut('teachers', record);
@@ -85,6 +86,7 @@ export async function updateTeacher(user, id, changes) {
   if (changes.phone !== undefined) merged.phone = sanitize(changes.phone || '');
   if (changes.subjects !== undefined) merged.subjects = normalizeSubjectList(changes.subjects);
   if (changes.classesTaught !== undefined) merged.classesTaught = normalizeClassList(changes.classesTaught);
+  if (changes.classTeacherClasses !== undefined) merged.classTeacherClasses = normalizeClassList(changes.classTeacherClasses);
 
   const saved = await dbPut('teachers', merged);
   await writeAuditLog(user.id, 'teacher_updated', { teacherId: id, changes: Object.keys(changes) });
