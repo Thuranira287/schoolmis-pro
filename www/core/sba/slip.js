@@ -31,10 +31,11 @@ function reportIdFor(learnerKey, academicYear, term, generatedAt) {
 export function buildLearnerSlip({ school, learner, academicYear, term, assessments, rows, generatedAt, signOff = {} }) {
   if (!learner) throw new Error('A results slip needs one learner.');
   const ownRows = rows.filter(row => row.studentId === learner.id);
+  const learnerLabels = learnerClassLabels(learner);
   const inTerm = assessments.filter(item =>
     (!academicYear || item.academicYear === academicYear) &&
     (!term || item.term === term) &&
-    (!item.classLabel || learnerClassLabels(learner).has(normalizeClassLabel(item.classLabel)))
+    (!item.classLabel || learnerLabels.has(normalizeClassLabel(item.classLabel)))
   );
   const assessmentIds = new Set(inTerm.map(item => item.id));
   const termRows = ownRows.filter(row => assessmentIds.has(row.assessmentId));
