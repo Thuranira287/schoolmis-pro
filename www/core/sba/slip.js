@@ -14,7 +14,7 @@ function learnerClassLabels(learner) {
   ].filter(Boolean).map(normalizeClassLabel));
 }
 
-export const PROVENANCE_NOTE = 'Levels marked "from the export" come from the authorized KNEC export. Levels marked "school band" come from this school\'s own band table. Percentages are calculated from the raw score and the maximum score. Missing results are not zero.';
+export const PROVENANCE_NOTE = 'Official KNEC-imported results preserve the values and levels supplied in the KNEC export; local school bands are not applied to them. School-recorded results are independent school evidence and are not official KNEC results. Percentages are derived from raw scores and maximum scores. Missing results are not zero.';
 
 const LEVEL_SOURCE_TEXT = {
   imported: 'from the export',
