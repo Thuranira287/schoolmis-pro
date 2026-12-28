@@ -440,7 +440,8 @@ async function migrateProduction() {
          AND c.relkind IN ('r', 'p')
          AND c.relname NOT IN (
            'schema_migrations',
-           'admission_number_reservations'
+           'admission_number_reservations',
+           'sync_conflicts'
          )`,
       [config.expectedApplicationRole]
     );
@@ -451,6 +452,26 @@ async function migrateProduction() {
     if (missingAccess.length) {
       throw new Error(
         `Application role is missing required CRUD privileges on: ${missingAccess.map(row => row.table_name).join(', ')}.`
+      );
+    }
+
+    const conflictAccess = await client.query(
+      `SELECT
+         has_table_privilege($1, 'public.sync_conflicts', 'SELECT') AS can_select,
+         has_table_privilege($1, 'public.sync_conflicts', 'INSERT') AS can_insert,
+         has_table_privilege($1, 'public.sync_conflicts', 'UPDATE') AS can_update,
+         has_table_privilege($1, 'public.sync_conflicts', 'DELETE') AS can_delete`,
+      [config.expectedApplicationRole]
+    );
+    const conflictPrivileges = conflictAccess.rows[0];
+    if (
+      !conflictPrivileges.can_select ||
+      !conflictPrivileges.can_insert ||
+      !conflictPrivileges.can_update ||
+      conflictPrivileges.can_delete
+    ) {
+      throw new Error(
+        'Application role must have SELECT/INSERT/UPDATE, but not DELETE, on public.sync_conflicts.'
       );
     }
 
