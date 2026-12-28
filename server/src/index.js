@@ -57,12 +57,19 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '5mb' }));
 
+// Health probes remain active but are omitted from access logs to avoid noisy,
+// repetitive entries from Render's uptime checks.
+export const shouldSkipRequestLog = req =>
+  req.path === '/health' || req.path === '/health/details';
+
 // Request logging
 if (process.env.NODE_ENV !== 'test') {
   // Log only the path: never log query strings or request bodies, which may
   // contain credentials, session tokens, payment references or personal data.
   morgan.token('url-safe', req => String(req.path || req.url || '').split('?')[0]);
-  app.use(morgan(':method :url-safe :status :response-time ms'));
+  app.use(morgan(':method :url-safe :status :response-time ms', {
+    skip: shouldSkipRequestLog
+  }));
 }
 
 // General API abuse protection
