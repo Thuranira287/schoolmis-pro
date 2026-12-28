@@ -17,12 +17,12 @@ import { assertClientFeature } from '../core/plan-features.js';
 
 export const ASSESSMENT_TYPES = ['Test', 'Exam', 'Assignment', 'Written', 'Practical', 'Project', 'Observation', 'Other'];
 export const ASSESSMENT_SOURCES = ['KNEC portal export', 'School record', 'Manual entry'];
-export const ASSESSMENT_SOURCE_KINDS = ['knec_import', 'school_recorded', 'manual_entry'];
+export const ASSESSMENT_SOURCE_KINDS = ['knec_import', 'school_recorded'];
 export const ASSESSMENT_STATUSES = ['draft', 'imported', 'recorded', 'reviewed', 'finalized'];
 const MAX_ISSUES_STORED = 5000;
 
 const normalize = text => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-const sourceKindOf = assessment => assessment.sourceKind || (assessment.source === 'School record' ? 'school_recorded' : assessment.source === 'Manual entry' ? 'manual_entry' : 'knec_import');
+const sourceKindOf = assessment => assessment.sourceKind || (assessment.source === 'School record' || assessment.source === 'Manual entry' ? 'school_recorded' : 'knec_import');
 const nowIso = () => new Date().toISOString();
 const entry = (userId, action, meta) => ({ id: generateId(), userId, action, meta, timestamp: nowIso() });
 
@@ -113,7 +113,7 @@ export function normalizeAssessmentInput(input) {
     code: text(input.code, 40, 'Assessment code'),
     type: choice(input.type, ASSESSMENT_TYPES, 'Type'),
     source: choice(input.source, ASSESSMENT_SOURCES, 'Source'),
-    sourceKind: choice(input.sourceKind || (input.source === 'School record' ? 'school_recorded' : input.source === 'Manual entry' ? 'manual_entry' : 'knec_import'), ASSESSMENT_SOURCE_KINDS, 'Source provenance'),
+    sourceKind: choice(input.sourceKind || (input.source === 'School record' || input.source === 'Manual entry' ? 'school_recorded' : 'knec_import'), ASSESSMENT_SOURCE_KINDS, 'Source provenance'),
     academicYear,
     term: text(input.term, 40, 'Term'),
     assessmentDate: assessmentDate || null,
@@ -350,7 +350,7 @@ async function importContext(user, input, requested) {
   await requirePermission(user, 'sba', 'import');
   const schoolId = schoolIdFor(user, requested || input.schoolId);
   const assessment = await assessmentFor(user, input.assessmentId, schoolId, { write: true });
-  if (assessment.sourceKind === 'school_recorded') throw new Error('This assessment is school-recorded. Use the school register recording workflow; KNEC imports are kept separate.');
+  if (assessment.sourceKind !== 'knec_import') throw new Error('This assessment is not an official KNEC import. Use the school register recording workflow for school-recorded evidence.');
   if (assessment.status === 'finalized') throw new Error('This assessment is finalized. Reopen it before importing.');
   const config = await schoolConfigFor(user, schoolId);
   const limits = { ...DEFAULT_LIMITS, ...(config.sbaLimits || {}) };
