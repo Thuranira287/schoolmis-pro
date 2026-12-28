@@ -666,7 +666,9 @@ export async function loadAnalysis(user, { schoolId: requested, filters = {} } =
   await requirePermission(user, 'sba', 'view');
   const schoolId = schoolIdFor(user, requested);
   const scope = await scopeFor(user, schoolId);
-  const visibleAssessments = (await dbGetAllForSchool('sba_assessments', schoolId)).filter(item => inScope(scope, item));
+  const visibleAssessments = (await dbGetAllForSchool('sba_assessments', schoolId))
+    .map(item => ({ ...item, sourceKind: sourceKindOf(item) }))
+    .filter(item => inScope(scope, item));
   const allStudents = (await listStudents(user, { schoolId, pageSize: Number.MAX_SAFE_INTEGER })).results;
   const allResults = await dbGetAllForSchool('sba_results', schoolId);
   const assessments = filterAssessments(visibleAssessments, filters);

@@ -23,7 +23,8 @@ function levelCell(row) {
 }
 
 function filterLine(filters) {
-  return [filters.academicYear, filters.term, filters.classLabel, filters.subject].filter(Boolean).join(' · ') || 'All results';
+  const source = filters.sourceKind === 'knec_import' ? 'Official KNEC imports' : filters.sourceKind === 'school_recorded' ? 'School-recorded' : '';
+  return [source, filters.academicYear, filters.term, filters.classLabel, filters.subject].filter(Boolean).join(' · ') || 'All results';
 }
 
 function section(title, ...children) {
@@ -272,6 +273,7 @@ export async function renderAnalysisView(ctx) {
     term: el('input', { placeholder: 'e.g. Term 2', 'aria-label': 'Term' }),
     classLabel: selectOf([['', 'All classes'], ...classes.map(name => [name, name])]),
     subject: selectOf([['', 'All subjects'], ...subjects.map(name => [name, name])]),
+    sourceKind: selectOf([['', 'All SBA sources'], ['knec_import', 'Official KNEC imports only'], ['school_recorded', 'School-recorded only']]),
     assessmentId: selectOf([['', 'All assessments'], ...assessments.map(item => [item.id, `${item.title} · ${item.classLabel}`])]),
     status: selectOf(STATUS_OPTIONS)
   };
@@ -301,6 +303,7 @@ export async function renderAnalysisView(ctx) {
     field('Term', controls.term),
     field('Class', controls.classLabel),
     field('Subject', controls.subject),
+    field('Result source', controls.sourceKind),
     field('Assessment', controls.assessmentId),
     field('Status', controls.status),
     el('div', { class: 'sba-actions' }, el('button', { type: 'submit', text: 'Apply filters' })));
