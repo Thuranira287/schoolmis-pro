@@ -1279,4 +1279,69 @@ describe('School MIS Pro API — end-to-end', () => {
     }
   });
 
+  test('password changes and administrator resets immediately revoke all existing sessions', async () => {
+    const oldAdminBToken = adminBToken;
+    const changed = await request(app)
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${oldAdminBToken}`)
+      .send({ currentPassword: 'Passw0rd1', newPassword: 'Passw0rd2' });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+
+    const revokedAfterSelfChange = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${oldAdminBToken}`);
+    assert.equal(revokedAfterSelfChange.status, 401);
+
+    const loginAfterSelfChange = await request(app)
+      .post('/auth/login')
+      .send({ email: 'adminb@api.test', password: 'Passw0rd2', schoolId: SCHOOL_B });
+    assert.equal(loginAfterSelfChange.status, 200, JSON.stringify(loginAfterSelfChange.body));
+    const tokenBeforeAdminReset = loginAfterSelfChange.body.token;
+
+    const resetTargetEmail = 'reset-target-b@api.test';
+    const existingTarget = await withSuperAdminContext(client =>
+      client.query('SELECT id FROM users WHERE email = $1 AND school_id = $2 LIMIT 1', [resetTargetEmail, SCHOOL_B])
+    );
+    let resetTargetId = existingTarget.rows[0]?.id;
+    if (!resetTargetId) {
+      const createdTarget = await request(app)
+        .post('/auth/register')
+        .set('Authorization', `Bearer ${superToken}`)
+        .send({ email: resetTargetEmail, password: 'Passw0rd1', role: 'teacher', schoolId: SCHOOL_B, name: 'Reset Target B' });
+      assert.equal(createdTarget.status, 201, JSON.stringify(createdTarget.body));
+      resetTargetId = createdTarget.body.id;
+    }
+
+    const targetLoginBeforeReset = await request(app)
+      .post('/auth/login')
+      .send({ email: resetTargetEmail, password: 'Passw0rd1', schoolId: SCHOOL_B });
+    assert.equal(targetLoginBeforeReset.status, 200, JSON.stringify(targetLoginBeforeReset.body));
+
+    const reset = await request(app)
+      .post('/auth/reset-password')
+      .set('Authorization', `Bearer ${tokenBeforeAdminReset}`)
+      .send({
+        targetUserId: resetTargetId,
+        newPassword: 'Passw0rd3',
+        confirmPassword: 'Passw0rd2'
+      });
+    assert.equal(reset.status, 200, JSON.stringify(reset.body));
+
+    const revokedTargetSession = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${targetLoginBeforeReset.body.token}`);
+    assert.equal(revokedTargetSession.status, 401);
+
+    const adminSessionRemainsValid = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${tokenBeforeAdminReset}`);
+    assert.equal(adminSessionRemainsValid.status, 200);
+
+    const finalLogin = await request(app)
+      .post('/auth/login')
+      .send({ email: resetTargetEmail, password: 'Passw0rd3', schoolId: SCHOOL_B });
+    assert.equal(finalLogin.status, 200, JSON.stringify(finalLogin.body));
+    assert.ok(finalLogin.body.token);
+  });
+
 });
