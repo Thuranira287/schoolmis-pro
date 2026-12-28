@@ -68,7 +68,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
-    "asar": true
+    "asar": true,
+    "extraMetadata": {
+      "main": "electron/main.js"
+    }
   },
   "main": "electron/main.js"
 }
