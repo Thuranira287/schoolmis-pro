@@ -94,7 +94,7 @@ async function main() {
       .sort();
     for (const file of files) {
       if (file === '20261219_reservation_acl_hardening.sql') {
-        console.log('Skipping unsafe historical ACL migration in CI: ' + file);
+        console.log('Deferring ACL migration until CI application and backup roles are configured: ' + file);
         continue;
       }
       const version = file.replace(/\.sql$/, '');
@@ -169,6 +169,58 @@ async function main() {
     assert.equal(roleCheck.rows[0]?.rolsuper, false);
     assert.equal(roleCheck.rows[0]?.rolbypassrls, false);
 
+    // Mirror production: the app role has table + function defaults, while
+    // the backup reader has read-only table defaults only. The ACL migration
+    // must select the app role without mistaking the backup role for it.
+    const backupRoleName = 'schoolmis_ci_backup_reader';
+    await client.query('CREATE ROLE ' + quoteIdentifier(backupRoleName) + ' NOLOGIN');
+    await client.query(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ' + qRole
+    );
+    await client.query(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO ' + qRole
+    );
+    await client.query(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ' + quoteIdentifier(backupRoleName)
+    );
+
+    const aclSql = await readFile(
+      join(migrationsDir, '20261219_reservation_acl_hardening.sql'), 'utf8'
+    );
+    await client.query(aclSql);
+    await client.query(
+      'INSERT INTO public.schema_migrations(version) VALUES ($1)',
+      ['20261219_reservation_acl_hardening']
+    );
+
+    const protectedCheck = await client.query(
+      `SELECT
+         has_table_privilege($1, 'public.admission_number_reservations', 'SELECT')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'INSERT')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'UPDATE')
+           OR has_table_privilege($1, 'public.admission_number_reservations', 'DELETE')
+           AS can_access_reservation_registry,
+         has_function_privilege($1, 'public.reserve_school_admission_number()', 'EXECUTE')
+           AS can_execute_reservation_function`,
+      [roleName]
+    );
+    assert.equal(protectedCheck.rows[0]?.can_access_reservation_registry, false);
+    assert.equal(protectedCheck.rows[0]?.can_execute_reservation_function, false);
+
+    const backupDefaults = await client.query(
+      `SELECT
+         bool_or(d.defaclobjtype = 'r') AS has_table_defaults,
+         bool_or(d.defaclobjtype = 'f') AS has_function_defaults
+       FROM pg_default_acl d
+       CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+       WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+         AND d.defaclnamespace = 'public'::regnamespace
+         AND acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = $1)`,
+      [backupRoleName]
+    );
+    assert.equal(backupDefaults.rows[0]?.has_table_defaults, true);
+    assert.equal(backupDefaults.rows[0]?.has_function_defaults, null);
+
     const testUrl = new URL(adminUrl);
     testUrl.username = roleName;
     testUrl.password = password;
@@ -179,7 +231,7 @@ async function main() {
     await appendFile(process.env.GITHUB_ENV,
       'TEST_DATABASE_URL=' + testUrl.toString() + '\n',
       { encoding: 'utf8', mode: 0o600 });
-    console.log('Disposable CI database is migrated; restricted non-superuser RLS test role is ready.');
+    console.log('Disposable CI database is migrated; app-role ACL hardening and backup-reader isolation are verified.');
   } finally {
     await client.end();
   }
