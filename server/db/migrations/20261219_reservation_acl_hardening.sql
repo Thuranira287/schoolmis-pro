@@ -41,18 +41,25 @@ BEGIN
       'Migration role must own the reservation table and trigger function.';
   END IF;
 
-  -- Discover non-owner, non-PUBLIC recipients of the migration owner's
-  -- public-schema table/function default privileges.
-  SELECT array_agg(DISTINCT recipient.rolname ORDER BY recipient.rolname)
+  -- Identify the application role by the presence of BOTH table and
+  -- function defaults. A read-only backup role may have table-only SELECT
+  -- defaults and must not be mistaken for the application role.
+  SELECT array_agg(role_name ORDER BY role_name)
     INTO app_roles
-  FROM pg_default_acl d
-  CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
-  JOIN pg_roles recipient ON recipient.oid = acl.grantee
-  WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-    AND d.defaclnamespace = 'public'::regnamespace
-    AND d.defaclobjtype IN ('r', 'f')
-    AND acl.grantee <> 0
-    AND acl.grantee <> d.defaclrole;
+  FROM (
+    SELECT recipient.rolname AS role_name
+    FROM pg_default_acl d
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+    JOIN pg_roles recipient ON recipient.oid = acl.grantee
+    WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+      AND d.defaclnamespace = 'public'::regnamespace
+      AND d.defaclobjtype IN ('r', 'f')
+      AND acl.grantee <> 0
+      AND acl.grantee <> d.defaclrole
+    GROUP BY recipient.rolname
+    HAVING bool_or(d.defaclobjtype = 'r')
+       AND bool_or(d.defaclobjtype = 'f')
+  ) AS configured_application_roles;
 
   IF COALESCE(array_length(app_roles, 1), 0) <> 1 THEN
     RAISE EXCEPTION
@@ -80,11 +87,12 @@ BEGIN
   WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
     AND d.defaclnamespace = 0
     AND d.defaclobjtype IN ('r', 'f')
-    AND acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = app_role);
+    AND acl.grantee <> 0
+    AND acl.grantee <> d.defaclrole;
 
   IF COALESCE(array_length(global_privileges, 1), 0) > 0 THEN
     RAISE EXCEPTION
-      'Unexpected global default privileges grant the application role access to future objects: %. Remove global grants and configure only public-schema defaults.',
+      'Unexpected global default table/function privileges exist for non-owner roles: %. Remove global grants and configure only public-schema defaults.',
       global_privileges;
   END IF;
 
