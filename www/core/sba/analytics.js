@@ -65,6 +65,7 @@ export function filterAssessments(assessments, filters = {}) {
     (!filters.term || normalize(item.term) === normalize(filters.term)) &&
     (!filters.classLabel || normalize(item.classLabel) === normalize(filters.classLabel)) &&
     (!filters.subject || normalize(item.subject) === normalize(filters.subject)) &&
+    (!filters.sourceKind || normalize(item.sourceKind || 'knec_import') === normalize(filters.sourceKind)) &&
     (!filters.assessmentId || item.id === filters.assessmentId) &&
     (!filters.status || item.status === filters.status)
   );
