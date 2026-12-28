@@ -214,11 +214,27 @@ export async function recordSchoolAssessmentResults(user, assessmentId, entries,
     const store = tx.objectStore('sba_assessments'), current = store.get(assessmentId);
     current.onsuccess = () => {
       if (!current.result || current.result.status !== assessment.status) return fail(new Error('This assessment changed while you were recording results. Refresh and try again.'));
-      store.put(nextAssessment);
-      const results = tx.objectStore('sba_results'); for (const row of writes) results.put(row);
-      const revisionStore = tx.objectStore('sba_result_revisions'); for (const revision of revisions) revisionStore.put({ id: generateId(), ...revision });
-      tx.objectStore('audit_logs').put(entry(user.id, 'sba_school_results_recorded', { schoolId, assessmentId, count: writes.length, learnerIds: writes.map(row => row.studentId) }));
-      done({ saved: writes.length, updated: revisions.length, status: 'recorded' });
+      const results = tx.objectStore('sba_results');
+      const latestRows = results.index('assessmentId').getAll(assessmentId);
+      latestRows.onsuccess = () => {
+        const latestById = new Map(latestRows.result.map(row => [row.id, row]));
+        for (const row of writes) {
+          const expected = oldById.get(row.id);
+          const latest = latestById.get(row.id);
+          if ((expected?.revision ?? null) !== (latest?.revision ?? null)) {
+            return fail(new Error('A learner result changed while you were recording. Refresh the register and try again.'));
+          }
+          if (latest?.sourceKind && latest.sourceKind !== 'school_recorded') {
+            return fail(new Error('An official imported KNEC result cannot be overwritten by a school-recorded assessment.'));
+          }
+        }
+        store.put(nextAssessment);
+        for (const row of writes) results.put(row);
+        const revisionStore = tx.objectStore('sba_result_revisions');
+        for (const revision of revisions) revisionStore.put({ id: generateId(), ...revision });
+        tx.objectStore('audit_logs').put(entry(user.id, 'sba_school_results_recorded', { schoolId, assessmentId, count: writes.length, learnerIds: writes.map(row => row.studentId) }));
+        done({ saved: writes.length, updated: revisions.length, status: 'recorded' });
+      };
     };
   });
   return { saved: writes.length, updated: revisions.length, status: 'recorded' };
