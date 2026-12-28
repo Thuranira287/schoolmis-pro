@@ -171,9 +171,9 @@ function assessmentActions(ctx, item, formHost) {
     actions.push(button('Mark reviewed', run(() => sba.markAssessmentReviewed(user, item.id, scope), 'Marked as reviewed')));
   }
   if (can('finalize') && item.status === 'reviewed') {
-    actions.push(button('Finalize', async () => {
+    actions.push(button('Finalize local review', async () => {
       const answer = await askConfirmation({
-        message: 'Finalizing locks this assessment and its results: no imports, edits or corrections until it is reopened.',
+        message: 'This locks the school’s local SBA record for audit and makes finalized results available in the learner portal. It does not generate, change, or release official KNEC results; KNEC values remain as imported.',
         password: true,
         actionLabel: 'Finalize'
       });
@@ -184,7 +184,7 @@ function assessmentActions(ctx, item, formHost) {
   if (can('finalize') && item.status === 'finalized') {
     actions.push(button('Reopen', async () => {
       const answer = await askConfirmation({
-        message: 'Reopening lets the school change this assessment again. Say why, then confirm your password.',
+        message: 'Reopening unlocks this school’s local SBA record for an audited correction. It does not change the official KNEC source record. Give a reason and confirm your password.',
         password: true,
         reason: true,
         actionLabel: 'Reopen'
