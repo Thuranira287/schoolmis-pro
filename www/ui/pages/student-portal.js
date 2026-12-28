@@ -184,10 +184,7 @@ export async function renderStudentPortalPage(user) {
     const term = new FormData(termForm).get('term');
     const termMarks = marks.filter(m => String(m.term || '').toLowerCase() === String(term).toLowerCase());
     try {
-      const sbaResults = await listMySbaResults(user, { term });
-      if (!termMarks.length && !sbaResults.length) {
-        return showToast('No finalized marks or SBA results are available for that term yet.', 'danger');
-      }
+      if (!termMarks.length) return showToast('No school examination marks are available for that term yet.', 'danger');
       const config = await getSchoolConfig(user);
       const fees = await feeFieldsForReport(user, student, term, config);
       let rank = null, totalStudents = null;
@@ -212,7 +209,6 @@ export async function renderStudentPortalPage(user) {
         nextTermName: fees.nextTermName,
         nextTermBegins: fees.nextTermBegins,
         nextTermEnds: fees.nextTermEnds,
-        sbaResults,
         preview: false
       });
       showToast('Report downloaded', 'success');
