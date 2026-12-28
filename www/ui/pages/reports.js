@@ -3,6 +3,7 @@ import { getMarksForStudent } from '../../modules/marks.js';
 import { getAttendanceForStudent } from '../../modules/attendance.js';
 import { getPaymentsForStudent } from '../../modules/payments.js';
 import { generateReportCardPDF, generateClassSummaryPDF, generateClassMarksCSV } from '../../modules/reports.js';
+import { listFinalizedSbaResultsForStudent } from '../../modules/sba.js';
 import { predictPlacement } from '../../modules/predictor.js';
 import {
   averagesBySubjectInGroup, rankStudentsInClass, positionInClass, gradeDistributionForClass, achievementDistributionForClass
@@ -56,7 +57,8 @@ export async function renderReportsPage(user) {
       try {
         const marks = await getMarksForStudent(user, student.id);
         const termMarks = marks.filter(m => String(m.term || '').toLowerCase() === term.toLowerCase());
-        if (!termMarks.length) return showToast('No marks for that term yet.', 'danger');
+        const sbaResults = await listFinalizedSbaResultsForStudent(user, student.id, { term });
+        if (!termMarks.length && !sbaResults.length) return showToast('No finalized marks or SBA results are available for that term yet.', 'danger');
         const config = await getSchoolConfig(user);
         const fees = await feeFieldsForReport(user, student, term, config);
         let rank = null, totalStudents = null, attendancePercent = null;
@@ -87,6 +89,7 @@ export async function renderReportsPage(user) {
           nextTermName: fees.nextTermName,
           nextTermBegins: fees.nextTermBegins,
           nextTermEnds: fees.nextTermEnds,
+          sbaResults,
           preview
         });
         showToast(preview ? 'Preview ready' : 'Downloaded', 'success');
@@ -148,6 +151,7 @@ export async function renderReportsPage(user) {
         ]);
         const selectedTerm = String(fd.get('term') || '').trim().toLowerCase();
         const termMarks = marks.filter(m => String(m.term || '').trim().toLowerCase() === selectedTerm);
+        const sbaResults = await listFinalizedSbaResultsForStudent(user, studentId, { term: fd.get('term') });
         const presentCount = attendanceRecords.filter(a => a.status === 'present').length;
         const attendancePercent = attendanceRecords.length
           ? Math.round((presentCount / attendanceRecords.length) * 100)
@@ -172,6 +176,7 @@ export async function renderReportsPage(user) {
           nextTermName: fees.nextTermName,
           nextTermBegins: fees.nextTermBegins,
           nextTermEnds: fees.nextTermEnds,
+          sbaResults,
           preview: action === 'preview',
           classTeacherRemarks: fd.get('classTeacherRemarks'),
           principalRemarks: fd.get('principalRemarks')
@@ -295,6 +300,7 @@ export async function renderReportsPage(user) {
       const term=String(fd.get('term')).trim(); 
       const termMarks=marks.filter(m=>String(m.term||'').trim().toLowerCase()===term.toLowerCase()); 
       if (!(await canDownloadReportForStudent(user, student))) continue;
+      const sbaResults = await listFinalizedSbaResultsForStudent(user, student.id, { term });
       const fees = await feeFieldsForReport(user, student, term, config);
       await generateReportCardPDF(student,termMarks,{schoolInfo:{name:config.schoolName||config.name,address:config.address,phone:config.phone,email:config.email},term,rank:pos.rank,
         totalStudents:pos.totalStudents,
@@ -304,6 +310,7 @@ export async function renderReportsPage(user) {
         nextTermName: fees.nextTermName,
         nextTermBegins: fees.nextTermBegins,
         nextTermEnds: fees.nextTermEnds,
+        sbaResults,
         preview:false}); completed++; } catch(err){ console.error('Batch report failed',student.id,err); } batchStatus.className = "batch-status"; batchStatus.textContent=`Generated ${completed} of ${selected.length} report(s).`; } showToast(`Generated ${completed} of ${selected.length} reports.`,
         completed===selected.length?'success':'warning'); };
   page.append(batchForm,batchStatus);

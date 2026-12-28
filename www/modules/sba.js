@@ -2,6 +2,8 @@ import { dbGet, dbPut, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransactio
 import { requirePermission } from '../core/rbac.js';
 import { writeAuditLog } from '../core/audit.js';
 import { assertSameSchool } from '../core/tenant.js';
+import { canDownloadReportForStudent } from '../core/class-teacher.js';
+import { classLabel } from '../core/curriculum.js';
 import { verifyPassword } from '../core/auth.js';
 import { listStudents } from './students.js';
 import { getSchoolConfig } from './settings.js';
@@ -604,7 +606,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
   if (!learner) throw new Error('Your linked learner record could not be found.');
   assertSameSchool(learner, user);
   const assessments = (await dbGetAllForSchool('sba_assessments', schoolId))
-    .filter(item => normalize(item.classLabel) === normalize(learner.class))
+    .filter(item => normalize(item.classLabel) === normalize(classLabel(learner)) || normalize(item.classLabel) === normalize(learner.class))
     .filter(item => !academicYear || item.academicYear === academicYear)
     .filter(item => !term || normalize(item.term) === normalize(term))
     .filter(item => item.status === 'finalized');
@@ -631,6 +633,51 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
     }
   }
   await writeAuditLog(user.id, 'sba_student_results_viewed', { schoolId, studentId: learner.id, count: results.length });
+  return results.sort((a, b) => String(b.assessmentDate || '').localeCompare(String(a.assessmentDate || '')));
+}
+
+export async function listFinalizedSbaResultsForStudent(user, studentId, { academicYear = '', term = '', schoolId: requested } = {}) {
+  const schoolId = schoolIdFor(user, requested);
+  const learner = await dbGet('students', studentId);
+  if (!learner) throw new Error('Learner record not found.');
+  assertSameSchool(learner, { ...user, schoolId });
+  if (!(await canDownloadReportForStudent(user, learner))) {
+    throw new Error('You are not allowed to view this learner’s report data.');
+  }
+  const expectedClass = normalize(classLabel(learner));
+  const legacyClass = normalize(learner.class);
+  const assessments = (await dbGetAllForSchool('sba_assessments', schoolId))
+    .filter(item => {
+      const label = normalize(item.classLabel);
+      return label === expectedClass || (legacyClass && label === legacyClass);
+    })
+    .filter(item => !academicYear || item.academicYear === academicYear)
+    .filter(item => !term || normalize(item.term) === normalize(term))
+    .filter(item => item.status === 'finalized');
+  const results = [];
+  for (const assessment of assessments) {
+    const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
+    for (const row of rows) {
+      if (row.studentId !== learner.id || row.reviewState !== 'finalized') continue;
+      results.push({
+        assessmentTitle: assessment.title,
+        assessmentDate: assessment.assessmentDate,
+        subject: assessment.subject,
+        academicYear: assessment.academicYear,
+        term: assessment.term,
+        state: row.state,
+        reviewState: row.reviewState,
+        rawScore: row.rawScore,
+        maxScore: row.maxScore ?? assessment.maxScore,
+        percentage: row.percentage,
+        levelLabel: row.levelLabel || '',
+        remarks: row.remarks || ''
+      });
+    }
+  }
+  await writeAuditLog(user.id, 'sba_report_card_results_viewed', {
+    schoolId, studentId: learner.id, count: results.length
+  });
   return results.sort((a, b) => String(b.assessmentDate || '').localeCompare(String(a.assessmentDate || '')));
 }
 
