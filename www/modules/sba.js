@@ -737,7 +737,7 @@ export async function buildLearnerSlipFor(user, { schoolId: requested, studentId
   } else if (!managementCanDownload(user) && !(await isDesignatedClassTeacher(user, learner, schoolId))) {
     throw new Error('Only school management or the assigned class teacher may download this learner results slip.');
   }
-  const data = await loadAnalysis({ ...user, role: user.role === 'student' ? 'admin' : user.role }, { schoolId, filters: { academicYear, term, classLabel: learner.class } });
+  const data = await loadAnalysis({ ...user, role: user.role === 'student' ? 'admin' : user.role }, { schoolId, filters: { academicYear, term, studentId } });
   const slip = buildLearnerSlip({
     school: await schoolProfileFor(user, schoolId),
     learner,
