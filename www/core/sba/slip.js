@@ -1,7 +1,7 @@
 import { toCsv } from '../csv.js';
 import { stateLabel } from './interpretation.js';
 
-const normalizeClassLabel = value => String(value ?? '').trim().replace(/\\s+/g, ' ').toLowerCase();
+const normalizeClassLabel = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 function learnerClassLabels(learner) {
   const stream = String(learner.class || learner.stream || '').trim();
