@@ -13,8 +13,8 @@
     "android:sync": "npx cap sync android",
     "android:open": "npx cap open android",
     "android:run": "npx cap run android",
-    "electron:build:win": "electron-builder --win nsis",
-    "electron:build:linux": "electron-builder --linux deb AppImage"
+    "electron:build:win": "electron-builder --win nsis --x64",
+    "electron:build:linux": "electron-builder --linux deb AppImage --x64"
   },
   "dependencies": {
     "@capacitor/android": "^6.0.0",
@@ -50,7 +50,8 @@
       "target": [
         "nsis"
       ],
-      "icon": "www/icons/icon.ico"
+      "icon": "www/icons/icon.ico",
+      "artifactName": "School-MIS-Pro-Windows-Setup.${ext}"
     },
     "linux": {
       "target": [
@@ -58,7 +59,8 @@
         "AppImage"
       ],
       "category": "Education",
-      "icon": "www/icons"
+      "icon": "www/icons",
+      "artifactName": "School-MIS-Pro-Linux-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
