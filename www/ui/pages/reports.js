@@ -100,7 +100,7 @@ export async function renderReportsPage(user) {
   const mayDownload = await canDownloadReports(user);
   page.innerHTML = '<h2>Reports</h2><h3>Individual Student Report</h3><p class="hint">Generate or preview a one-page A4 portrait report using this school’s configured details and term settings.' + (mayDownload ? '' : ' Download is limited to class teachers, school admins, principals and super admins — you can preview only.') + '</p>';
 
-  const { results: students } = await listStudents(user, { pageSize: 500 });
+  const { results: students } = await listStudents(user, { pageSize: 500, reportCardScope: true });
   const config = await getSchoolConfig(user).catch(() => ({}));
   const studentFilters = addStudentFilters(page, students);
 
