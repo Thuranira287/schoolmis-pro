@@ -499,7 +499,7 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     try {
       const slip = await buildLearnerSlipFor(admin, { studentId: amina.id, academicYear: '2026', term: 'Term 3' });
       assert.equal(slip.learner.knecNumber, 'SBA-001');
-      assert.ok(slip.subjects?.length || slip.assessments?.length || slip.results?.length || JSON.stringify(slip).includes('Mathematics'));
+      assert.ok(slip.subjects.some(subject => subject.subject === 'Mathematics' && subject.entries.length > 0));
       assert.ok(!JSON.stringify(slip).includes('Brian Otieno'));
     } finally {
       await dbPut('students', original);
