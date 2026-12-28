@@ -95,12 +95,14 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
 
 
   test('school-recorded assessments use separate provenance and the actual grade/stream register', async () => {
-    const schoolAssessment = await createAssessment(admin, { ...ASSESSMENT_INPUT, title: 'Science practical evidence', code: 'SCH-REC-1', type: 'Practical', source: 'School record', sourceKind: 'school_recorded' });
+    await createStudent(adminB, { admNo: 'ADM-B-REC-002', knecNumber: 'SBB-002', firstName: 'Irene', lastName: 'Muli', grade: 8, class: '8 East' });
+    await createStudent(adminB, { admNo: 'ADM-B-REC-003', knecNumber: 'SBB-003', firstName: 'John', lastName: 'Kamau', grade: 8, class: '8 East' });
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'Science practical evidence', code: 'SCH-REC-1', type: 'Practical', source: 'School record', sourceKind: 'school_recorded' });
     assert.equal(schoolAssessment.sourceKind, 'school_recorded');
-    const roster = await listSchoolAssessmentRoster(admin, schoolAssessment.id);
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
     assert.equal(roster.length, 3);
     assert.ok(roster.every(student => student.classLabel === '8 East'));
-    const saved = await recordSchoolAssessmentResults(admin, schoolAssessment.id, [
+    const saved = await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [
       { studentId: roster[0].id, score: '18', remarks: 'Completed practical task' },
       { studentId: roster[1].id, score: '', remarks: 'Not yet assessed' }
     ]);
@@ -114,11 +116,11 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
   });
 
   test('school-recorded results reject learners outside the selected register and invalid scores', async () => {
-    const schoolAssessment = await createAssessment(admin, { ...ASSESSMENT_INPUT, title: 'English written task', code: 'SCH-REC-2', type: 'Written', source: 'School record', sourceKind: 'school_recorded' });
-    const roster = await listSchoolAssessmentRoster(admin, schoolAssessment.id);
-    const outside = (await listStudents(admin, { pageSize: 500 })).results.find(student => student.grade === 7);
-    await assert.rejects(() => recordSchoolAssessmentResults(admin, schoolAssessment.id, [{ studentId: outside.id, score: '10' }]), /not in this assessment/);
-    await assert.rejects(() => recordSchoolAssessmentResults(admin, schoolAssessment.id, [{ studentId: roster[0].id, score: '51' }]), /between 0 and 50/);
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'English written task', code: 'SCH-REC-2', type: 'Written', source: 'School record', sourceKind: 'school_recorded' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    const outside = (await listStudents(adminB, { pageSize: 500 })).results.find(student => student.grade === 7);
+    await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: outside.id, score: '10' }]), /not in this assessment/);
+    await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: roster[0].id, score: '51' }]), /between 0 and 50/);
   });
 
   test('an assessment code cannot be reused within the school, in any letter case', async () => {
@@ -177,19 +179,20 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
 });
 
 describe('modules/sba.js — importing a KNEC export', () => {
-  let admin, principal, teacher, assessment;
+  let admin, adminB, principal, teacher, assessment;
   const text = sheetOf(CLEAN_ROWS);
 
   before(async () => {
     admin = (await dbGetAll('users')).find(user => user.email === 'admin@sba.test');
+    adminB = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
     principal = (await dbGetAll('users')).find(user => user.email === 'principal@sba.test');
     teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
   });
 
   test('school-recorded assessments cannot receive official KNEC imports', async () => {
-    const schoolAssessment = await createAssessment(admin, { ...ASSESSMENT_INPUT, code: 'SCHOOL-ONLY-1', source: 'School record', sourceKind: 'school_recorded' });
-    await assert.rejects(() => previewImport(admin, importInput(schoolAssessment.id, text)), /not an official KNEC import/i);
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, code: 'SCHOOL-ONLY-1', source: 'School record', sourceKind: 'school_recorded' });
+    await assert.rejects(() => previewImport(adminB, importInput(schoolAssessment.id, text)), /not an official KNEC import/i);
   });
 
   test('a principal cannot import results', async () => {
