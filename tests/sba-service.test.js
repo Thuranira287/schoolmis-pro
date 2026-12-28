@@ -113,7 +113,7 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     assert.ok(rows.every(row => row.sourceKind === 'school_recorded'));
     assert.equal(rows.find(row => row.studentId === roster[0].id).percentage, 36);
     assert.equal(rows.find(row => row.studentId === roster[1].id).state, 'missing');
-    assert.equal((await getAssessment(admin, schoolAssessment.id)).status, 'recorded');
+    assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
   });
 
   test('school-recorded results reject learners outside the selected register and invalid scores', async () => {
