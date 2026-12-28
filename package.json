@@ -42,7 +42,11 @@
     },
     "files": [
       "www/**/*",
-      "electron/**/*",
+      "electron/main.js",
+      "electron/preload.js",
+      "electron/backup.js",
+      "electron/tray.js",
+      "electron/updater.js",
       "package.json"
     ],
     "win": {
