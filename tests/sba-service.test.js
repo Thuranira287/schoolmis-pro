@@ -488,7 +488,7 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
   test('a teacher cannot create a slip for a learner outside their class', async () => {
     const esther = await dbGetAllForSchool('students', 'SCH-SBA-A');
     const outside = esther.find(item => item.knecNumber === 'SBA-010');
-    await assert.rejects(() => buildLearnerSlipFor(teacher, { studentId: outside.id, academicYear: '2026', term: 'Term 3' }), /assigned classes/);
+    await assert.rejects(() => buildLearnerSlipFor(teacher, { studentId: outside.id, academicYear: '2026', term: 'Term 3' }), /assigned class teacher/);
   });
 
   test('the audit trail records each sensitive action with its actor and school', async () => {
