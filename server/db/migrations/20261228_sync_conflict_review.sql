@@ -48,9 +48,15 @@ CREATE POLICY sync_conflicts_tenant_isolation ON public.sync_conflicts
     OR current_setting('app.is_super_admin', true)::boolean = true
   );
 
-DO $$
+DO $migration$
 BEGIN
+  -- The conflict review API reads, creates and updates queue entries.
+  -- It does not delete them; keep DELETE unavailable to the application role.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'schoolmis_app') THEN
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE ON public.sync_conflicts TO schoolmis_app';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'schoolmis_dev_app') THEN
     EXECUTE 'GRANT SELECT, INSERT, UPDATE ON public.sync_conflicts TO schoolmis_dev_app';
   END IF;
-END $$;
+END
+$migration$;
