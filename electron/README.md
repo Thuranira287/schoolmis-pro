@@ -9,7 +9,7 @@ The desktop application wraps the canonical `www/` frontend. Keep Electron-speci
 
 ## Local builds
 
-Use Node.js 20 and npm:
+Use Node.js 22 and npm:
 
 ```bash
 npm ci
