@@ -99,7 +99,7 @@ export function analyseImport({ parsed, mapping, assessment, students, manualMat
   }
 
   const method = assessment.scoringMethod || 'numeric';
-  const levels = assessment.performanceLevels || [];
+  const levels = assessment.sourceKind === 'school_recorded' ? (assessment.performanceLevels || []) : [];
   const cellOf = (row, field) => {
     const column = mapping[field];
     if (column === null || column === undefined) return '';

@@ -9,6 +9,7 @@ import { createStudent, listStudents } from '../www/modules/students.js';
 import { createTeacher } from '../www/modules/teachers.js';
 import { dbGetAll, dbGetAllForSchool, dbQueryByIndex, dbPut } from '../www/core/db.js';
 import { suggestMapping } from '../www/core/sba/mapping.js';
+import { analyseImport, parseImportText } from '../www/core/sba/import-engine.js';
 import {
   createAssessment, listAssessments, getAssessment, updateAssessment, deleteAssessment,
   listSchoolAssessmentRoster, recordSchoolAssessmentResults,
@@ -204,6 +205,25 @@ describe('modules/sba.js — importing a KNEC export', () => {
 
   test('a principal cannot import results', async () => {
     await assert.rejects(() => previewImport(principal, importInput(assessment.id, text)), /not permitted to import sba/);
+  });
+
+
+  test('KNEC imports do not infer official grades from school-configured bands', async () => {
+    const parsed = parseImportText(text);
+    const students = (await listStudents(admin, { pageSize: 500 })).results;
+    const analysis = analyseImport({
+      parsed,
+      mapping: suggestMapping(HEADERS).mapping,
+      assessment: {
+        ...assessment,
+        sourceKind: 'knec_import',
+        performanceLevels: [{ code: 'LOCAL-A', label: 'Local excellent', minPercent: 0 }]
+      },
+      students
+    });
+    assert.equal(analysis.rows[0].percentage, 90);
+    assert.equal(analysis.rows[0].level, null);
+    assert.equal(analysis.rows[0].levelConsistency, 'not_checked');
   });
 
   test('a preview reports the rows and writes nothing to the results', async () => {
