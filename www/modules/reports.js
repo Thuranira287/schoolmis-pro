@@ -100,7 +100,7 @@ async function generateReportCardPDF(student, marks, options = {}) {
     startY: doc.lastAutoTable.finalY + 3,
     head: [['Subject', 'Score (%)', 'Grade', 'Points', 'Remarks']],
     body: Object.entries(subjectMap).map(([subject, mark]) => [
-      subject, `${mark.score}%`, scoreToGrade(mark.score),
+      subject, `${mark.score}%`, scoreToAchievementLevel(mark.score),
       achievementPoints(mark.score), mark.remarks || '—'
     ]),
     theme: 'striped',
