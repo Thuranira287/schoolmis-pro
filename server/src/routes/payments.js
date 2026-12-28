@@ -117,10 +117,11 @@ router.post(
 
       // Explicit tenant condition in addition to database RLS.
       const { rows: studentRows } = await client.query(
-        `SELECT id, school_id
-           FROM students
-          WHERE id = $1
-            AND school_id = $2
+        `SELECT s.id, s.school_id
+           FROM students s
+          WHERE s.id = $1
+            AND s.school_id = $2
+            AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = s.id AND a.school_id = s.school_id)
           LIMIT 1`,
         [studentId, schoolId]
       );

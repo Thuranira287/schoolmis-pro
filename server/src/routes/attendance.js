@@ -35,7 +35,7 @@ async function assertWithinSchoolGeofence(client, schoolId, coords) {
 router.post('/students', requirePermission('attendance', 'create'), asyncHandler(async (req, res) => {
   const { studentId, date, status, note } = req.body;
   const record = await withTenantContext(req.tenant, async (client) => {
-    const { rows: studentRows } = await client.query('SELECT school_id FROM students WHERE id = $1', [studentId]);
+    const { rows: studentRows } = await client.query(`SELECT s.school_id FROM students s WHERE s.id = $1 AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = s.id AND a.school_id = s.school_id)`, [studentId]);
     if (!studentRows.length) { const err = new Error('Student not found.'); err.statusCode = 404; throw err; }
     const { rows } = await client.query(
       `INSERT INTO attendance (school_id, student_id, date, status, note, recorded_by)

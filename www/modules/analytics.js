@@ -49,12 +49,17 @@ export async function classAveragesByClass(user, schoolId = null) {
 
 export async function rankStudentsInClass(user, cls, schoolId = null) {
   const marks = await getMarksForSchool(user, schoolId);
-  const stream = String(cls || '').replace(/^grade\s*\d+\s*[-–:]?\s*/i, '').trim() || cls;
+  const requestedLabel = String(cls || '').trim();
+  const gradeMatch = requestedLabel.match(/^(?:grade\s*)?(\d+)(?:\s*[-–:]\s*(.*)|\s+(.*))?$/i);
+  const requestedGrade = gradeMatch ? gradeMatch[1] : null;
+  const stream = gradeMatch ? String(gradeMatch[2] ?? gradeMatch[3] ?? '').trim() : requestedLabel;
   const { results: all } = await listStudents(user, { schoolId, pageSize: 100000 });
-  const students = all.filter(s =>
-    String(s.class || '').trim().toLowerCase() === String(stream).trim().toLowerCase() ||
-    classLabel(s).toLowerCase() === String(cls).trim().toLowerCase()
-  );
+  const students = all.filter(s => {
+    if (requestedGrade !== null && String(s.grade) !== requestedGrade) return false;
+    if (!stream) return requestedGrade !== null;
+    return String(s.class || '').trim().toLowerCase() === stream.toLowerCase() ||
+      classLabel(s).toLowerCase() === requestedLabel.toLowerCase();
+  });
 
   const marksByStudent = {};
   marks.forEach(m => {
@@ -79,7 +84,7 @@ export async function rankStudentsInClass(user, cls, schoolId = null) {
 }
 
 export async function positionInClass(user, student, schoolId = null) {
-  const ranked = await rankStudentsInClass(user, student.class, schoolId);
+  const ranked = await rankStudentsInClass(user, classLabel(student), schoolId);
   const entry = ranked.find(r => r.student.id === student.id);
   return entry ? { rank: entry.rank, totalStudents: ranked.length } : { rank: null, totalStudents: ranked.length };
 }

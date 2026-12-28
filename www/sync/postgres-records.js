@@ -43,26 +43,56 @@ export function normalizeRemoteRecord(storeName, remote) {
     delete mapped.created_at;
   }
   if (Object.prototype.hasOwnProperty.call(remote, 'updated_at')) {
-    mapped.updatedAt = remote.updated_at;
+    mapped._serverUpdatedAt = remote.updated_at;
+    // synced_at is the logical edit timestamp used by conflict ordering.
+    // Keep DB bookkeeping time separate so a server insert's later updated_at
+    // value cannot make an unchanged offline copy look like a new edit.
+    mapped.updatedAt = remote.synced_at ?? remote.updated_at;
     delete mapped.updated_at;
   }
   mapped._syncedAt = remote.synced_at ?? remote._syncedAt ?? null;
+  mapped._syncVersion = remote.sync_version ?? remote._syncVersion ?? null;
+  mapped._syncDeviceId = remote.sync_device_id ?? remote._syncDeviceId ?? null;
   delete mapped.synced_at;
+  delete mapped.sync_version;
+  delete mapped.sync_device_id;
   if (storeName === 'payments') {
+    const amount = Number(mapped.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+      throw new Error('A remote payment amount is outside the allowed range.');
+    }
     delete mapped.amount_enc;
     delete mapped.reference_enc;
   }
   return mapped;
 }
 
-export function shouldAcceptPostgresRemote(local, remote) {
+export function shouldAcceptPostgresRemote(local, remote, localDeviceId = '') {
   if (!local) return true;
+
+  // Preserve a local edit made after the last cloud revision. Compare the
+  // edit's logical timestamp and stable device ID against the remote tuple.
+  // This prevents a larger server revision alone from silently discarding
+  // an offline edit that is logically newer.
+  const localStamp = local?.updatedAt || '';
+  const lastCloudStamp = local?._syncedAt || '';
+  const hasLocalEdit = !!localStamp && (!lastCloudStamp || localStamp > lastCloudStamp);
+  if (hasLocalEdit) {
+    const remoteStamp = remote?._syncedAt || '';
+    if (!remoteStamp) return false;
+    const left = [localStamp, String(localDeviceId || local?._syncDeviceId || '')];
+    const right = [remoteStamp, String(remote?._syncDeviceId || '')];
+    if (left[0] !== right[0]) return left[0] < right[0];
+    return left[1] < right[1];
+  }
+
+  if (local?._syncVersion != null && remote?._syncVersion != null) {
+    try { return BigInt(remote._syncVersion) > BigInt(local._syncVersion); }
+    catch { return false; }
+  }
   const remoteStamp = remote?._syncedAt || '';
-  const localStamp = [local?._syncedAt, local?.updatedAt]
-    .filter(Boolean)
-    .sort()
-    .at(-1) || '';
-  return !!remoteStamp && remoteStamp > localStamp;
+  const priorStamp = [local?._syncedAt, local?.updatedAt].filter(Boolean).sort().at(-1) || '';
+  return !!remoteStamp && remoteStamp > priorStamp;
 }
 
 

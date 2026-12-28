@@ -39,6 +39,10 @@ async function getLinkedStudent(client, user) {
         AND u.school_id = $2
         AND u.role = 'student'
         AND u.active = true
+        AND NOT EXISTS (
+          SELECT 1 FROM archived_students a
+           WHERE a.id = s.id AND a.school_id = s.school_id
+        )
       LIMIT 1`,
     [user.id, user.schoolId]
   );
@@ -159,7 +163,9 @@ router.post(
 
         // Count only this school's students, not the platform total.
         const { rows: countRows } = await client.query(
-          'SELECT COUNT(*)::int AS count FROM students WHERE school_id = $1',
+          `SELECT COUNT(*)::int AS count FROM students s
+            WHERE s.school_id = $1
+              AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = s.id AND a.school_id = s.school_id)`,
           [schoolId]
         );
 
@@ -282,7 +288,9 @@ router.get(
           };
         }
 
-        const conditions = [];
+        const conditions = [
+          'NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)'
+        ];
         const params = [];
 
         const tenantCondition = schoolScope(req.tenant, params);
@@ -395,6 +403,7 @@ router.get(
           `SELECT *
              FROM students
             WHERE id = $1
+              AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)
             ${where}
             LIMIT 1`,
           params
@@ -433,6 +442,7 @@ router.patch(
           `SELECT *
              FROM students
             WHERE id = $1
+              AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)
             ${where}
             LIMIT 1`,
           params
@@ -567,6 +577,7 @@ router.delete(
       const { rows } = await client.query(
         `DELETE FROM students
           WHERE id = $1
+            AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)
           ${where}
           RETURNING school_id, adm_no`,
         params

@@ -31,9 +31,12 @@ export function parseGradeStream(label) {
 
 export function assignmentCoversLearner(assignedLabel, studentStream, studentGrade) {
   const a = parseGradeStream(assignedLabel);
-  const sGrade = studentGrade != null && studentGrade !== '' ? String(studentGrade) : null;
+  const parsedStudentStream = parseGradeStream(studentStream);
+  const sGrade = studentGrade != null && studentGrade !== ''
+    ? String(studentGrade)
+    : (parsedStudentStream.grade || null);
   const sStream = studentStream != null && String(studentStream).trim() !== ''
-    ? norm(studentStream)
+    ? norm(parsedStudentStream.grade ? parsedStudentStream.stream : studentStream)
     : null;
 
   if (a.grade && a.stream) {
