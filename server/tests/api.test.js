@@ -34,16 +34,27 @@ describe('School MIS Pro API — end-to-end', () => {
     await closePool();
   });
 
-  test('bootstrap refuses to create another super_admin', async () => {
-    const res = await request(app)
-      .post('/auth/bootstrap')
-      .send({
-        email: 'someone-else@api.test',
-        password: 'Whatever1',
-        name: 'Nope'
-      });
+  test('bootstrap requires the configured owner secret and refuses a second super_admin', async () => {
+    const payload = {
+      email: 'someone-else@api.test',
+      password: 'Whatever1',
+      name: 'Nope'
+    };
 
-    assert.equal(res.status, 409);
+    const missing = await request(app).post('/auth/bootstrap').send(payload);
+    assert.equal(missing.status, 403);
+
+    const incorrect = await request(app)
+      .post('/auth/bootstrap')
+      .set('x-bootstrap-secret', 'incorrect-test-secret')
+      .send(payload);
+    assert.equal(incorrect.status, 403);
+
+    const authorized = await request(app)
+      .post('/auth/bootstrap')
+      .set('x-bootstrap-secret', process.env.SUPER_ADMIN_BOOTSTRAP_SECRET)
+      .send(payload);
+    assert.equal(authorized.status, 409);
   });
 
   test('existing super_admin logs in', async () => {
