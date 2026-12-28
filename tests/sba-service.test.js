@@ -189,7 +189,7 @@ describe('modules/sba.js — importing a KNEC export', () => {
 
   test('school-recorded assessments cannot receive official KNEC imports', async () => {
     const schoolAssessment = await createAssessment(admin, { ...ASSESSMENT_INPUT, code: 'SCHOOL-ONLY-1', source: 'School record', sourceKind: 'school_recorded' });
-    await assert.rejects(() => previewImport(admin, importInput(schoolAssessment.id, text)), /school-recorded.*KNEC imports are kept separate/i);
+    await assert.rejects(() => previewImport(admin, importInput(schoolAssessment.id, text)), /not an official KNEC import/i);
   });
 
   test('a principal cannot import results', async () => {
