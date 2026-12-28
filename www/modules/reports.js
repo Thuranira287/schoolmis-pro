@@ -349,7 +349,7 @@ async function generateClassMarksCSV(className, term, students, marksByStudentId
     const average = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : '';
     const grade = scores.length ? scoreToAchievementLevel(average) : '';
     return [
-      s.admNo, `${s.firstName} ${s.lastName}`, s.class,
+      s.admNo, `${s.firstName} ${s.lastName}`, s.grade ?? '',
       ...subjects.map(subj => scoreBySubject[subj] ?? ''),
       average, grade
     ];

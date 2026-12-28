@@ -77,7 +77,7 @@ export async function requireAuth(req, res, next) {
       return rows[0] || null;
     });
   } catch (error) {
-    console.error('Authentication identity validation failed:', error);
+    console.error('Authentication identity validation failed.');
 
     return res.status(503).json({
       error: 'Authentication service temporarily unavailable.'

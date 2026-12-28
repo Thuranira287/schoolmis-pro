@@ -19,7 +19,7 @@ router.post('/', requirePermission('marks', 'create'), asyncHandler(async (req, 
   if (score < 0 || score > 100) { const err = new Error('Score must be between 0 and 100.'); err.statusCode = 400; throw err; }
 
   const created = await withTenantContext(req.tenant, async (client) => {
-    const { rows: studentRows } = await client.query('SELECT * FROM students WHERE id = $1', [studentId]);
+    const { rows: studentRows } = await client.query(`SELECT * FROM students s WHERE s.id = $1 AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = s.id AND a.school_id = s.school_id)`, [studentId]);
     if (!studentRows.length) { const err = new Error('Student not found.'); err.statusCode = 404; throw err; }
     const student = studentRows[0];
 

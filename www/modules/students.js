@@ -1,4 +1,4 @@
-import { dbPut, dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex } from '../core/db.js';
+import { dbPut, dbGet, dbGetAll, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransaction, generateId } from '../core/db.js';
 import { requirePermission } from '../core/rbac.js';
 import { scopeToSchool, assertSameSchool } from '../core/tenant.js';
 import { writeAuditLog } from '../core/audit.js';
@@ -6,7 +6,7 @@ import { sanitize } from '../security/sanitize.js';
 import { upsertGuardian, normalizePhone } from './guardians.js';
 import { levelForGrade, SENIOR_SCHOOL_PATHWAYS, SCHOOL_LEVELS } from '../core/curriculum.js';
 import { normalizeKnecNumber, knecNumberProblem } from '../core/learner-id.js';
-import { teacherCoversStream, isClassTeacher } from '../core/class-teacher.js';
+import { teacherCoversStream, isClassTeacher, getAssignedStreams, assignmentCoversLearner } from '../core/class-teacher.js';
 import { requireActiveSubscription } from '../core/licence.js';
 import { assertClientLimit } from '../core/plan-features.js';
 
@@ -69,6 +69,65 @@ async function assertAdmissionNumberFree(schoolId, admNo, exceptId = null) {
   }
 }
 
+// Identity checks and the final student write share one read-write transaction.
+// This closes the race where two enrolments both pass a separate preflight query.
+async function saveStudentWithUniqueIdentity(record, { update = false } = {}) {
+  const normalizedAdmNo = normalizeAdmissionNumber(record.admNo);
+  const normalizedKnec = normalizeKnecNumber(record.knecNumber);
+  if (!normalizedAdmNo) throw new Error('Admission number is required.');
+
+  return dbTransaction(['students', 'archived_students'], 'readwrite', (tx, done, fail) => {
+    const activeStore = tx.objectStore('students');
+    const archivedStore = tx.objectStore('archived_students');
+    const requests = [
+      ['active', activeStore.index('schoolId').getAll(record.schoolId)],
+      ['archived', archivedStore.index('schoolId').getAll(record.schoolId)]
+    ];
+    if (normalizedKnec) {
+      requests.push(['knec', activeStore.index('knecNumber').getAll(normalizedKnec)]);
+    }
+
+    const results = {};
+    let pending = requests.length;
+    const finishChecks = () => {
+      const activeMatch = (results.active || []).some(student =>
+        student.id !== record.id && normalizeAdmissionNumber(student.admNo) === normalizedAdmNo
+      );
+      if (activeMatch) {
+        fail(new Error('This admission number is already used in your school.'));
+        return;
+      }
+
+      const archivedMatch = (results.archived || []).some(student =>
+        student.id !== record.id && normalizeAdmissionNumber(student.admNo) === normalizedAdmNo
+      );
+      if (archivedMatch) {
+        fail(new Error('This admission number belongs to an archived learner and cannot be registered again. Restore the original learner if they are returning.'));
+        return;
+      }
+
+      const knecMatch = (results.knec || []).some(student => student.id !== record.id);
+      if (knecMatch) {
+        fail(new Error('Another learner already has this KNEC assessment number. Each learner needs their own.'));
+        return;
+      }
+
+      const write = update ? activeStore.put(record) : activeStore.add(record);
+      write.onsuccess = () => done(record);
+      write.onerror = () => fail(write.error);
+    };
+
+    for (const [key, request] of requests) {
+      request.onsuccess = () => {
+        results[key] = request.result || [];
+        pending -= 1;
+        if (pending === 0) finishChecks();
+      };
+      request.onerror = () => fail(request.error);
+    }
+  });
+}
+
 // CREATE 
 export async function createStudent(user, studentData) {
   await requirePermission(user, 'students', 'create');
@@ -115,7 +174,9 @@ export async function createStudent(user, studentData) {
     guardianPhone = normalizePhone(guardianPhoneRaw);
   }
 
+  const now = new Date().toISOString();
   const record = scopeToSchool({
+    id: generateId(),
     admNo,
     knecNumber,
     firstName: sanitize(studentData.firstName),
@@ -130,10 +191,12 @@ export async function createStudent(user, studentData) {
     guardianPhone: guardianPhone || '',
     guardianRelation: guardianRelation || '',
     guardianEmail: guardianEmail || '',
-    guardianContact: guardianPhone || sanitize(studentData.guardianContact || '')
+    guardianContact: guardianPhone || sanitize(studentData.guardianContact || ''),
+    createdAt: now,
+    updatedAt: now
   }, user);
 
-  const saved = await dbPut('students', record);
+  const saved = await saveStudentWithUniqueIdentity(record);
   await writeAuditLog(user.id, 'student_created', { studentId: saved.id, admNo: saved.admNo });
   return saved;
 }
@@ -144,11 +207,16 @@ export async function getStudent(user, id) {
   const student = await dbGet('students', id);
   if (!student) return null;
   if (user.role === 'student') {
-    if (user.studentId && student.id !== user.studentId) {
+    if (!user.studentId) {
+      throw new Error('Your student account is not linked to a learner record.');
+    }
+    if (String(student.id) !== String(user.studentId) || String(id) !== String(user.studentId)) {
       throw new Error('You can only view your own learner record.');
     }
-  } else {
-    assertSameSchool(student, user);
+  }
+  assertSameSchool(student, user);
+  if (user.role === 'teacher' && !(await teacherCoversStream(user, student.class, student.grade))) {
+    throw new Error('Teachers may only view learners in their assigned Grade/Stream groups.');
   }
   return student;
 }
@@ -156,15 +224,14 @@ export async function getStudent(user, id) {
 export async function listStudents(user, { search = '', grade = null, cls = null, schoolId = null, page = 1, pageSize = 25 } = {}) {
   await requirePermission(user, 'students', 'view');
   if (user.role === 'student') {
-    let mine = null;
-    if (user.studentId) mine = await dbGet('students', user.studentId);
-    if (!mine && user.email) {
-      const all = await dbGetAllForSchool('students', user.schoolId).catch(() => dbGetAll('students'));
-      const list = Array.isArray(all) ? all : [];
-      mine = list.find(s => String(s.email || '').toLowerCase() === String(user.email).toLowerCase()) || null;
+    if (!user.studentId) {
+      throw new Error('Your student account is not linked to a learner record.');
     }
-    const results = mine ? [mine] : [];
-    return { results, total: results.length, page: 1, pageSize };
+    const mine = await dbGet('students', user.studentId);
+    if (!mine) throw new Error('Your linked learner record could not be found.');
+    assertSameSchool(mine, user);
+    const results = [mine];
+    return { results, total: 1, page: 1, pageSize };
   }
 
   let students;
@@ -172,6 +239,15 @@ export async function listStudents(user, { search = '', grade = null, cls = null
     students = schoolId ? await dbGetAllForSchool('students', schoolId) : await dbGetAll('students');
   } else {
     students = await dbGetAllForSchool('students', user.schoolId);
+  }
+
+  if (user.role === 'teacher') {
+    const assignments = await getAssignedStreams(user);
+    students = students.filter(student =>
+      (assignments || []).some(assignment =>
+        assignmentCoversLearner(assignment, student.class, student.grade)
+      )
+    );
   }
 
   if (grade) students = students.filter(s => s.grade === grade);
@@ -263,7 +339,11 @@ export async function updateStudent(user, id, changes) {
     if (merged.level !== SCHOOL_LEVELS.SENIOR) merged.pathway = null;
   }
 
-  const saved = await dbPut('students', merged);
+  merged.updatedAt = new Date().toISOString();
+  const identityChanged = changes.admNo !== undefined || changes.knecNumber !== undefined;
+  const saved = identityChanged
+    ? await saveStudentWithUniqueIdentity(merged, { update: true })
+    : await dbPut('students', merged);
   await writeAuditLog(user.id, 'student_updated', { studentId: id, changes: Object.keys(changes) });
   return saved;
 }
@@ -286,6 +366,16 @@ export async function deleteStudent(user, id) {
 
 export async function getStudentByAdmNo(user, admNo) {
   await requirePermission(user, 'students', 'view');
+  if (user.role === 'student') {
+    if (!user.studentId) throw new Error('Your student account is not linked to a learner record.');
+    const own = await dbGet('students', user.studentId);
+    if (!own) throw new Error('Your linked learner record could not be found.');
+    assertSameSchool(own, user);
+    if (sanitize(own.admNo) !== sanitize(admNo)) {
+      throw new Error('You can only view your own learner record.');
+    }
+    return own;
+  }
   if (user.role === 'super_admin') {
     const all = await dbGetAll('students');
     const matches = all.filter(row => row.admNo === sanitize(admNo));
@@ -293,6 +383,10 @@ export async function getStudentByAdmNo(user, admNo) {
     return matches[0] || null;
   }
   const matches = await dbQueryByIndex('students', 'schoolId_admNo', [user.schoolId, sanitize(admNo)]);
-  return matches[0] || null;
+  const learner = matches[0] || null;
+  if (learner && user.role === 'teacher' && !(await teacherCoversStream(user, learner.class, learner.grade))) {
+    throw new Error('Teachers may only view learners in their assigned Grade/Stream groups.');
+  }
+  return learner;
 }
 
