@@ -22,6 +22,7 @@ export const ASSESSMENT_STATUSES = ['draft', 'imported', 'recorded', 'reviewed',
 const MAX_ISSUES_STORED = 5000;
 
 const normalize = text => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const sourceKindOf = assessment => assessment.sourceKind || (assessment.source === 'School record' ? 'school_recorded' : assessment.source === 'Manual entry' ? 'manual_entry' : 'knec_import');
 const nowIso = () => new Date().toISOString();
 const entry = (userId, action, meta) => ({ id: generateId(), userId, action, meta, timestamp: nowIso() });
 
@@ -60,7 +61,7 @@ async function assessmentFor(user, id, schoolId, { write = false } = {}) {
       ? 'You can only work with assessments for your assigned classes and subjects.'
       : 'You do not have access to this assessment.');
   }
-  return assessment;
+  return { ...assessment, sourceKind: sourceKindOf(assessment) };
 }
 
 async function schoolConfigFor(user, schoolId) {
@@ -229,6 +230,7 @@ export async function listAssessments(user, { schoolId: requested } = {}) {
   const scope = await scopeFor(user, schoolId);
   const all = await dbGetAllForSchool('sba_assessments', schoolId);
   return all
+    .map(item => ({ ...item, sourceKind: sourceKindOf(item) }))
     .filter(item => inScope(scope, item))
     .sort((a, b) => String(b.assessmentDate || '').localeCompare(String(a.assessmentDate || '')) || a.title.localeCompare(b.title));
 }
