@@ -635,7 +635,7 @@ async function requireBulkDownload(user, schoolId, learners) {
 
 export async function summaryForReport(user, { schoolId: requested, filters = {} } = {}) {
   const data = await loadAnalysis(user, { schoolId: requested, filters });
-  await requireBulkDownload(user, data.schoolId, data.students);
+  await requireBulkDownload(user, data.schoolId, [...new Map(data.pairs.map(pair => [pair.studentId, { id: pair.studentId, class: pair.classLabel, grade: pair.grade }])).values()]);
   await writeAuditLog(user.id, 'sba_summary_report_generated', { schoolId: data.schoolId, filters, learners: data.students.length });
   return { schoolId: data.schoolId, summary: analysisSummaryFor(data) };
 }
