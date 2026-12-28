@@ -144,7 +144,7 @@ async function main() {
       );
     }
 
-    const roleName = 'schoolmis_ci_runner';
+    const roleName = 'schoolmis_app';
     const roleExists = await client.query(
       'SELECT 1 FROM pg_roles WHERE rolname = $1', [roleName]
     );
@@ -172,7 +172,7 @@ async function main() {
     // Mirror production: the app role has table + function defaults, while
     // the backup reader has read-only table defaults only. The ACL migration
     // must select the app role without mistaking the backup role for it.
-    const backupRoleName = 'schoolmis_ci_backup_reader';
+    const backupRoleName = 'schoolmis_backup_reader';
     await client.query('CREATE ROLE ' + quoteIdentifier(backupRoleName) + ' NOLOGIN');
     await client.query(
       'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ' + qRole
@@ -193,6 +193,15 @@ async function main() {
       ['20261219_reservation_acl_hardening']
     );
 
+    // Re-run the idempotent follow-up grant after the app role exists. The
+    // migration loop above ran before CI role setup, so its conditional grant
+    // was intentionally a no-op in that first pass.
+    const syncConflictGrantSql = await readFile(
+      join(migrationsDir, '20261229_sync_conflicts_app_grants.sql'), 'utf8'
+    );
+    await client.query(syncConflictGrantSql);
+    await client.query('REVOKE DELETE ON TABLE public.sync_conflicts FROM ' + qRole);
+
     const protectedCheck = await client.query(
       `SELECT
          has_table_privilege($1, 'public.admission_number_reservations', 'SELECT')
@@ -206,6 +215,19 @@ async function main() {
     );
     assert.equal(protectedCheck.rows[0]?.can_access_reservation_registry, false);
     assert.equal(protectedCheck.rows[0]?.can_execute_reservation_function, false);
+
+    const conflictAccess = await client.query(
+      `SELECT
+         has_table_privilege($1, 'public.sync_conflicts', 'SELECT') AS can_select,
+         has_table_privilege($1, 'public.sync_conflicts', 'INSERT') AS can_insert,
+         has_table_privilege($1, 'public.sync_conflicts', 'UPDATE') AS can_update,
+         has_table_privilege($1, 'public.sync_conflicts', 'DELETE') AS can_delete`,
+      [roleName]
+    );
+    assert.equal(conflictAccess.rows[0]?.can_select, true);
+    assert.equal(conflictAccess.rows[0]?.can_insert, true);
+    assert.equal(conflictAccess.rows[0]?.can_update, true);
+    assert.equal(conflictAccess.rows[0]?.can_delete, false);
 
     const backupDefaults = await client.query(
       `SELECT
