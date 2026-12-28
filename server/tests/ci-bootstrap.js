@@ -58,15 +58,6 @@ async function main() {
 
     const schemaPath = join(serverDir, 'db', 'schema.sql');
     let schema = await readFile(schemaPath, 'utf8');
-    const auditTable = [
-      'CREATE TABLE audit_logs (',
-      '  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),',
-      '  school_id   TEXT REFERENCES schools(admin_key),',
-      '  action      TEXT NOT NULL,',
-      '  meta        JSONB,',
-      '  timestamp   TIMESTAMPTZ NOT NULL DEFAULT now()',
-      ');'
-    ].join('\n');
     const correctedAuditTable = [
       'CREATE TABLE audit_logs (',
       '  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),',
@@ -77,9 +68,10 @@ async function main() {
       '  timestamp   TIMESTAMPTZ NOT NULL DEFAULT now()',
       ');'
     ].join('\n');
-    assert.ok(schema.includes(auditTable),
-      'Expected audit_logs baseline block was not found; refusing an unreviewed schema transformation.');
-    schema = schema.replace(auditTable, correctedAuditTable);
+    assert.ok(schema.includes(correctedAuditTable),
+      'The canonical audit_logs baseline must define user_id before its index.');
+    assert.ok(!schema.includes('CREATE INDEX idx_audit_logs_user ON audit_logs(user_id);') ||
+      schema.includes('user_id     UUID REFERENCES users(id) ON DELETE SET NULL,'));
 
     await client.query('BEGIN');
     try {
