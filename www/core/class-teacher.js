@@ -91,22 +91,46 @@ export async function teacherCoversStudent(user, student) {
   return teacherCoversStream(user, student.class, student.grade);
 }
 
+// Explicit report-card assignment. New records use classTeacherClasses; legacy
+// records without that property retain their previous classesTaught scope.
+export async function getAssignedClassTeacherStreams(user) {
+  if (!user || user.role !== 'teacher') return [];
+  const profile = await findTeacherByEmail(user, user.email);
+  if (!profile) return [];
+  return Array.isArray(profile.classTeacherClasses)
+    ? profile.classTeacherClasses
+    : (profile.classesTaught || []);
+}
+
+export async function isAssignedClassTeacher(user) {
+  if (!user) return false;
+  if (['super_admin', 'admin', 'principal', 'deputy_principal'].includes(user.role)) return true;
+  if (user.role !== 'teacher') return false;
+  const streams = await getAssignedClassTeacherStreams(user);
+  return streams.length > 0;
+}
+
+export async function teacherCoversReportStudent(user, student) {
+  if (!user || user.role !== 'teacher' || !student) return false;
+  const streams = await getAssignedClassTeacherStreams(user);
+  return streamMatchesAssignment(streams, student.class, student.grade);
+}
+
 export async function canDownloadReports(user) {
   if (!user) return false;
   if (['super_admin', 'admin', 'principal', 'deputy_principal'].includes(user.role)) return true;
-  return isClassTeacher(user);
+  return isAssignedClassTeacher(user);
 }
 
 // Individual report
 export async function canDownloadReportForStudent(user, student) {
   if (!user || !student) return false;
   if (user.role === 'student') {
-    return !!(user.studentId && student.id === user.studentId);
+    return !!(user.studentId && String(student.id) === String(user.studentId));
   }
   if (['super_admin', 'admin', 'principal', 'deputy_principal'].includes(user.role)) return true;
   if (user.role !== 'teacher') return false;
-  if (!(await isClassTeacher(user))) return false;
-  return teacherCoversStudent(user, student);
+  return teacherCoversReportStudent(user, student);
 }
 
 export async function canMarkAttendance(user) {
