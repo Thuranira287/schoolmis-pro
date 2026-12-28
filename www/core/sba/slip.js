@@ -19,7 +19,8 @@ export const PROVENANCE_NOTE = 'Levels marked "from the export" come from the au
 const LEVEL_SOURCE_TEXT = {
   imported: 'from the export',
   configured: 'school band',
-  official: 'official source'
+  official: 'official source',
+  school_recorded: 'school-recorded evidence'
 };
 
 function reportIdFor(learnerKey, academicYear, term, generatedAt) {
@@ -46,6 +47,8 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
     if (!bySubject.has(row.subject)) bySubject.set(row.subject, []);
     bySubject.get(row.subject).push({
       assessmentTitle: row.assessmentTitle,
+      sourceKind: row.sourceKind || 'knec_import',
+      sourceLabel: row.sourceKind === 'school_recorded' ? 'School-recorded' : row.sourceKind === 'knec_import' ? 'KNEC import' : 'Manual entry',
       date: row.assessmentDate,
       state: row.state,
       stateLabel: stateLabel(row.state),
@@ -103,7 +106,7 @@ export function resultsCsv(rows) {
   const header = [
     'Academic year', 'Term', 'Assessment code', 'Assessment', 'Subject', 'Class',
     'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
-    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Remarks', 'Source row', 'Import batch'
+    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source', 'Remarks', 'Source row', 'Import batch'
   ];
   const body = rows.map(row => [
     row.academicYear, row.term, row.assessmentCode, row.assessmentTitle, row.subject, row.classLabel,
@@ -113,6 +116,7 @@ export function resultsCsv(rows) {
     row.percentage === null ? '' : Math.round(row.percentage * 10) / 10,
     row.levelLabel || '',
     row.levelProvenance ? (LEVEL_SOURCE_TEXT[row.levelProvenance] || row.levelProvenance) : '',
+    row.sourceKind === 'school_recorded' ? 'School-recorded' : row.sourceKind === 'knec_import' ? 'KNEC import' : 'Manual entry',
     row.remarks, row.sourceRow ?? '', row.batchId || ''
   ]);
   return toCsv([header, ...body]);

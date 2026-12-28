@@ -180,7 +180,7 @@ export async function recordSchoolAssessmentResults(user, assessmentId, entries,
     const scoreText = item.score == null ? '' : String(item.score).trim();
     const levelText = String(item.level || '').trim();
     let state = 'missing', rawScore = null, percentage = null;
-    if (assessment.scoringMethod === 'levels') { if (levelText) state = 'assessed'; }
+    if (assessment.scoringMethod === 'levels' || (assessment.scoringMethod === 'mixed' && !scoreText)) { if (levelText) state = 'assessed'; }
     else if (scoreText !== '') {
       rawScore = Number(scoreText);
       if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > assessment.maxScore) throw new Error(`Each score must be between 0 and ${assessment.maxScore}.`);

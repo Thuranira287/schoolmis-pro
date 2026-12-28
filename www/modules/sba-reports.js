@@ -130,14 +130,14 @@ export async function generateLearnerSlipPdf(slip) {
     doc.autoTable({
       startY: y,
       head: [
-        [{ content: subject.subject, colSpan: 5, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
-        ['Assessment', 'Date', 'Score', 'Level', 'Result']
+        [{ content: subject.subject, colSpan: 6, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
+        ['Assessment', 'Date', 'Source', 'Score', 'Level', 'Result']
       ],
-      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', scoreText(entry), levelText(entry), entry.stateLabel]),
+      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', entry.sourceLabel || 'KNEC import', scoreText(entry), levelText(entry), entry.stateLabel]),
       theme: 'striped',
       headStyles: { fillColor: NAVY, textColor: 255, fontSize: 9 },
       styles: { fontSize: 9, cellPadding: 2.5 },
-      columnStyles: { 2: { halign: 'center' } }
+      columnStyles: { 3: { halign: 'center' } }
     });
     y = doc.lastAutoTable.finalY + 4;
     if (subject.competencies.length) {
