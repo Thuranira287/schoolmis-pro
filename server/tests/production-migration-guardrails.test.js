@@ -14,7 +14,7 @@ const reservationMigration = read('../db/migrations/20261216_admission_number_re
 test('production migration rejects global application-role table/function defaults', () => {
   assert.match(runner, /async function assertNoGlobalApplicationDefaults/);
   assert.match(runner, /d\.defaclnamespace = 0/);
-  assert.match(runner, /await assertNoGlobalApplicationDefaults\(client, config\)/);
+  assert.ok(runner.includes('await assertNoGlobalApplicationDefaults(client)'));
   assert.match(aclMigration, /Global defaults are additive/);
   assert.match(aclMigration, /d\.defaclnamespace = 0/);
 });
@@ -56,4 +56,22 @@ test('baseline defines audit_logs.user_id before its index and upgrade stays ide
   assert.ok(schema.includes('CREATE INDEX idx_audit_logs_user ON audit_logs(user_id);'));
   assert.match(auditMigration, /ADD COLUMN IF NOT EXISTS user_id UUID/);
   assert.match(auditMigration, /CREATE INDEX IF NOT EXISTS idx_audit_logs_user/);
+});
+
+test('backup-reader table-only defaults are not mistaken for the application role', () => {
+  const runbook = read('../db/PRODUCTION_MIGRATION.md');
+  assert.ok(runner.includes("HAVING bool_or(d.defaclobjtype = 'r')") && runner.includes("AND bool_or(d.defaclobjtype = 'f')"));
+  assert.match(aclMigration, /backup role.*table-only SELECT/s);
+  assert.match(runbook, /schoolmis_backup_reader/);
+});
+
+test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL hardening', () => {
+  const conflictMigration = read('../db/migrations/20261228_sync_conflict_review.sql');
+  const followupMigration = read('../db/migrations/20261229_sync_conflicts_app_grants.sql');
+  assert.ok(runner.includes("public.sync_conflicts"));
+  assert.ok(runner.includes('must have SELECT/INSERT/UPDATE, but not DELETE'));
+  for (const migration of [conflictMigration, followupMigration]) {
+    assert.ok(migration.includes('GRANT SELECT, INSERT, UPDATE ON public.sync_conflicts TO schoolmis_app'));
+    assert.ok(!migration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON public.sync_conflicts TO schoolmis_app'));
+  }
 });

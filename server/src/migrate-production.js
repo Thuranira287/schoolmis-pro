@@ -113,24 +113,26 @@ function normalizeMigrationSql(sql, filename) {
   return sql.replace(beginPattern, '').replace(commitPattern, '');
 }
 
-async function assertNoGlobalApplicationDefaults(client, config) {
+async function assertNoGlobalApplicationDefaults(client) {
   const { rows } = await client.query(
-    `SELECT DISTINCT d.defaclobjtype, acl.privilege_type
+    `SELECT DISTINCT d.defaclobjtype, acl.privilege_type,
+            CASE WHEN acl.grantee = 0 THEN 'PUBLIC'
+                 ELSE pg_get_userbyid(acl.grantee) END AS grantee_name
      FROM pg_default_acl d
      CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
      WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
        AND d.defaclnamespace = 0
        AND d.defaclobjtype IN ('r', 'f')
-       AND acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = $1)`,
-    [config.expectedApplicationRole]
+       AND acl.grantee <> 0
+       AND acl.grantee <> d.defaclrole`
   );
 
   if (rows.length) {
-    const objectTypes = [...new Set(rows.map(row =>
-      row.defaclobjtype === 'r' ? 'tables' : 'functions'
-    ))];
+    const grants = rows.map(row =>
+      `${row.grantee_name}:${row.defaclobjtype === 'r' ? 'tables' : 'functions'}:${row.privilege_type}`
+    );
     throw new Error(
-      `Unexpected global default privileges grant the application role access to future ${objectTypes.join(' and ')}. Remove those global defaults and use the documented public-schema defaults only.`
+      `Unexpected global default table/function privileges exist for non-owner roles: ${grants.join(', ')}. Remove global grants and use documented schema-scoped defaults only.`
     );
   }
 }
@@ -186,26 +188,27 @@ async function assertApplicationRole(client, config, aclMigrationPending) {
   if (!aclMigrationPending) return;
 
   const defaults = await client.query(
-    `SELECT
-       array_agg(DISTINCT recipient.rolname ORDER BY recipient.rolname) AS app_roles,
-       bool_or(d.defaclobjtype = 'r') AS has_table_defaults,
-       bool_or(d.defaclobjtype = 'f') AS has_function_defaults
-     FROM pg_default_acl d
-     CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
-     JOIN pg_roles recipient ON recipient.oid = acl.grantee
-     WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-       AND d.defaclnamespace = 'public'::regnamespace
-       AND d.defaclobjtype IN ('r', 'f')
-       AND acl.grantee <> 0
-       AND acl.grantee <> d.defaclrole`
+    `SELECT array_agg(role_name ORDER BY role_name) AS app_roles
+     FROM (
+       SELECT recipient.rolname AS role_name
+       FROM pg_default_acl d
+       CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+       JOIN pg_roles recipient ON recipient.oid = acl.grantee
+       WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+         AND d.defaclnamespace = 'public'::regnamespace
+         AND d.defaclobjtype IN ('r', 'f')
+         AND acl.grantee <> 0
+         AND acl.grantee <> d.defaclrole
+       GROUP BY recipient.rolname
+       HAVING bool_or(d.defaclobjtype = 'r')
+          AND bool_or(d.defaclobjtype = 'f')
+     ) AS configured_application_roles`
   );
 
   const appRoles = defaults.rows[0]?.app_roles || [];
   if (
     appRoles.length !== 1 ||
-    appRoles[0] !== config.expectedApplicationRole ||
-    !defaults.rows[0].has_table_defaults ||
-    !defaults.rows[0].has_function_defaults
+    appRoles[0] !== config.expectedApplicationRole
   ) {
     throw new Error(
       'Before the ACL-hardening migration, configure default privileges for exactly the expected application role on public tables and functions. See server/db/PRODUCTION_MIGRATION.md.'
@@ -321,7 +324,7 @@ async function migrateProduction() {
       !appliedVersions.includes(ACL_HARDENING_VERSION);
 
     await assertApplicationRole(client, config, aclMigrationPending);
-    await assertNoGlobalApplicationDefaults(client, config);
+    await assertNoGlobalApplicationDefaults(client);
 
     const { rows: schoolsRows } = await client.query(
       "SELECT to_regclass('public.schools') AS schools"
@@ -437,7 +440,8 @@ async function migrateProduction() {
          AND c.relkind IN ('r', 'p')
          AND c.relname NOT IN (
            'schema_migrations',
-           'admission_number_reservations'
+           'admission_number_reservations',
+           'sync_conflicts'
          )`,
       [config.expectedApplicationRole]
     );
@@ -448,6 +452,26 @@ async function migrateProduction() {
     if (missingAccess.length) {
       throw new Error(
         `Application role is missing required CRUD privileges on: ${missingAccess.map(row => row.table_name).join(', ')}.`
+      );
+    }
+
+    const conflictAccess = await client.query(
+      `SELECT
+         has_table_privilege($1, 'public.sync_conflicts', 'SELECT') AS can_select,
+         has_table_privilege($1, 'public.sync_conflicts', 'INSERT') AS can_insert,
+         has_table_privilege($1, 'public.sync_conflicts', 'UPDATE') AS can_update,
+         has_table_privilege($1, 'public.sync_conflicts', 'DELETE') AS can_delete`,
+      [config.expectedApplicationRole]
+    );
+    const conflictPrivileges = conflictAccess.rows[0];
+    if (
+      !conflictPrivileges.can_select ||
+      !conflictPrivileges.can_insert ||
+      !conflictPrivileges.can_update ||
+      conflictPrivileges.can_delete
+    ) {
+      throw new Error(
+        'Application role must have SELECT/INSERT/UPDATE, but not DELETE, on public.sync_conflicts.'
       );
     }
 
