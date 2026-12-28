@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
 
@@ -27,6 +27,11 @@ import { closePool } from './db.js';
 dotenv.config();
 
 const app = express();
+
+// Render terminates TLS and forwards requests through one trusted proxy hop.
+// Trust exactly that hop so req.ip is derived from the forwarded client IP,
+// without trusting arbitrary client-supplied X-Forwarded-* values.
+app.set('trust proxy', 1);
 
 app.use(helmet());
 const allowedOrigins = new Set(
