@@ -95,6 +95,7 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
 
 
   test('school-recorded assessments use separate provenance and the actual grade/stream register', async () => {
+    await activateTestSchool('SCH-SBA-B');
     await createStudent(adminB, { admNo: 'ADM-B-REC-002', knecNumber: 'SBB-002', firstName: 'Irene', lastName: 'Muli', grade: 8, class: '8 East' });
     await createStudent(adminB, { admNo: 'ADM-B-REC-003', knecNumber: 'SBB-003', firstName: 'John', lastName: 'Kamau', grade: 8, class: '8 East' });
     await createStudent(adminB, { admNo: 'ADM-B-REC-004', knecNumber: 'SBB-004', firstName: 'Lydia', lastName: 'Auma', grade: 7, class: '7 West' });
@@ -114,14 +115,17 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     assert.equal(rows.find(row => row.studentId === roster[0].id).percentage, 36);
     assert.equal(rows.find(row => row.studentId === roster[1].id).state, 'missing');
     assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
+    await activateTestSchool('SCH-SBA-A');
   });
 
   test('school-recorded results reject learners outside the selected register and invalid scores', async () => {
+    await activateTestSchool('SCH-SBA-B');
     const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'English written task', code: 'SCH-REC-2', type: 'Written', source: 'School record', sourceKind: 'school_recorded' });
     const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
     const outside = (await listStudents(adminB, { pageSize: 500 })).results.find(student => student.grade === 7);
     await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: outside.id, score: '10' }]), /not in this assessment/);
     await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: roster[0].id, score: '51' }]), /between 0 and 50/);
+    await activateTestSchool('SCH-SBA-A');
   });
 
   test('an assessment code cannot be reused within the school, in any letter case', async () => {
@@ -192,8 +196,10 @@ describe('modules/sba.js — importing a KNEC export', () => {
   });
 
   test('school-recorded assessments cannot receive official KNEC imports', async () => {
+    await activateTestSchool('SCH-SBA-B');
     const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, code: 'SCHOOL-ONLY-1', source: 'School record', sourceKind: 'school_recorded' });
     await assert.rejects(() => previewImport(adminB, importInput(schoolAssessment.id, text)), /not an official KNEC import/i);
+    await activateTestSchool('SCH-SBA-A');
   });
 
   test('a principal cannot import results', async () => {
