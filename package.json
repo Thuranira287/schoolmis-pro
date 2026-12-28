@@ -44,7 +44,7 @@
       "www/**/*",
       {
         "from": "electron",
-        "to": "electron",
+        "to": ".",
         "filter": [
           "**/*"
         ]
@@ -76,7 +76,7 @@
     },
     "asar": true,
     "extraMetadata": {
-      "main": "electron/main.js"
+      "main": "main.js"
     }
   },
   "main": "electron/main.js"
