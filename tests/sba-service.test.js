@@ -492,6 +492,20 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     assert.match(slip.reportId, /^SBA-2026-TERM3-SBA-001-/);
   });
 
+  test('a learner with grade and stream stored separately still receives the matching SBA slip rows', async () => {
+    const amina = students.find(item => item.knecNumber === 'SBA-001');
+    const original = { ...amina };
+    await dbPut('students', { ...amina, grade: 8, class: 'East' });
+    try {
+      const slip = await buildLearnerSlipFor(admin, { studentId: amina.id, academicYear: '2026', term: 'Term 3' });
+      assert.equal(slip.learner.knecNumber, 'SBA-001');
+      assert.ok(slip.subjects?.length || slip.assessments?.length || slip.results?.length || JSON.stringify(slip).includes('Mathematics'));
+      assert.ok(!JSON.stringify(slip).includes('Brian Otieno'));
+    } finally {
+      await dbPut('students', original);
+    }
+  });
+
   test('a slip does not include guardian contact details', async () => {
     const amina = students.find(item => item.knecNumber === 'SBA-001');
     const slip = await buildLearnerSlipFor(admin, { studentId: amina.id, academicYear: '2026', term: 'Term 3' });

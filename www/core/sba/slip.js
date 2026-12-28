@@ -1,6 +1,19 @@
 import { toCsv } from '../csv.js';
 import { stateLabel } from './interpretation.js';
 
+const normalizeClassLabel = value => String(value ?? '').trim().replace(/\\s+/g, ' ').toLowerCase();
+
+function learnerClassLabels(learner) {
+  const stream = String(learner.class || learner.stream || '').trim();
+  const grade = learner.grade == null ? '' : String(learner.grade).trim();
+  return new Set([
+    stream,
+    grade && stream ? `${grade} ${stream}` : '',
+    grade && stream ? `Grade ${grade} - ${stream}` : '',
+    grade && stream ? `Grade ${grade} ${stream}` : ''
+  ].filter(Boolean).map(normalizeClassLabel));
+}
+
 export const PROVENANCE_NOTE = 'Levels marked "from the export" come from the authorized KNEC export. Levels marked "school band" come from this school\'s own band table. Percentages are calculated from the raw score and the maximum score. Missing results are not zero.';
 
 const LEVEL_SOURCE_TEXT = {
@@ -21,7 +34,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
   const inTerm = assessments.filter(item =>
     (!academicYear || item.academicYear === academicYear) &&
     (!term || item.term === term) &&
-    (!item.classLabel || item.classLabel === learner.class)
+    (!item.classLabel || learnerClassLabels(learner).has(normalizeClassLabel(item.classLabel)))
   );
   const assessmentIds = new Set(inTerm.map(item => item.id));
   const termRows = ownRows.filter(row => assessmentIds.has(row.assessmentId));
