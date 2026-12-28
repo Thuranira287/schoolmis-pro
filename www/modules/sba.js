@@ -15,9 +15,10 @@ import { buildLearnerSlip, resultsCsv } from '../core/sba/slip.js';
 import { requireActiveSubscription } from '../core/licence.js';
 import { assertClientFeature } from '../core/plan-features.js';
 
-export const ASSESSMENT_TYPES = ['Test', 'Exam', 'Assignment', 'Project', 'Observation', 'Other'];
+export const ASSESSMENT_TYPES = ['Test', 'Exam', 'Assignment', 'Written', 'Practical', 'Project', 'Observation', 'Other'];
 export const ASSESSMENT_SOURCES = ['KNEC portal export', 'School record', 'Manual entry'];
-export const ASSESSMENT_STATUSES = ['draft', 'imported', 'reviewed', 'finalized'];
+export const ASSESSMENT_SOURCE_KINDS = ['knec_import', 'school_recorded', 'manual_entry'];
+export const ASSESSMENT_STATUSES = ['draft', 'imported', 'recorded', 'reviewed', 'finalized'];
 const MAX_ISSUES_STORED = 5000;
 
 const normalize = text => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -111,6 +112,7 @@ export function normalizeAssessmentInput(input) {
     code: text(input.code, 40, 'Assessment code'),
     type: choice(input.type, ASSESSMENT_TYPES, 'Type'),
     source: choice(input.source, ASSESSMENT_SOURCES, 'Source'),
+    sourceKind: choice(input.sourceKind || (input.source === 'School record' ? 'school_recorded' : input.source === 'Manual entry' ? 'manual_entry' : 'knec_import'), ASSESSMENT_SOURCE_KINDS, 'Source provenance'),
     academicYear,
     term: text(input.term, 40, 'Term'),
     assessmentDate: assessmentDate || null,
@@ -146,6 +148,79 @@ export async function createAssessment(user, input, { schoolId: requested } = {}
   });
   await writeAuditLog(user.id, 'sba_assessment_created', { schoolId, assessmentId: saved.id, code: saved.code });
   return saved;
+}
+
+
+export async function listSchoolAssessmentRoster(user, assessmentId, { schoolId: requested } = {}) {
+  await requirePermission(user, 'sba', 'view');
+  const schoolId = schoolIdFor(user, requested);
+  const assessment = await assessmentFor(user, assessmentId, schoolId);
+  if (assessment.sourceKind !== 'school_recorded') throw new Error('Only school-recorded assessments use the school register recording workflow.');
+  const students = (await listStudents(user, { schoolId, pageSize: Number.MAX_SAFE_INTEGER })).results;
+  return students.filter(student => normalize(classLabel(student)) === normalize(assessment.classLabel) || normalize(student.class) === normalize(assessment.classLabel))
+    .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`))
+    .map(student => ({ id: student.id, admNo: student.admNo || '', knecNumber: student.knecNumber || '', firstName: student.firstName, lastName: student.lastName, classLabel: classLabel(student) || student.class || '' }));
+}
+
+export async function recordSchoolAssessmentResults(user, assessmentId, entries, { schoolId: requested } = {}) {
+  await requirePermission(user, 'sba', 'edit');
+  const schoolId = schoolIdFor(user, requested);
+  const assessment = await assessmentFor(user, assessmentId, schoolId, { write: true });
+  if (assessment.sourceKind !== 'school_recorded') throw new Error('This assessment is not designated for school-recorded results.');
+  if (assessment.status === 'finalized') throw new Error('This assessment is finalized and cannot be changed.');
+  if (!Array.isArray(entries) || !entries.length) throw new Error('Select at least one learner result to save.');
+  const roster = await listSchoolAssessmentRoster(user, assessmentId, { schoolId });
+  const allowed = new Set(roster.map(student => student.id));
+  const seen = new Set(), now = nowIso(), writes = [];
+  for (const item of entries) {
+    const studentId = String(item.studentId || '');
+    if (!allowed.has(studentId)) throw new Error('A selected learner is not in this assessment’s school register.');
+    if (seen.has(studentId)) throw new Error('A learner can appear only once in a single save.');
+    seen.add(studentId);
+    const scoreText = item.score == null ? '' : String(item.score).trim();
+    const levelText = String(item.level || '').trim();
+    let state = 'missing', rawScore = null, percentage = null;
+    if (assessment.scoringMethod === 'levels') { if (levelText) state = 'assessed'; }
+    else if (scoreText !== '') {
+      rawScore = Number(scoreText);
+      if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > assessment.maxScore) throw new Error(`Each score must be between 0 and ${assessment.maxScore}.`);
+      state = 'assessed'; percentage = rawScore / assessment.maxScore * 100;
+    }
+    if (levelText.length > 80) throw new Error('Level/evidence must be 80 characters or fewer.');
+    const remarks = String(item.remarks || '').trim();
+    if (remarks.length > 500) throw new Error('Remarks must be 500 characters or fewer.');
+    writes.push({
+      id: `${assessment.id}::${studentId}::_overall`, schoolId, assessmentId, studentId,
+      competencyKey: '_overall', competency: '', state, rawScore, rawScoreText: scoreText,
+      rawStatusText: '', maxScore: assessment.maxScore, percentage, percentageReason: null,
+      levelCode: null, levelLabel: levelText || null, levelProvenance: levelText ? 'school_recorded' : null,
+      rawLevelText: levelText, remarks, sourceKind: 'school_recorded', reviewState: 'recorded',
+      batchId: null, sourceRow: null, revision: 1, updatedAt: now, recordedBy: user.id, recordedAt: now
+    });
+  }
+  const oldRows = await dbQueryByIndex('sba_results', 'assessmentId', assessmentId);
+  const oldById = new Map(oldRows.map(row => [row.id, row])), revisions = [];
+  for (const row of writes) {
+    const previous = oldById.get(row.id);
+    if (previous?.sourceKind && previous.sourceKind !== 'school_recorded') throw new Error('An official imported KNEC result cannot be overwritten by a school-recorded assessment.');
+    if (previous) {
+      row.revision = (previous.revision || 1) + 1;
+      revisions.push(buildRevision(previous, row, { actorId: user.id, now, batchId: null, reason: 'School-recorded assessment updated' }));
+    }
+  }
+  const nextAssessment = { ...assessment, status: 'recorded', updatedAt: now, updatedBy: user.id };
+  await dbTransaction(['sba_assessments', 'sba_results', 'sba_result_revisions', 'audit_logs'], 'readwrite', (tx, done, fail) => {
+    const store = tx.objectStore('sba_assessments'), current = store.get(assessmentId);
+    current.onsuccess = () => {
+      if (!current.result || current.result.status !== assessment.status) return fail(new Error('This assessment changed while you were recording results. Refresh and try again.'));
+      store.put(nextAssessment);
+      const results = tx.objectStore('sba_results'); for (const row of writes) results.put(row);
+      const revisionStore = tx.objectStore('sba_result_revisions'); for (const revision of revisions) revisionStore.put({ id: generateId(), ...revision });
+      tx.objectStore('audit_logs').put(entry(user.id, 'sba_school_results_recorded', { schoolId, assessmentId, count: writes.length, learnerIds: writes.map(row => row.studentId) }));
+      done({ saved: writes.length, updated: revisions.length, status: 'recorded' });
+    };
+  });
+  return { saved: writes.length, updated: revisions.length, status: 'recorded' };
 }
 
 export async function listAssessments(user, { schoolId: requested } = {}) {
@@ -222,7 +297,7 @@ export async function markAssessmentReviewed(user, id, { schoolId: requested } =
   await requirePermission(user, 'sba', 'edit');
   const schoolId = schoolIdFor(user, requested);
   return transitionAssessment(user, schoolId, id, {
-    allowedFrom: ['imported'], to: 'reviewed', resultState: 'reviewed', action: 'sba_assessment_reviewed'
+    allowedFrom: ['imported', 'recorded'], to: 'reviewed', resultState: 'reviewed', action: 'sba_assessment_reviewed'
   });
 }
 
@@ -273,6 +348,7 @@ async function importContext(user, input, requested) {
   await requirePermission(user, 'sba', 'import');
   const schoolId = schoolIdFor(user, requested || input.schoolId);
   const assessment = await assessmentFor(user, input.assessmentId, schoolId, { write: true });
+  if (assessment.sourceKind === 'school_recorded') throw new Error('This assessment is school-recorded. Use the school register recording workflow; KNEC imports are kept separate.');
   if (assessment.status === 'finalized') throw new Error('This assessment is finalized. Reopen it before importing.');
   const config = await schoolConfigFor(user, schoolId);
   const limits = { ...DEFAULT_LIMITS, ...(config.sbaLimits || {}) };
@@ -620,6 +696,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
           subject: assessment.subject,
           academicYear: assessment.academicYear,
           term: assessment.term,
+          sourceKind: row.sourceKind || assessment.sourceKind || 'knec_import',
           state: row.state,
           reviewState: row.reviewState,
           rawScore: row.rawScore,
@@ -664,6 +741,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
         subject: assessment.subject,
         academicYear: assessment.academicYear,
         term: assessment.term,
+        sourceKind: row.sourceKind || assessment.sourceKind || 'knec_import',
         state: row.state,
         reviewState: row.reviewState,
         rawScore: row.rawScore,
