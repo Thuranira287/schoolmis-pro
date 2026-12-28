@@ -230,6 +230,7 @@ describe('modules/sba.js — importing a KNEC export', () => {
     assert.equal(results.length, 3);
     const amina = results.find(row => row.knecNumber === 'SBA-001');
     assert.equal(amina.rawScore, 45);
+    assert.equal(amina.sourceKind, 'knec_import');
     assert.equal(amina.percentage, 90);
     assert.equal(amina.sourceRow, 2);
     assert.equal(amina.batchId, committed.batchId);
