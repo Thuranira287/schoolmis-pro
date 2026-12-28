@@ -463,6 +463,19 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     assert.match(csv, /SBA-001/);
   });
 
+  test('class-teacher export authorization matches grade and stream when stored separately', async () => {
+    const learner = students.find(item => item.knecNumber === 'SBA-001');
+    const original = { ...learner };
+    await dbPut('students', { ...learner, grade: 8, class: 'East' });
+    try {
+      const csv = await exportResultsCsv(teacher, {});
+      assert.match(csv, /SBA-001/);
+      assert.doesNotMatch(csv, /SBA-010/);
+    } finally {
+      await dbPut('students', original);
+    }
+  });
+
   test('an accountant cannot export SBA results', async () => {
     await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to view sba/);
   });
