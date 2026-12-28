@@ -97,6 +97,7 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
   test('school-recorded assessments use separate provenance and the actual grade/stream register', async () => {
     await createStudent(adminB, { admNo: 'ADM-B-REC-002', knecNumber: 'SBB-002', firstName: 'Irene', lastName: 'Muli', grade: 8, class: '8 East' });
     await createStudent(adminB, { admNo: 'ADM-B-REC-003', knecNumber: 'SBB-003', firstName: 'John', lastName: 'Kamau', grade: 8, class: '8 East' });
+    await createStudent(adminB, { admNo: 'ADM-B-REC-004', knecNumber: 'SBB-004', firstName: 'Lydia', lastName: 'Auma', grade: 7, class: '7 West' });
     const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'Science practical evidence', code: 'SCH-REC-1', type: 'Practical', source: 'School record', sourceKind: 'school_recorded' });
     assert.equal(schoolAssessment.sourceKind, 'school_recorded');
     const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
