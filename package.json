@@ -38,7 +38,8 @@
     "productName": "School MIS Pro",
     "directories": {
       "output": "dist-electron",
-      "buildResources": "www/icons"
+      "buildResources": "www/icons",
+      "app": "."
     },
     "win": {
       "target": [
