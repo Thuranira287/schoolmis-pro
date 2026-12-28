@@ -3,6 +3,7 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetTestEnvironment } from './setup.js';
 import { dbPut } from '../www/core/db.js';
+import { listStudents } from '../www/modules/students.js';
 import {
   canDownloadReports,
   canDownloadReportForStudent,
@@ -52,6 +53,13 @@ describe('Explicit class-teacher report-card assignments', () => {
     assert.deepEqual(await getAssignedClassTeacherStreams(legacyTeacher), ['Grade 9 North']);
     assert.equal(await canDownloadReportForStudent(legacyTeacher, north), true);
     assert.equal(await canDownloadReportForStudent(legacyTeacher, east), false);
+  });
+
+  test('report-card student listing uses the explicit class-teacher assignment', async () => {
+    await dbPut('students', east);
+    await dbPut('students', west);
+    const result = await listStudents(eastTeacher, { pageSize: 50, reportCardScope: true });
+    assert.deepEqual(result.results.map(row => row.id), ['student-east']);
   });
 
   test('grade and stream are both enforced for explicit assignments', async () => {
