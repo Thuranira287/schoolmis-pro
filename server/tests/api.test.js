@@ -1312,6 +1312,11 @@ describe('School MIS Pro API — end-to-end', () => {
       resetTargetId = createdTarget.body.id;
     }
 
+    const targetLoginBeforeReset = await request(app)
+      .post('/auth/login')
+      .send({ email: resetTargetEmail, password: 'Passw0rd1', schoolId: SCHOOL_B });
+    assert.equal(targetLoginBeforeReset.status, 200, JSON.stringify(targetLoginBeforeReset.body));
+
     const reset = await request(app)
       .post('/auth/reset-password')
       .set('Authorization', `Bearer ${tokenBeforeAdminReset}`)
@@ -1322,10 +1327,15 @@ describe('School MIS Pro API — end-to-end', () => {
       });
     assert.equal(reset.status, 200, JSON.stringify(reset.body));
 
-    const revokedAfterAdminReset = await request(app)
+    const revokedTargetSession = await request(app)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${targetLoginBeforeReset.body.token}`);
+    assert.equal(revokedTargetSession.status, 401);
+
+    const adminSessionRemainsValid = await request(app)
       .get('/users/me')
       .set('Authorization', `Bearer ${tokenBeforeAdminReset}`);
-    assert.equal(revokedAfterAdminReset.status, 401);
+    assert.equal(adminSessionRemainsValid.status, 200);
 
     const finalLogin = await request(app)
       .post('/auth/login')
