@@ -79,6 +79,7 @@ function drawFooters(doc, reportId) {
 
 function scoreText(entry) {
   if (entry.state !== 'assessed') return '—';
+  if (entry.rawScore === null || entry.rawScore === undefined) return '—';
   const score = `${entry.rawScore} / ${entry.maxScore ?? '—'}`;
   return entry.percentage === null ? score : `${score} (${entry.percentage}%)`;
 }
