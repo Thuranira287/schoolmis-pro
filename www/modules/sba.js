@@ -2,7 +2,7 @@ import { dbGet, dbPut, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransactio
 import { requirePermission } from '../core/rbac.js';
 import { writeAuditLog } from '../core/audit.js';
 import { assertSameSchool } from '../core/tenant.js';
-import { canDownloadReportForStudent } from '../core/class-teacher.js';
+import { canDownloadReportForStudent, teacherCoversReportStudent } from '../core/class-teacher.js';
 import { classLabel } from '../core/curriculum.js';
 import { verifyPassword } from '../core/auth.js';
 import { listStudents } from './students.js';
@@ -13,7 +13,6 @@ import { mappingProblems, profileFromMapping } from '../core/sba/mapping.js';
 import { joinResults, filterAssessments, filterStudents, buildPairs, summarizePairs, subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList } from '../core/sba/analytics.js';
 import { buildLearnerSlip, resultsCsv } from '../core/sba/slip.js';
 import { requireActiveSubscription } from '../core/licence.js';
-import { parseGradeStream } from '../core/class-teacher.js';
 import { assertClientFeature } from '../core/plan-features.js';
 
 export const ASSESSMENT_TYPES = ['Test', 'Exam', 'Assignment', 'Project', 'Observation', 'Other'];
@@ -697,16 +696,11 @@ function managementCanDownload(user) {
 }
 
 async function isDesignatedClassTeacher(user, learner, schoolId) {
-  if (user?.role !== 'teacher') return false;
-  const teachers = await dbGetAllForSchool('teachers', schoolId);
-  const profile = teachers.find(item => normalize(item.email) === normalize(user.email));
-  const assigned = profile?.classTeacherClasses || profile?.classTeacherOf || [];
-  if (!Array.isArray(assigned) || !assigned.length) return false;
-  const target = parseGradeStream(learner.class);
-  return assigned.some(label => {
-    const candidate = parseGradeStream(label);
-    return candidate.grade === target.grade && candidate.stream === target.stream;
-  });
+  if (user?.role !== 'teacher' || user.schoolId !== schoolId) return false;
+  // Use the same grade+stream matcher as individual report-card authorization.
+  // Learner records may store grade and stream separately (grade: 8, class: "East"),
+  // while an assignment is stored as "8 East".
+  return teacherCoversReportStudent(user, learner);
 }
 
 async function requireBulkDownload(user, schoolId, learners) {
