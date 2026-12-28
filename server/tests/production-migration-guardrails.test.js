@@ -64,3 +64,14 @@ test('backup-reader table-only defaults are not mistaken for the application rol
   assert.match(aclMigration, /backup role.*table-only SELECT/s);
   assert.match(runbook, /schoolmis_backup_reader/);
 });
+
+test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL hardening', () => {
+  const conflictMigration = read('../db/migrations/20261228_sync_conflict_review.sql');
+  const followupMigration = read('../db/migrations/20261229_sync_conflicts_app_grants.sql');
+  assert.match(runner, /public\\.sync_conflicts/);
+  assert.match(runner, /must have SELECT\\/INSERT\\/UPDATE, but not DELETE/);
+  for (const migration of [conflictMigration, followupMigration]) {
+    assert.match(migration, /GRANT SELECT, INSERT, UPDATE ON public\\.sync_conflicts TO schoolmis_app/);
+    assert.doesNotMatch(migration, /GRANT .*DELETE .*public\\.sync_conflicts TO schoolmis_app/);
+  }
+});
