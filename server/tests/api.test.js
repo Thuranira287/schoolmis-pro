@@ -1304,7 +1304,9 @@ describe('School MIS Pro API — end-to-end', () => {
         assert.equal(created.status, 201, JSON.stringify(created.body));
       }
 
-      const login = await request(app).post('/auth/login').send({
+      const login = await request(app).post('/auth/login')
+        .set('X-Forwarded-For', `192.0.2.${fixtures.indexOf(fixture) + 10}`)
+        .send({
         email: fixture.email,
         password: 'Passw0rd1',
         schoolId: SCHOOL_B
@@ -1356,6 +1358,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const loginAfterSelfChange = await request(app)
       .post('/auth/login')
+      .set('X-Forwarded-For', '192.0.2.20')
       .send({ email: 'adminb@api.test', password: 'Passw0rd2', schoolId: SCHOOL_B });
     assert.equal(loginAfterSelfChange.status, 200, JSON.stringify(loginAfterSelfChange.body));
     const tokenBeforeAdminReset = loginAfterSelfChange.body.token;
@@ -1376,6 +1379,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const targetLoginBeforeReset = await request(app)
       .post('/auth/login')
+      .set('X-Forwarded-For', '192.0.2.21')
       .send({ email: resetTargetEmail, password: 'Passw0rd1', schoolId: SCHOOL_B });
     assert.equal(targetLoginBeforeReset.status, 200, JSON.stringify(targetLoginBeforeReset.body));
 
@@ -1401,6 +1405,7 @@ describe('School MIS Pro API — end-to-end', () => {
 
     const finalLogin = await request(app)
       .post('/auth/login')
+      .set('X-Forwarded-For', '192.0.2.22')
       .send({ email: resetTargetEmail, password: 'Passw0rd3', schoolId: SCHOOL_B });
     assert.equal(finalLogin.status, 200, JSON.stringify(finalLogin.body));
     assert.ok(finalLogin.body.token);
