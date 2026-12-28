@@ -14,7 +14,7 @@ const reservationMigration = read('../db/migrations/20261216_admission_number_re
 test('production migration rejects global application-role table/function defaults', () => {
   assert.match(runner, /async function assertNoGlobalApplicationDefaults/);
   assert.match(runner, /d\.defaclnamespace = 0/);
-  assert.match(runner, /await assertNoGlobalApplicationDefaults\\(client\\)/);
+  assert.ok(runner.includes('await assertNoGlobalApplicationDefaults(client)'));
   assert.match(aclMigration, /Global defaults are additive/);
   assert.match(aclMigration, /d\.defaclnamespace = 0/);
 });
