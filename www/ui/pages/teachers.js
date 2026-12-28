@@ -119,7 +119,8 @@ export async function renderTeachersPage(user) {
         await updateTeacher(user, teacher.id, {
           firstName: fd.get('firstName'), lastName: fd.get('lastName'), email: fd.get('email'),
           subjects: parseList(fd.get('subjects')),
-          classesTaught: wantCT ? classesTaught : []
+          classesTaught: wantCT ? classesTaught : [],
+          classTeacherClasses: parseList(fd.get('classTeacherClasses'))
         });
         showToast('Teacher updated', 'success');
         overlay.remove();
