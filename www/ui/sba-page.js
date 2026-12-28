@@ -26,6 +26,7 @@ function scoringText(item) {
 function sourceText(provenance) {
   if (provenance === 'imported') return 'from the export';
   if (provenance === 'configured') return 'school band';
+  if (provenance === 'school_recorded') return 'school-recorded evidence';
   return '';
 }
 
@@ -233,7 +234,7 @@ function assessmentForm(ctx, existing) {
     field('Subject or learning area', controls.subject),
     field('Scoring', controls.scoringMethod),
     field('Maximum score', controls.maxScore, 'Not needed for performance-level-only assessments.'),
-    field('Performance levels (optional)', controls.levels, 'One band per line: code | label | lowest percentage. The school sets these. No official bands are preloaded.'),
+    field('Performance levels (optional)', controls.levels, 'Used only for school-recorded assessments. Never applied to official KNEC imports; imported KNEC levels are preserved as supplied.'),
     el('div', { class: 'sba-actions' }, save, button('Cancel', () => form.remove(), { quiet: true })));
 
   form.onsubmit = async (event) => {
