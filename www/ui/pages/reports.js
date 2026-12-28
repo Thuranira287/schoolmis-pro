@@ -1,4 +1,4 @@
-import { listStudents } from '../../modules/students.js';
+import { listStudents, getStudent } from '../../modules/students.js';
 import { getMarksForStudent } from '../../modules/marks.js';
 import { getAttendanceForStudent } from '../../modules/attendance.js';
 import { getPaymentsForStudent } from '../../modules/payments.js';
@@ -26,19 +26,13 @@ export async function renderReportsPage(user) {
     page.innerHTML = '<h2>My Report</h2><p class="hint">Preview or download your own report card only.</p>';
     let student = null;
     try {
-      const { listStudents } = await import('../../modules/students.js');
-      const { results } = await listStudents(user, { pageSize: 5 });
-      student = results[0] || null;
-      if (!student && user.studentId) {
-        const { getStudent } = await import('../../modules/students.js');
-        student = await getStudent(user, user.studentId);
+      if (!user.studentId) throw new Error('Your login is not linked to a learner record. Contact your school administrator.');
+      student = await getStudent(user, user.studentId);
+      if (!student || student.id !== user.studentId) {
+        throw new Error('Your linked learner record could not be verified.');
       }
     } catch (err) {
       page.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: err.message }));
-      return page;
-    }
-    if (!student) {
-      page.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No learner record linked to this account.' }));
       return page;
     }
     const info = document.createElement('p');
