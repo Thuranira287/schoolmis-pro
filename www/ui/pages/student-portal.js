@@ -3,6 +3,9 @@ import { getPaymentsForStudent } from '../../modules/payments.js';
 import { getMarksForStudent } from '../../modules/marks.js';
 import { getAttendanceForStudent } from '../../modules/attendance.js';
 import { generateReportCardPDF } from '../../modules/reports.js';
+import { generateLearnerSlipPdf } from '../../modules/sba-reports.js';
+import { listMySbaResults, buildLearnerSlipFor } from '../../modules/sba.js';
+import { stateLabel } from '../../core/sba/interpretation.js';
 import { getSchoolConfig } from '../../modules/settings.js';
 import { feeFieldsForReport } from '../../modules/report-fees.js';
 import { positionInClass } from '../../modules/analytics.js';
@@ -212,5 +215,53 @@ export async function renderStudentPortalPage(user) {
     } catch (err) { showToast(err.message, 'danger'); }
   };
   page.appendChild(termForm);
+
+  const sbaSection = document.createElement('section');
+  sbaSection.className = 'card';
+  sbaSection.innerHTML = '<h3>My SBA results</h3><p class="hint">Only finalized results linked to your own learner account are shown here.</p>';
+  try {
+    const sbaRows = await listMySbaResults(user);
+    if (sbaRows.length) {
+      sbaSection.appendChild(renderTable([
+        { key: 'assessmentTitle', label: 'Assessment' },
+        { key: 'subject', label: 'Subject' },
+        { key: 'term', label: 'Term' },
+        { label: 'Result', render: row => stateLabel(row.state) },
+        { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore} / ${row.maxScore ?? '—'}` : '—' },
+        { label: 'Percent', render: row => row.percentage == null ? '—' : `${Math.round(row.percentage * 10) / 10}%` },
+        { key: 'levelLabel', label: 'Level' }
+      ], sbaRows));
+      const periods = [...new Map(sbaRows.map(row => [`${row.academicYear}|${row.term}`, { academicYear: row.academicYear, term: row.term }])).values()];
+      for (const period of periods) {
+        const download = document.createElement('button');
+        download.type = 'button';
+        download.textContent = `Download SBA results slip — ${period.academicYear} ${period.term}`;
+        download.onclick = async () => {
+          try {
+            const slip = await buildLearnerSlipFor(user, {
+              schoolId: user.schoolId,
+              studentId: student.id,
+              academicYear: period.academicYear,
+              term: period.term
+            });
+            await generateLearnerSlipPdf(slip);
+            showToast('Your SBA results slip downloaded', 'success');
+          } catch (error) { showToast(error.message, 'danger'); }
+        };
+        sbaSection.appendChild(download);
+      }
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No finalized SBA results are available for your learner account yet.';
+      sbaSection.appendChild(empty);
+    }
+  } catch (error) {
+    const unavailable = document.createElement('p');
+    unavailable.className = 'hint';
+    unavailable.textContent = error.message || 'SBA results could not be loaded.';
+    sbaSection.appendChild(unavailable);
+  }
+  page.appendChild(sbaSection);
   return page;
 }
