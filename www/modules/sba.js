@@ -618,7 +618,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     rawLevel: levelLabel,
     maxScore: assessment.maxScore,
     method: assessment.scoringMethod,
-    levels: assessment.performanceLevels || [],
+    levels: previous.sourceKind === 'school_recorded' ? (assessment.performanceLevels || []) : [],
     competency: previous.competency
   });
   const remarks = changes.remarks !== undefined ? String(changes.remarks).trim() : previous.remarks;
@@ -631,7 +631,9 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     percentageReason: interpreted.percentageReason,
     levelCode: interpreted.level ? interpreted.level.code : null,
     levelLabel: interpreted.level ? interpreted.level.label : null,
-    levelProvenance: interpreted.level ? interpreted.level.provenance : null,
+    levelProvenance: interpreted.level
+      ? (previous.sourceKind === 'school_recorded' && interpreted.level.provenance === 'imported' ? 'school_recorded' : interpreted.level.provenance)
+      : null,
     rawLevelText: levelLabel,
     remarks,
     reviewState: 'imported',
