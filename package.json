@@ -37,7 +37,6 @@
     "appId": "ke.school.mispro",
     "productName": "School MIS Pro",
     "directories": {
-      "app": ".",
       "output": "dist-electron",
       "buildResources": "www/icons"
     },
@@ -60,7 +59,8 @@
       ],
       "category": "Education",
       "icon": "www/icons",
-      "artifactName": "School-MIS-Pro-Linux-${arch}.${ext}"
+      "artifactName": "School-MIS-Pro-Linux-x64.${ext}",
+      "maintainer": "Almark Tech Solutions"
     },
     "nsis": {
       "oneClick": false,
@@ -68,7 +68,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
-    "asar": false
+    "asar": true
   },
   "main": "electron/main.js"
 }
