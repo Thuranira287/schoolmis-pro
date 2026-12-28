@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  statsOf, distributionOf, joinResults, buildPairs, summarizePairs, outcomeFor, expectedLearners,
+  statsOf, distributionOf, joinResults, filterAssessments, buildPairs, summarizePairs, outcomeFor, expectedLearners,
   subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList, learnerHistory,
   scaleKeyOf, MIN_SAMPLE_FOR_RANKING
 } from '../www/core/sba/analytics.js';
@@ -166,6 +166,17 @@ describe('core/sba/analytics.js — pairs, missing results and completion', () =
   test('the level distribution counts assessed results only, grouped by their level label', () => {
     const summary = summarizePairs(buildPairs({ assessments: [ASSESSMENTS[0]], students: STUDENTS, rows: fullRows() }));
     assert.deepEqual(summary.levelCounts, { 'Exceeding Expectation': 1, 'Approaching Expectation': 1 });
+  });
+
+
+  test('source filters keep official KNEC imports separate from school-recorded assessments', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' },
+      { ...ASSESSMENTS[2] }
+    ];
+    assert.deepEqual(filterAssessments(assessments, { sourceKind: 'knec_import' }).map(item => item.id), ['A1', 'A3']);
+    assert.deepEqual(filterAssessments(assessments, { sourceKind: 'school_recorded' }).map(item => item.id), ['A2']);
   });
 
   test('the scale key separates numeric scales by maximum score and treats levels-only apart', () => {
