@@ -116,7 +116,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   );
 
   const safeUser = toSafeUser(user);
-  const token = signToken({ id: user.id, email: user.email, role: user.role, schoolId: user.school_id, studentId: user.student_id || null, billingOnly });
+  const token = signToken({ id: user.id, email: user.email, role: user.role, schoolId: user.school_id, studentId: user.student_id || null, tokenVersion: Number(user.token_version || 0), billingOnly });
   res.json({ token, user: safeUser, billingOnly, subscriptionExpired: billingOnly });
 }));
 
@@ -186,7 +186,7 @@ router.post('/change-password', requireAuth, applyTenant, asyncHandler(async (re
     validatePasswordStrength(newPassword);
     const salt = generateSalt();
     const passwordHash = hashPassword(newPassword, salt);
-    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, updated_at = now() WHERE id = $3', [passwordHash, salt, user.id]);
+    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, token_version = COALESCE(token_version, 0) + 1, updated_at = now() WHERE id = $3', [passwordHash, salt, user.id]);
     await client.query('INSERT INTO audit_logs (school_id, user_id, action) VALUES ($1, $2, $3)', [user.school_id, user.id, 'password_changed']);
   });
 
@@ -225,7 +225,7 @@ router.post('/reset-password', requireAuth, applyTenant, requirePermission('user
     validatePasswordStrength(newPassword);
     const salt = generateSalt();
     const passwordHash = hashPassword(newPassword, salt);
-    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, updated_at = now() WHERE id = $3', [passwordHash, salt, target.id]);
+    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, token_version = COALESCE(token_version, 0) + 1, updated_at = now() WHERE id = $3', [passwordHash, salt, target.id]);
     await client.query('INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1, $2, $3, $4)',
       [target.school_id, req.user.id, 'password_reset_by_admin', JSON.stringify({ targetUserId, targetEmail: target.email })]);
   });
