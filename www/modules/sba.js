@@ -595,6 +595,44 @@ export async function loadAnalysis(user, { schoolId: requested, filters = {} } =
   return { schoolId, assessments, students, rows, pairs };
 }
 
+export async function listMySbaResults(user, { academicYear = '', term = '' } = {}) {
+  if (user?.role !== 'student' || !user.studentId) {
+    throw new Error('Only a linked student account can view personal SBA results.');
+  }
+  const schoolId = schoolIdFor(user);
+  const learner = await dbGet('students', user.studentId);
+  if (!learner) throw new Error('Your linked learner record could not be found.');
+  assertSameSchool(learner, user);
+  const assessments = (await dbGetAllForSchool('sba_assessments', schoolId))
+    .filter(item => normalize(item.classLabel) === normalize(learner.class))
+    .filter(item => !academicYear || item.academicYear === academicYear)
+    .filter(item => !term || normalize(item.term) === normalize(term))
+    .filter(item => item.status === 'finalized');
+  const results = [];
+  for (const assessment of assessments) {
+    const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
+    for (const row of rows) {
+      if (row.studentId === learner.id && row.reviewState === 'finalized') {
+        results.push({
+          assessmentTitle: assessment.title,
+          assessmentDate: assessment.assessmentDate,
+          subject: assessment.subject,
+          academicYear: assessment.academicYear,
+          term: assessment.term,
+          state: row.state,
+          rawScore: row.rawScore,
+          maxScore: row.maxScore ?? assessment.maxScore,
+          percentage: row.percentage,
+          levelLabel: row.levelLabel || '',
+          remarks: row.remarks || ''
+        });
+      }
+    }
+  }
+  await writeAuditLog(user.id, 'sba_student_results_viewed', { schoolId, studentId: learner.id, count: results.length });
+  return results.sort((a, b) => String(b.assessmentDate || '').localeCompare(String(a.assessmentDate || '')));
+}
+
 export function analysisSummaryFor(data) {
   return {
     overall: summarizePairs(data.pairs),
