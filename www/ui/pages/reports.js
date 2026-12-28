@@ -152,6 +152,7 @@ export async function renderReportsPage(user) {
         const selectedTerm = String(fd.get('term') || '').trim().toLowerCase();
         const termMarks = marks.filter(m => String(m.term || '').trim().toLowerCase() === selectedTerm);
         const sbaResults = await listFinalizedSbaResultsForStudent(user, studentId, { term: fd.get('term') });
+        if (!termMarks.length && !sbaResults.length) throw new Error('No finalized marks or SBA results are available for that term.');
         const presentCount = attendanceRecords.filter(a => a.status === 'present').length;
         const attendancePercent = attendanceRecords.length
           ? Math.round((presentCount / attendanceRecords.length) * 100)
@@ -301,6 +302,7 @@ export async function renderReportsPage(user) {
       const termMarks=marks.filter(m=>String(m.term||'').trim().toLowerCase()===term.toLowerCase()); 
       if (!(await canDownloadReportForStudent(user, student))) continue;
       const sbaResults = await listFinalizedSbaResultsForStudent(user, student.id, { term });
+      if (!termMarks.length && !sbaResults.length) continue;
       const fees = await feeFieldsForReport(user, student, term, config);
       await generateReportCardPDF(student,termMarks,{schoolInfo:{name:config.schoolName||config.name,address:config.address,phone:config.phone,email:config.email},term,rank:pos.rank,
         totalStudents:pos.totalStudents,

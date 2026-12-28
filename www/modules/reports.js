@@ -136,19 +136,19 @@ async function generateReportCardPDF(student, marks, options = {}) {
   }
 
   // SUMMARY
-  const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : 0;
-  const overallLevel = marks.length ? scoreToAchievementLevel(avg) : 'BE2';
-  const overallPts = marks.length ? achievementPoints(avg) : 1;
-  const overallBand = marks.length ? scoreToGrade(avg) : 'BE';
+  const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : null;
+  const overallLevel = marks.length ? scoreToAchievementLevel(avg) : null;
+  const overallPts = marks.length ? achievementPoints(avg) : null;
+  const overallBand = marks.length ? scoreToGrade(avg) : null;
   const totalPts = marks.reduce((s, m) => s + achievementPoints(m.score), 0);
 
   const summaryBody = [[
-    { content: `Overall Average: ${avg}%`, styles: { fontStyle: 'bold', fontSize: 11 } },
-    { content: `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)`, styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
+    { content: `Overall Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
+    { content: overallLevel ? `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)` : 'Overall Grade: —', styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
    ]];
   summaryBody.push([
-    { content: `Total subject points: ${totalPts}`, styles: { fontStyle: 'bold', fontSize: 9 } },
-    {content: `Mean points: ${marks.length ? (totalPts / marks.length).toFixed(1) : '0'}`, styles: { fontStyle: 'bold', fontSize: 9} }
+    { content: `Total subject points: ${marks.length ? totalPts : '—'}`, styles: { fontStyle: 'bold', fontSize: 9 } },
+    {content: `Mean points: ${marks.length ? (totalPts / marks.length).toFixed(1) : '—'}`, styles: { fontStyle: 'bold', fontSize: 9} }
   ]);
   const secondLine = [];
   if (rank && totalStudents) secondLine.push({ content: `Class Position: ${rank} of ${totalStudents}`, styles: { fontStyle: 'bold' } });
