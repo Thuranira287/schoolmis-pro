@@ -70,7 +70,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
   }, {});
   const missing = inTerm
     .filter(item => !recordedAssessmentIds.has(item.id))
-    .map(item => ({ assessmentTitle: item.title, subject: item.subject, stateLabel: stateLabel('missing') }));
+    .map(item => ({ assessmentId: item.id, assessmentTitle: item.title, subject: item.subject, sourceKind: item.sourceKind || 'knec_import', sourceLabel: (item.sourceKind || 'knec_import') === 'school_recorded' ? 'School-recorded' : 'Official KNEC import', stateLabel: stateLabel('missing') }));
 
   const competencyObservations = new Map();
   for (const row of competencyRows) {
@@ -97,7 +97,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
         entries: entries.sort((a, b) => a.assessmentTitle.localeCompare(b.assessmentTitle)),
         competencies: competencyObservations.get(subject) || []
       })),
-    missing: missing.map(item => ({ ...item, sourceLabel: inTerm.find(assessment => assessment.title === item.assessmentTitle && assessment.subject === item.subject)?.sourceKind === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' })),
+    missing,
     sourceSummary: {
       schoolRecordedRows: sourceCounts.school_recorded || 0,
       officialKnecImportRows: sourceCounts.knec_import || 0,

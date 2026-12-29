@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   statsOf, distributionOf, joinResults, filterAssessments, buildPairs, summarizePairs, outcomeFor, expectedLearners,
   subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList, learnerHistory,
-  scaleKeyOf, MIN_SAMPLE_FOR_RANKING
+  scaleKeyOf, groupPairs, MIN_SAMPLE_FOR_RANKING
 } from '../www/core/sba/analytics.js';
 import { buildLearnerSlip, resultsCsv, PROVENANCE_NOTE } from '../www/core/sba/slip.js';
 
@@ -168,6 +168,29 @@ describe('core/sba/analytics.js — pairs, missing results and completion', () =
     assert.deepEqual(summary.levelCounts, { 'Exceeding Expectation': 1, 'Approaching Expectation': 1 });
   });
 
+
+  test('joined rows and learner pairs preserve the assessment source for analysis', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: STUDENTS,
+      results: [
+        result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }),
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    assert.equal(rows.find(row => row.assessmentId === 'A1').sourceKind, 'knec_import');
+    assert.equal(rows.find(row => row.assessmentId === 'A2').sourceKind, 'school_recorded');
+    const pairs = buildPairs({ assessments, students: [STUDENTS[0]], rows });
+    assert.deepEqual(pairs.map(pair => pair.sourceKind), ['knec_import', 'school_recorded']);
+    const grouped = groupPairs(pairs, pair => pair.sourceKind);
+    assert.deepEqual(grouped.map(item => [item.key, item.expected, item.assessed]), [
+      ['knec_import', 1, 1], ['school_recorded', 1, 1]
+    ]);
+  });
 
   test('source filters keep official KNEC imports separate from school-recorded assessments', () => {
     const assessments = [
@@ -341,6 +364,31 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.equal(maths.entries.find(entry => entry.assessmentTitle === 'Math Test 2').stateLabel, 'Missing (no result recorded)');
     const english = slip.subjects.find(item => item.subject === 'English');
     assert.equal(english, undefined);
+  });
+
+  test('a learner slip separates school-recorded evidence from official KNEC imports', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: [STUDENTS[0]],
+      results: [
+        { ...result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }), sourceKind: 'knec_import' },
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    const slip = buildLearnerSlip({
+      school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1',
+      assessments, rows, generatedAt: GENERATED
+    });
+    const entries = slip.subjects.flatMap(subject => subject.entries);
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 1').sourceLabel, 'KNEC import');
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 2').sourceLabel, 'School-recorded');
+    assert.equal(slip.sourceSummary.schoolRecordedAssessments, 1);
+    assert.equal(slip.sourceSummary.officialKnecAssessments, 1);
+    assert.match(slip.provenanceNote, /not official KNEC results/);
   });
 
   test('each level on a slip says where it came from, and percentages are labelled as derived', () => {
