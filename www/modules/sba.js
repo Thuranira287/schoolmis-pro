@@ -784,7 +784,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
         subject: assessment.subject,
         academicYear: assessment.academicYear,
         term: assessment.term,
-        sourceKind: row.sourceKind || assessment.sourceKind || 'knec_import',
+        sourceKind: resultSourceKindOf(row, assessment),
         state: row.state,
         reviewState: row.reviewState,
         rawScore: row.rawScore,
