@@ -601,7 +601,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(afterImport.originalKnec.rawScore, 45);
     assert.equal(afterImport.localCorrection, null);
     const importRevision = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A'))
-      .filter(item => item.resultId === result.id && item.reason === 'Replaced by import').at(-1);
+      .find(item => item.resultId === result.id && item.reason === 'Replaced by import' && item.next?.rawScore === 42);
     assert.equal(importRevision.previous.originalKnec.rawScore, 45);
     assert.equal(importRevision.previous.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(importRevision.next.originalKnec.rawScore, 45);
