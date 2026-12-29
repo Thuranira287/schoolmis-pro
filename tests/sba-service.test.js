@@ -16,7 +16,7 @@ import {
   markAssessmentReviewed, finalizeAssessment, reopenAssessment,
   previewImport, commitImport, recordCancelledImport, listBatches, getBatch,
   correctResult, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
-  listResultsForAssessment, listFinalizedSbaResultsForStudent, batchStatusFor, saveMappingProfile, listMappingProfiles
+  listResultsForAssessment, listMySbaResults, listFinalizedSbaResultsForStudent, batchStatusFor, saveMappingProfile, listMappingProfiles
 } from '../www/modules/sba.js';
 
 const HEADERS = ['KNEC Assessment No', 'Learner Name', 'Score', 'Status', 'Subject', 'Max', 'Strand', 'Remarks'];
@@ -440,6 +440,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       sourceKind: 'school_recorded',
       type: 'Practical'
     });
+    const learnerUser = { id: adminB.id, role: 'student', schoolId: 'SCH-SBA-B', studentId: learner.id };
     try {
       await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [
         { studentId: learner.id, score: '32', remarks: 'Practical evidence recorded by school' }
@@ -448,6 +449,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
         studentId: learner.id, academicYear: '2026', term: 'Term 2'
       });
       assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
 
       const pendingCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
       assert.match(pendingCsv, /School-recorded evidence \(not KNEC-issued\)/);
@@ -462,6 +465,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       assert.ok(schoolEntry);
       assert.equal(schoolEntry.sourceLabel, 'School-recorded evidence (not KNEC-issued)');
       assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+      const visibleToLearner = await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' });
+      assert.ok(visibleToLearner.some(row => row.assessmentTitle === 'School-recorded practical evidence' && row.sourceKind === 'school_recorded'));
       await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
       await assert.rejects(
         () => previewImport(adminB, importInput(schoolAssessment.id, sheetOf(CLEAN_ROWS))),
@@ -473,6 +478,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
         studentId: learner.id, academicYear: '2026', term: 'Term 2'
       });
       assert.doesNotMatch(JSON.stringify(hiddenAfterReopen), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
       const schoolRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
       await correctResult(adminB, schoolRow.id, { rawScore: 31 }, 'Corrected after source recheck');
       assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
@@ -486,6 +493,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       });
       assert.ok(reFinalizedSlip.subjects.flatMap(subject => subject.entries)
         .some(item => item.assessmentTitle === 'School-recorded practical evidence'));
+      assert.ok((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'));
     } finally {
       await activateTestSchool('SCH-SBA-A');
     }
