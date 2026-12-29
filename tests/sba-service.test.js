@@ -279,6 +279,11 @@ describe('modules/sba.js — importing a KNEC export', () => {
     assert.equal(amina.sourceKind, 'knec_import');
     assert.equal(amina.percentage, 90);
     assert.equal(amina.sourceRow, 2);
+    assert.equal(amina.originalKnec.rawScore, 45);
+    assert.equal(amina.originalKnec.rawScoreText, '45');
+    assert.equal(amina.originalKnec.maxScore, 50);
+    assert.equal(amina.originalKnec.sourceRow, 2);
+    assert.ok(amina.originalKnec.importedAt);
     assert.equal(amina.batchId, committed.batchId);
   });
 
@@ -586,6 +591,18 @@ describe('modules/sba.js — review, finalization, corrections', () => {
 
     const scopedHistory = await listResultRevisions(admin, result.id);
     assert.equal(scopedHistory.length, (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id).length);
+    const teacherHistory = await listResultRevisions(teacher, result.id);
+    assert.equal(teacherHistory.length, scopedHistory.length);
+    const learner = students.find(item => item.knecNumber === 'SBA-001');
+    const studentAccount = { id: 'student-sba-history', role: 'student', schoolId: 'SCH-SBA-A', studentId: learner.id };
+    await assert.rejects(() => listResultRevisions(studentAccount, result.id), /cannot view SBA revision history/);
+    const teacherProfile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
+    try {
+      await dbPut('teachers', { ...teacherProfile, classTeacherClasses: [] });
+      await assert.rejects(() => listResultRevisions(teacher, result.id), /not allowed to view this learner’s result history/);
+    } finally {
+      await dbPut('teachers', teacherProfile);
+    }
     await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
   });
 
