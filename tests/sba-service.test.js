@@ -407,12 +407,13 @@ describe('modules/sba.js — importing a KNEC export', () => {
 });
 
 describe('modules/sba.js — review, finalization, corrections', () => {
-  let admin, adminB, principal, assessment;
+  let admin, adminB, principal, teacher, assessment;
 
   before(async () => {
     admin = (await dbGetAll('users')).find(user => user.email === 'admin@sba.test');
     adminB = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
     principal = (await dbGetAll('users')).find(user => user.email === 'principal@sba.test');
+    teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
   });
 
@@ -433,8 +434,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     const results = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     assert.ok(results.every(row => row.reviewState === 'finalized'));
     const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
-    const learnerSlip = await buildLearnerSlipFor(admin, { studentId: learner.id, academicYear: '2026', term: 'Term 2' });
-    const learnerEntry = learnerSlip.subjects.flatMap(subject => subject.entries).find(item => item.assessmentTitle === 'Mathematics Test 2');
+    const learnerSlip = await buildLearnerSlipFor(admin, { studentId: learner.id, academicYear: assessment.academicYear, term: assessment.term });
+    const learnerEntry = learnerSlip.subjects.flatMap(subject => subject.entries).find(item => item.assessmentTitle === assessment.title);
     assert.ok(learnerEntry, 'finalized KNEC result should appear on the learner slip');
     assert.equal(learnerEntry.rawScore, 42);
     assert.equal(learnerEntry.originalKnec.rawScore, 45);
