@@ -48,7 +48,13 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
     bySubject.get(row.subject).push({
       assessmentTitle: row.assessmentTitle,
       sourceKind: row.sourceKind || 'knec_import',
-      sourceLabel: row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
+      sourceLabel: row.sourceKind === 'school_recorded'
+        ? 'School-recorded evidence (not KNEC-issued)'
+        : row.localCorrection
+          ? 'Official KNEC import — locally corrected by school (not KNEC-amended)'
+          : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
+      localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
+      originalKnec: row.originalKnec || null,
       date: row.assessmentDate,
       state: row.state,
       stateLabel: stateLabel(row.state),
@@ -130,7 +136,7 @@ export function resultsCsv(rows) {
   const header = [
     'Academic year', 'Term', 'Assessment code', 'Assessment', 'Assessment status', 'Result review status',
     'Subject', 'Class', 'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
-    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source', 'Remarks', 'Source row', 'Import batch'
+    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source', 'Local correction', 'Correction reason', 'Remarks', 'Source row', 'Import batch'
   ];
   const body = rows.map(row => [
     row.academicYear, row.term, row.assessmentCode, row.assessmentTitle,
@@ -145,7 +151,8 @@ export function resultsCsv(rows) {
     row.sourceKind === 'school_recorded'
       ? 'School-recorded evidence (not KNEC-issued)'
       : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
-    row.remarks, row.sourceRow ?? '', row.batchId || ''
+    row.localCorrection ? 'School correction; not KNEC-amended' : '',
+    row.localCorrection?.reason || '', row.remarks, row.sourceRow ?? '', row.batchId || ''
   ]);
   return toCsv([header, ...body]);
 }

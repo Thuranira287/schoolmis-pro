@@ -464,6 +464,9 @@ function snapshotOf(result) {
     rawLevelText: result.rawLevelText ?? '',
     competency: result.competency ?? '',
     remarks: result.remarks ?? '',
+    sourceKind: result.sourceKind ?? null,
+    originalKnec: result.originalKnec ?? null,
+    localCorrection: result.localCorrection ?? null,
     revision: result.revision ?? 1
   };
 }
