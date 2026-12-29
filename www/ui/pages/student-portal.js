@@ -226,7 +226,7 @@ export async function renderStudentPortalPage(user) {
         { key: 'assessmentTitle', label: 'Assessment' },
         { key: 'subject', label: 'Subject' },
         { key: 'term', label: 'Term' },
-        { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC result (imported)' : 'Unverified legacy source' },
+        { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source' },
         { label: 'Result', render: row => stateLabel(row.state) },
         { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore} / ${row.maxScore ?? '—'}` : '—' },
         { label: 'Percent', render: row => row.percentage == null ? '—' : `${Math.round(row.percentage * 10) / 10}%` },
