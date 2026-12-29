@@ -724,7 +724,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
   if (!learner) throw new Error('Your linked learner record could not be found.');
   assertSameSchool(learner, user);
   const assessments = (await dbGetAllForSchool('sba_assessments', schoolId))
-    .filter(item => normalize(item.classLabel) === normalize(classLabel(learner)) || normalize(item.classLabel) === normalize(learner.class))
+    .filter(item => learnerMatchesAssessmentClass(learner, item.classLabel))
     .filter(item => !academicYear || item.academicYear === academicYear)
     .filter(item => !term || normalize(item.term) === normalize(term))
     .filter(item => item.status === 'finalized');
@@ -732,7 +732,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
   for (const assessment of assessments) {
     const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     for (const row of rows) {
-      if (row.studentId === learner.id && row.reviewState === 'finalized') {
+      if (row.schoolId === schoolId && row.studentId === learner.id && row.reviewState === 'finalized') {
         results.push({
           assessmentTitle: assessment.title,
           assessmentDate: assessment.assessmentDate,
@@ -763,13 +763,8 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
   if (!(await canDownloadReportForStudent(user, learner))) {
     throw new Error('You are not allowed to view this learner’s report data.');
   }
-  const expectedClass = normalize(classLabel(learner));
-  const legacyClass = normalize(learner.class);
   const assessments = (await dbGetAllForSchool('sba_assessments', schoolId))
-    .filter(item => {
-      const label = normalize(item.classLabel);
-      return label === expectedClass || (legacyClass && label === legacyClass);
-    })
+    .filter(item => learnerMatchesAssessmentClass(learner, item.classLabel))
     .filter(item => !academicYear || item.academicYear === academicYear)
     .filter(item => !term || normalize(item.term) === normalize(term))
     .filter(item => item.status === 'finalized');
@@ -777,7 +772,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
   for (const assessment of assessments) {
     const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     for (const row of rows) {
-      if (row.studentId !== learner.id || row.reviewState !== 'finalized') continue;
+      if (row.schoolId !== schoolId || row.studentId !== learner.id || row.reviewState !== 'finalized') continue;
       results.push({
         assessmentTitle: assessment.title,
         assessmentDate: assessment.assessmentDate,
