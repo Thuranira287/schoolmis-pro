@@ -114,20 +114,37 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
 }
 
 export function resultsCsv(rows) {
+  const assessmentStatusText = {
+    draft: 'Draft',
+    imported: 'Imported — pending review',
+    recorded: 'School-recorded — pending review',
+    reviewed: 'Reviewed — pending finalization',
+    finalized: 'Finalized'
+  };
+  const resultStatusText = {
+    imported: 'Imported — pending review',
+    recorded: 'School-recorded — pending review',
+    reviewed: 'Reviewed — pending finalization',
+    finalized: 'Finalized'
+  };
   const header = [
-    'Academic year', 'Term', 'Assessment code', 'Assessment', 'Subject', 'Class',
-    'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
+    'Academic year', 'Term', 'Assessment code', 'Assessment', 'Assessment status', 'Result review status',
+    'Subject', 'Class', 'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
     'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source', 'Remarks', 'Source row', 'Import batch'
   ];
   const body = rows.map(row => [
-    row.academicYear, row.term, row.assessmentCode, row.assessmentTitle, row.subject, row.classLabel,
-    row.knecNumber, row.learnerName, row.competency, stateLabel(row.state),
+    row.academicYear, row.term, row.assessmentCode, row.assessmentTitle,
+    assessmentStatusText[row.assessmentStatus] || row.assessmentStatus || 'Unknown',
+    resultStatusText[row.reviewState] || row.reviewState || 'Unknown',
+    row.subject, row.classLabel, row.knecNumber, row.learnerName, row.competency, stateLabel(row.state),
     row.state === 'assessed' ? row.rawScore : '',
     row.maxScore ?? '',
     row.percentage === null ? '' : Math.round(row.percentage * 10) / 10,
     row.levelLabel || '',
     row.levelProvenance ? (LEVEL_SOURCE_TEXT[row.levelProvenance] || row.levelProvenance) : '',
-    row.sourceKind === 'school_recorded' ? 'School-recorded' : row.sourceKind === 'knec_import' ? 'KNEC import' : 'Manual entry',
+    row.sourceKind === 'school_recorded'
+      ? 'School-recorded evidence (not KNEC-issued)'
+      : row.sourceKind === 'knec_import' ? 'Official KNEC result (imported)' : 'Unverified legacy source',
     row.remarks, row.sourceRow ?? '', row.batchId || ''
   ]);
   return toCsv([header, ...body]);
