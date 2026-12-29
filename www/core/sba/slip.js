@@ -144,7 +144,7 @@ export function resultsCsv(rows) {
     row.levelProvenance ? (LEVEL_SOURCE_TEXT[row.levelProvenance] || row.levelProvenance) : '',
     row.sourceKind === 'school_recorded'
       ? 'School-recorded evidence (not KNEC-issued)'
-      : row.sourceKind === 'knec_import' ? 'Official KNEC result (imported)' : 'Unverified legacy source',
+      : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
     row.remarks, row.sourceRow ?? '', row.batchId || ''
   ]);
   return toCsv([header, ...body]);
