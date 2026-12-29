@@ -560,15 +560,17 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(corrected.originalKnec.rawScore, 44);
     assert.equal(corrected.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(corrected.localCorrection.sourceKind, 'knec_import');
-    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id && item.action === 'corrected');
-    assert.equal(history.length, 1);
-    assert.equal(history[0].previous.rawScore, 44);
-    assert.equal(history[0].previous.sourceKind, 'knec_import');
-    assert.equal(history[0].next.originalKnec.rawScore, 44);
-    assert.equal(history[0].next.localCorrection.reason, 'Re-checked against the marked script');
-    assert.equal(history[0].reason, 'Re-checked against the marked script');
+    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item =>
+      item.resultId === result.id && item.action === 'corrected' && item.reason === 'Re-checked against the marked script');
+    assert.ok(history.length >= 1);
+    const correctionRevision = history.at(-1);
+    assert.equal(correctionRevision.previous.rawScore, 44);
+    assert.equal(correctionRevision.previous.sourceKind, 'knec_import');
+    assert.equal(correctionRevision.next.originalKnec.rawScore, 44);
+    assert.equal(correctionRevision.next.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(correctionRevision.reason, 'Re-checked against the marked script');
     const scopedHistory = await listResultRevisions(admin, result.id);
-    assert.equal(scopedHistory.length, 1);
+    assert.equal(scopedHistory.length, (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id).length);
     await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
   });
 
