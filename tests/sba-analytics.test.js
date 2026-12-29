@@ -384,8 +384,8 @@ describe('core/sba/slip.js — results slips and exports', () => {
       assessments, rows, generatedAt: GENERATED
     });
     const entries = slip.subjects.flatMap(subject => subject.entries);
-    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 1').sourceLabel, 'KNEC import');
-    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 2').sourceLabel, 'School-recorded');
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 1').sourceLabel, 'Official KNEC import (KNEC-released result)');
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 2').sourceLabel, 'School-recorded evidence (not KNEC-issued)');
     assert.equal(slip.sourceSummary.schoolRecordedAssessments, 1);
     assert.equal(slip.sourceSummary.officialKnecAssessments, 1);
     assert.match(slip.provenanceNote, /not official KNEC results/);
