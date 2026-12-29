@@ -10,7 +10,7 @@ import { getSchoolConfig } from './settings.js';
 import { parseImportText, checkImportFile, analyseImport, classifyAgainstExisting, planWrites, buildRevision, DEFAULT_LIMITS } from '../core/sba/import-engine.js';
 import { SCORING_METHODS, interpretResult, validateLevels } from '../core/sba/interpretation.js';
 import { mappingProblems, profileFromMapping } from '../core/sba/mapping.js';
-import { joinResults, filterAssessments, filterStudents, buildPairs, summarizePairs, subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList } from '../core/sba/analytics.js';
+import { joinResults, filterAssessments, filterStudents, buildPairs, summarizePairs, subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList, groupPairs } from '../core/sba/analytics.js';
 import { buildLearnerSlip, resultsCsv } from '../core/sba/slip.js';
 import { requireActiveSubscription } from '../core/licence.js';
 import { assertClientFeature } from '../core/plan-features.js';
@@ -799,6 +799,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
 export function analysisSummaryFor(data) {
   return {
     overall: summarizePairs(data.pairs),
+    bySource: groupPairs(data.pairs, pair => pair.sourceKind || 'knec_import'),
     bySubject: subjectComparison(data.pairs),
     byClass: classComparison(data.pairs),
     competencies: competencySummary(data.rows),
