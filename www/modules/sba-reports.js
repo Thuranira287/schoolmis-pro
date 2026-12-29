@@ -90,6 +90,21 @@ function levelText(entry) {
   return entry.levelSource ? `${entry.levelLabel} (${entry.levelSource})` : entry.levelLabel;
 }
 
+function originalKnecText(entry) {
+  const original = entry.originalKnec;
+  if (!original) return '—';
+  const parts = [stateLabel(original.state)];
+  if (original.rawScoreText || original.rawScore !== null && original.rawScore !== undefined) {
+    parts.push(`Score ${original.rawScoreText || original.rawScore}`);
+  }
+  if (original.maxScore !== null && original.maxScore !== undefined) parts.push(`max ${original.maxScore}`);
+  if (original.rawStatusText) parts.push(`source status: ${original.rawStatusText}`);
+  const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
+  if (level) parts.push(`level ${level}`);
+  if (original.percentage !== null && original.percentage !== undefined) parts.push(`derived ${Math.round(original.percentage * 10) / 10}%`);
+  return parts.join(' · ');
+}
+
 function sectionTitle(doc, y, text) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -139,11 +154,7 @@ export async function generateLearnerSlipPdf(slip) {
         entry.assessmentTitle, entry.date || '—',
         entry.sourceLabel || 'Official KNEC import (KNEC-released result)',
         scoreText(entry), levelText(entry),
-        entry.originalKnec
-          ? (entry.originalKnec.rawScore !== null && entry.originalKnec.rawScore !== undefined
-            ? `${entry.originalKnec.rawScore} / ${entry.originalKnec.maxScore ?? '—'}`
-            : [entry.originalKnec.levelCode, entry.originalKnec.levelLabel || entry.originalKnec.rawLevelText].filter(Boolean).join(' — ') || stateLabel(entry.originalKnec.state))
-          : '—',
+        originalKnecText(entry),
         entry.stateLabel,
         entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
       ]),
