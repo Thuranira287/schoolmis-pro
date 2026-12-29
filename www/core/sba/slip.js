@@ -153,7 +153,9 @@ export function resultsCsv(rows) {
       : row.localCorrection ? 'KNEC import — locally corrected by school (not KNEC-amended)'
         : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
     row.originalKnec?.rawScore ?? '',
-    row.originalKnec?.levelLabel || row.originalKnec?.levelCode || '',
+    row.originalKnec?.levelCode
+      ? `${row.originalKnec.levelCode}${row.originalKnec.levelLabel ? ` — ${row.originalKnec.levelLabel}` : ''}`
+      : row.originalKnec?.levelLabel || '',
     row.originalKnec?.sourceRow ?? '',
     row.localCorrection ? 'School correction; not KNEC-amended' : '',
     row.localCorrection?.reason || '', row.remarks, row.sourceRow ?? '', row.batchId || ''
