@@ -48,7 +48,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
     bySubject.get(row.subject).push({
       assessmentTitle: row.assessmentTitle,
       sourceKind: row.sourceKind || 'knec_import',
-      sourceLabel: row.sourceKind === 'school_recorded' ? 'School-recorded' : row.sourceKind === 'knec_import' ? 'KNEC import' : 'Manual entry',
+      sourceLabel: row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
       date: row.assessmentDate,
       state: row.state,
       stateLabel: stateLabel(row.state),
@@ -70,7 +70,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
   }, {});
   const missing = inTerm
     .filter(item => !recordedAssessmentIds.has(item.id))
-    .map(item => ({ assessmentId: item.id, assessmentTitle: item.title, subject: item.subject, sourceKind: item.sourceKind || 'knec_import', sourceLabel: (item.sourceKind || 'knec_import') === 'school_recorded' ? 'School-recorded' : 'Official KNEC import', stateLabel: stateLabel('missing') }));
+    .map(item => ({ assessmentId: item.id, assessmentTitle: item.title, subject: item.subject, sourceKind: item.sourceKind || 'knec_import', sourceLabel: (item.sourceKind || 'knec_import') === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC import (KNEC-released result)', stateLabel: stateLabel('missing') }));
 
   const competencyObservations = new Map();
   for (const row of competencyRows) {
