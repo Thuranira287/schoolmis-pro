@@ -1,4 +1,5 @@
 import { RESULT_STATES } from './interpretation.js';
+import { originalKnecForResult } from './provenance.js';
 
 export const MIN_SAMPLE_FOR_RANKING = 5;
 const OVERALL = '_overall';
@@ -22,6 +23,7 @@ export function joinResults({ assessments, students, results }) {
     const assessment = assessmentById.get(result.assessmentId);
     const student = studentById.get(result.studentId);
     if (!assessment || !student) continue;
+    const sourceKind = result.sourceKind || assessment.sourceKind || 'knec_import';
     rows.push({
       resultId: result.id,
       assessmentId: assessment.id,
@@ -53,8 +55,8 @@ export function joinResults({ assessments, students, results }) {
       reviewState: result.reviewState || 'imported',
       sourceRow: result.sourceRow ?? null,
       batchId: result.batchId ?? null,
-      sourceKind: result.sourceKind || assessment.sourceKind || 'knec_import',
-      originalKnec: result.originalKnec || null,
+      sourceKind,
+      originalKnec: originalKnecForResult(result, sourceKind),
       localCorrection: result.localCorrection || null,
       revision: result.revision ?? 1
     });
