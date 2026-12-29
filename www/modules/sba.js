@@ -717,14 +717,28 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
         ? { ...currentAssessment.result, status: pendingState, updatedAt: nowIso(), updatedBy: user.id }
         : currentAssessment.result;
       const correctedResult = { ...next, reviewState: pendingState };
-      results.put(correctedResult);
-      if (reviewReset) assessments.put(nextAssessment);
-      tx.objectStore('sba_result_revisions').put({ id: generateId(), ...revision });
-      tx.objectStore('audit_logs').put(entry(user.id, 'sba_result_corrected', {
-        schoolId, resultId, assessmentId: previous.assessmentId, fields: changedFields,
-        reason: why, reviewReset, assessmentStatus: nextAssessmentStatus
-      }));
-      done(true);
+      const persistCorrection = () => {
+        results.put(correctedResult);
+        if (reviewReset) assessments.put(nextAssessment);
+        tx.objectStore('sba_result_revisions').put({ id: generateId(), ...revision });
+        tx.objectStore('audit_logs').put(entry(user.id, 'sba_result_corrected', {
+          schoolId, resultId, assessmentId: previous.assessmentId, fields: changedFields,
+          reason: why, reviewReset, assessmentStatus: nextAssessmentStatus
+        }));
+        done(true);
+      };
+      if (reviewReset) {
+        const assessmentRows = results.index('assessmentId').getAll(assessment.id);
+        assessmentRows.onsuccess = () => {
+          for (const row of assessmentRows.result) {
+            if (row.id !== resultId) results.put({ ...row, reviewState: pendingState, updatedAt: nowIso() });
+          }
+          persistCorrection();
+        };
+        assessmentRows.onerror = () => fail(assessmentRows.error || new Error('Could not reset the assessment review state.'));
+      } else {
+        persistCorrection();
+      }
     };
     current.onsuccess = () => { resultLoaded = true; commitCorrection(); };
     currentAssessment.onsuccess = () => { assessmentLoaded = true; commitCorrection(); };
