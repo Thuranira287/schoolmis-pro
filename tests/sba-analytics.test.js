@@ -369,7 +369,7 @@ describe('core/sba/slip.js — results slips and exports', () => {
   test('a learner slip separates school-recorded evidence from official KNEC imports', () => {
     const assessments = [
       { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
-      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+      { ...ASSESSMENTS[1], term: 'Term 1', sourceKind: 'school_recorded' }
     ];
     const rows = joinResults({
       assessments,
