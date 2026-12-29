@@ -140,7 +140,12 @@ base = ["aws", "s3api"]
 common = ["--endpoint-url", endpoint, "--region", region, "--no-cli-pager", "--output", "json"]
 
 def call(args):
-    result = subprocess.run(base + args + common, text=True, capture_output=True)
+    command = base + args + common
+if os.name == "nt":
+    # Windows CI runs the Bash test stubs through Git for Windows.
+    result = subprocess.run(["bash", "-c", 'exec aws "$@"', "schoolmis-aws", *args, *common], text=True, capture_output=True)
+else:
+    result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode:
         # Never echo command arguments or environment credentials.
         sys.stderr.write("Backblaze S3 object operation failed (AWS CLI exit "
