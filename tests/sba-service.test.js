@@ -481,7 +481,6 @@ describe('modules/sba.js — review, finalization, corrections', () => {
         () => previewImport(adminB, importInput(schoolAssessment.id, sheetOf(CLEAN_ROWS))),
         /not an official KNEC import/
       );
-      await markAssessmentReviewed(adminB, schoolAssessment.id);
       const reopenedCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
       assert.match(reopenedCsv, /School-recorded — pending review/);
       const hiddenAfterReopen = await buildLearnerSlipFor(adminB, {
@@ -490,6 +489,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       assert.doesNotMatch(JSON.stringify(hiddenAfterReopen), /School-recorded practical evidence/);
       assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
         .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
       const schoolRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
       await correctResult(adminB, schoolRow.id, { rawScore: 31 }, 'Corrected after source recheck');
       assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
