@@ -460,7 +460,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       const schoolEntry = finalizedSlip.subjects.flatMap(subject => subject.entries)
         .find(item => item.assessmentTitle === 'School-recorded practical evidence');
       assert.ok(schoolEntry);
-      assert.equal(schoolEntry.sourceLabel, 'School-recorded');
+      assert.equal(schoolEntry.sourceLabel, 'School-recorded evidence (not KNEC-issued)');
       assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
       await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
       await assert.rejects(
