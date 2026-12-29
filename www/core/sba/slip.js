@@ -1,5 +1,6 @@
 import { toCsv } from '../csv.js';
 import { stateLabel } from './interpretation.js';
+import { originalKnecForResult } from './provenance.js';
 
 const normalizeClassLabel = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -54,13 +55,7 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
           ? 'Official KNEC import — locally corrected by school (not KNEC-amended)'
           : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
       localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
-      originalKnec: row.originalKnec || (row.sourceKind === 'knec_import' ? {
-        state: row.state, rawScore: row.rawScore ?? null, rawScoreText: row.rawScoreText ?? '',
-        maxScore: row.maxScore ?? null, percentage: row.percentage ?? null,
-        levelCode: row.levelCode ?? null, levelLabel: row.levelLabel ?? null,
-        levelProvenance: row.levelProvenance ?? null, rawLevelText: row.rawLevelText ?? '',
-        sourceRow: row.sourceRow ?? null, batchId: row.batchId ?? null
-      } : null),
+      originalKnec: originalKnecForResult(row),
       date: row.assessmentDate,
       state: row.state,
       stateLabel: stateLabel(row.state),
