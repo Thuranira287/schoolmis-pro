@@ -263,6 +263,15 @@ export async function updateAssessment(user, id, input, { schoolId: requested } 
   const existing = await assessmentFor(user, id, schoolId, { write: true });
   if (existing.status === 'finalized') throw new Error('This assessment is finalized. Reopen it before changing its details.');
   const record = normalizeAssessmentInput(input);
+  if (record.sourceKind !== existing.sourceKind) {
+    const [results, batches] = await Promise.all([
+      dbQueryByIndex('sba_results', 'assessmentId', id),
+      dbQueryByIndex('sba_import_batches', 'assessmentId', id)
+    ]);
+    if (results.length || batches.length || (existing.importBatchIds || []).length) {
+      throw new Error('Assessment source provenance cannot be changed after results or import history exist. Create a separate assessment instead.');
+    }
+  }
   if (!inScope(await scopeFor(user, schoolId), record)) throw new Error('You can only use your assigned classes and subjects.');
   await assertUniqueCode(schoolId, record.code, id);
   const saved = await dbPut('sba_assessments', { ...existing, ...record, updatedBy: user.id });

@@ -129,6 +129,16 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     await activateTestSchool('SCH-SBA-A');
   });
 
+  test('assessment source provenance cannot be changed after results are recorded', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, code: 'SOURCE-LOCK-1', source: 'School record', sourceKind: 'school_recorded' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: roster[0].id, score: '12' }]);
+    await assert.rejects(() => updateAssessment(adminB, schoolAssessment.id, { ...ASSESSMENT_INPUT, code: 'SOURCE-LOCK-1', source: 'KNEC portal export', sourceKind: 'knec_import' }), /provenance cannot be changed/);
+    assert.equal((await getAssessment(adminB, schoolAssessment.id)).sourceKind, 'school_recorded');
+    await activateTestSchool('SCH-SBA-A');
+  });
+
   test('an assessment code cannot be reused within the school, in any letter case', async () => {
     await assert.rejects(() => createAssessment(admin, { ...ASSESSMENT_INPUT, code: 'math-t2' }), /already exists/);
   });
