@@ -859,6 +859,8 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
         academicYear: assessment.academicYear,
         term: assessment.term,
         sourceKind: resultSourceKindOf(row, assessment),
+        localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
+        originalKnec: row.originalKnec || null,
         state: row.state,
         reviewState: row.reviewState,
         rawScore: row.rawScore,

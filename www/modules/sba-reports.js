@@ -132,9 +132,14 @@ export async function generateLearnerSlipPdf(slip) {
       startY: y,
       head: [
         [{ content: subject.subject, colSpan: 6, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
-        ['Assessment', 'Date', 'Source', 'Score', 'Level', 'Result']
+        ['Assessment', 'Date', 'Source', 'Score', 'Level', 'Result', 'Local correction']
       ],
-      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', entry.sourceLabel || 'Official KNEC import (KNEC-released result)', scoreText(entry), levelText(entry), entry.stateLabel]),
+      body: subject.entries.map(entry => [
+        entry.assessmentTitle, entry.date || '—',
+        entry.sourceLabel || 'Official KNEC import (KNEC-released result)',
+        scoreText(entry), levelText(entry), entry.stateLabel,
+        entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
+      ]),
       theme: 'striped',
       headStyles: { fillColor: NAVY, textColor: 255, fontSize: 9 },
       styles: { fontSize: 9, cellPadding: 2.5 },
