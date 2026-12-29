@@ -2,6 +2,7 @@ import { parseCsv, toCsv } from '../csv.js';
 import { normalizeKnecNumber } from '../learner-id.js';
 import { FIELDS, mappingProblems } from './mapping.js';
 import { normalizeStatus, parseRawScore, parseMaxScore, interpretResult } from './interpretation.js';
+import { originalKnecSnapshotOf } from './provenance.js';
 
 export const DEFAULT_LIMITS = { maxBytes: 2 * 1024 * 1024, maxRows: 5000 };
 const ALLOWED_TYPES = ['', 'text/csv', 'text/plain', 'application/vnd.ms-excel', 'application/csv'];
@@ -99,7 +100,7 @@ export function analyseImport({ parsed, mapping, assessment, students, manualMat
   }
 
   const method = assessment.scoringMethod || 'numeric';
-  const levels = assessment.performanceLevels || [];
+  const levels = assessment.sourceKind === 'knec_import' ? [] : (assessment.performanceLevels || []);
   const cellOf = (row, field) => {
     const column = mapping[field];
     if (column === null || column === undefined) return '';
@@ -379,7 +380,15 @@ export function planWrites(analysis, { decision = null, batchId, actorId, now, a
       outcome = 'created';
     } else if (row.action === 'conflict' && decision === 'replace') {
       const previous = row.existingSnapshot;
-      const next = buildResult(row, assessment, { batchId, now, revision: (previous.revision || 1) + 1 });
+      const next = {
+        ...buildResult(row, assessment, { batchId, now, revision: (previous.revision || 1) + 1 }),
+        // Preserve the first KNEC-issued values as an immutable reference even
+        // when a later official import replaces the current imported values.
+        originalKnec: previous.originalKnec || originalKnecSnapshotOf(previous),
+        // A replacement by a new official KNEC import is no longer an active
+        // school correction. The prior correction remains in revision history.
+        localCorrection: null
+      };
       writes.push(next);
       revisions.push(buildRevision(previous, next, { actorId, now, batchId, reason: 'Replaced by import' }));
       outcome = 'replaced';
@@ -409,9 +418,10 @@ export function planWrites(analysis, { decision = null, batchId, actorId, now, a
 }
 
 export function buildResult(row, assessment, { batchId, now, revision }) {
-  return {
+  const result = {
     id: row.resultKey,
     schoolId: assessment.schoolId,
+    sourceKind: assessment.sourceKind || 'knec_import',
     assessmentId: assessment.id,
     studentId: row.studentId,
     knecNumber: row.knecNumber,
@@ -435,6 +445,10 @@ export function buildResult(row, assessment, { batchId, now, revision }) {
     revision,
     updatedAt: now
   };
+  if (result.sourceKind === 'knec_import') {
+    result.originalKnec = originalKnecSnapshotOf(result);
+  }
+  return result;
 }
 
 export function buildRevision(previous, next, { actorId, now, batchId, reason }) {
@@ -458,11 +472,22 @@ function snapshotOf(result) {
     state: result.state,
     rawScore: result.rawScore ?? null,
     rawScoreText: result.rawScoreText ?? '',
+    rawStatusText: result.rawStatusText ?? '',
     maxScore: result.maxScore ?? null,
+    percentage: result.percentage ?? null,
+    percentageReason: result.percentageReason ?? null,
+    levelCode: result.levelCode ?? null,
     levelLabel: result.levelLabel ?? null,
+    levelProvenance: result.levelProvenance ?? null,
     rawLevelText: result.rawLevelText ?? '',
     competency: result.competency ?? '',
     remarks: result.remarks ?? '',
+    sourceKind: result.sourceKind ?? null,
+    sourceRow: result.sourceRow ?? null,
+    batchId: result.batchId ?? null,
+    importedAt: result.importedAt || result.updatedAt || null,
+    originalKnec: result.originalKnec ?? null,
+    localCorrection: result.localCorrection ?? null,
     revision: result.revision ?? 1
   };
 }

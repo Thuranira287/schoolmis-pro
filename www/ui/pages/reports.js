@@ -1,4 +1,4 @@
-import { listStudents } from '../../modules/students.js';
+import { listStudents, getStudent } from '../../modules/students.js';
 import { getMarksForStudent } from '../../modules/marks.js';
 import { getAttendanceForStudent } from '../../modules/attendance.js';
 import { getPaymentsForStudent } from '../../modules/payments.js';
@@ -25,19 +25,13 @@ export async function renderReportsPage(user) {
     page.innerHTML = '<h2>My Report</h2><p class="hint">Preview or download your own report card only.</p>';
     let student = null;
     try {
-      const { listStudents } = await import('../../modules/students.js');
-      const { results } = await listStudents(user, { pageSize: 5 });
-      student = results[0] || null;
-      if (!student && user.studentId) {
-        const { getStudent } = await import('../../modules/students.js');
-        student = await getStudent(user, user.studentId);
+      if (!user.studentId) throw new Error('Your login is not linked to a learner record. Contact your school administrator.');
+      student = await getStudent(user, user.studentId);
+      if (!student || student.id !== user.studentId) {
+        throw new Error('Your linked learner record could not be verified.');
       }
     } catch (err) {
       page.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: err.message }));
-      return page;
-    }
-    if (!student) {
-      page.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No learner record linked to this account.' }));
       return page;
     }
     const info = document.createElement('p');
@@ -56,7 +50,7 @@ export async function renderReportsPage(user) {
       try {
         const marks = await getMarksForStudent(user, student.id);
         const termMarks = marks.filter(m => String(m.term || '').toLowerCase() === term.toLowerCase());
-        if (!termMarks.length) return showToast('No marks for that term yet.', 'danger');
+        if (!termMarks.length) return showToast('No school examination marks are available for that term yet.', 'danger');
         const config = await getSchoolConfig(user);
         const fees = await feeFieldsForReport(user, student, term, config);
         let rank = null, totalStudents = null, attendancePercent = null;
@@ -87,6 +81,7 @@ export async function renderReportsPage(user) {
           nextTermName: fees.nextTermName,
           nextTermBegins: fees.nextTermBegins,
           nextTermEnds: fees.nextTermEnds,
+
           preview
         });
         showToast(preview ? 'Preview ready' : 'Downloaded', 'success');
@@ -103,7 +98,7 @@ export async function renderReportsPage(user) {
   const mayDownload = await canDownloadReports(user);
   page.innerHTML = '<h2>Reports</h2><h3>Individual Student Report</h3><p class="hint">Generate or preview a one-page A4 portrait report using this school’s configured details and term settings.' + (mayDownload ? '' : ' Download is limited to class teachers, school admins, principals and super admins — you can preview only.') + '</p>';
 
-  const { results: students } = await listStudents(user, { pageSize: 500 });
+  const { results: students } = await listStudents(user, { pageSize: 500, reportCardScope: true });
   const config = await getSchoolConfig(user).catch(() => ({}));
   const studentFilters = addStudentFilters(page, students);
 
@@ -148,6 +143,7 @@ export async function renderReportsPage(user) {
         ]);
         const selectedTerm = String(fd.get('term') || '').trim().toLowerCase();
         const termMarks = marks.filter(m => String(m.term || '').trim().toLowerCase() === selectedTerm);
+        if (!termMarks.length) throw new Error('No school examination marks are available for that term.');
         const presentCount = attendanceRecords.filter(a => a.status === 'present').length;
         const attendancePercent = attendanceRecords.length
           ? Math.round((presentCount / attendanceRecords.length) * 100)
@@ -172,6 +168,7 @@ export async function renderReportsPage(user) {
           nextTermName: fees.nextTermName,
           nextTermBegins: fees.nextTermBegins,
           nextTermEnds: fees.nextTermEnds,
+
           preview: action === 'preview',
           classTeacherRemarks: fd.get('classTeacherRemarks'),
           principalRemarks: fd.get('principalRemarks')
@@ -295,6 +292,7 @@ export async function renderReportsPage(user) {
       const term=String(fd.get('term')).trim(); 
       const termMarks=marks.filter(m=>String(m.term||'').trim().toLowerCase()===term.toLowerCase()); 
       if (!(await canDownloadReportForStudent(user, student))) continue;
+      if (!termMarks.length) continue;
       const fees = await feeFieldsForReport(user, student, term, config);
       await generateReportCardPDF(student,termMarks,{schoolInfo:{name:config.schoolName||config.name,address:config.address,phone:config.phone,email:config.email},term,rank:pos.rank,
         totalStudents:pos.totalStudents,
@@ -304,6 +302,7 @@ export async function renderReportsPage(user) {
         nextTermName: fees.nextTermName,
         nextTermBegins: fees.nextTermBegins,
         nextTermEnds: fees.nextTermEnds,
+
         preview:false}); completed++; } catch(err){ console.error('Batch report failed',student.id,err); } batchStatus.className = "batch-status"; batchStatus.textContent=`Generated ${completed} of ${selected.length} report(s).`; } showToast(`Generated ${completed} of ${selected.length} reports.`,
         completed===selected.length?'success':'warning'); };
   page.append(batchForm,batchStatus);
