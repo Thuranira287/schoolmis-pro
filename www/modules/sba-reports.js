@@ -131,13 +131,19 @@ export async function generateLearnerSlipPdf(slip) {
     doc.autoTable({
       startY: y,
       head: [
-        [{ content: subject.subject, colSpan: 6, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
-        ['Assessment', 'Date', 'Source', 'Score', 'Level', 'Result', 'Local correction']
+        [{ content: subject.subject, colSpan: 8, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
+        ['Assessment', 'Date', 'Source', 'Current score', 'Current level', 'Original KNEC value', 'Result', 'Local correction']
       ],
       body: subject.entries.map(entry => [
         entry.assessmentTitle, entry.date || '—',
         entry.sourceLabel || 'Official KNEC import (KNEC-released result)',
-        scoreText(entry), levelText(entry), entry.stateLabel,
+        scoreText(entry), levelText(entry),
+        entry.originalKnec
+          ? (entry.originalKnec.rawScore !== null && entry.originalKnec.rawScore !== undefined
+            ? `${entry.originalKnec.rawScore} / ${entry.originalKnec.maxScore ?? '—'}`
+            : entry.originalKnec.levelLabel || entry.originalKnec.levelCode || entry.originalKnec.rawLevelText || 'Original KNEC value retained')
+          : '—',
+        entry.stateLabel,
         entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
       ]),
       theme: 'striped',
