@@ -119,6 +119,16 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     await activateTestSchool('SCH-SBA-A');
   });
 
+  test('school register matching supports separate grade and stream fields', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    await createStudent(adminB, { admNo: 'ADM-B-SEPARATE-001', knecNumber: 'SBB-SEPARATE-001', firstName: 'Musa', lastName: 'Kiptoo', grade: 8, class: 'North' });
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'Grade 8 North project', code: 'SCH-REC-SEPARATE', classLabel: 'Grade 8 - North', source: 'School record', sourceKind: 'school_recorded', type: 'Project' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    assert.equal(roster.length, 1);
+    assert.equal(roster[0].firstName, 'Musa');
+    await activateTestSchool('SCH-SBA-A');
+  });
+
   test('school-recorded results reject learners outside the selected register and invalid scores', async () => {
     await activateTestSchool('SCH-SBA-B');
     const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'English written task', code: 'SCH-REC-2', type: 'Written', source: 'School record', sourceKind: 'school_recorded' });

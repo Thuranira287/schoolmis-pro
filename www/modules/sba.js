@@ -22,6 +22,13 @@ export const ASSESSMENT_STATUSES = ['draft', 'imported', 'recorded', 'reviewed',
 const MAX_ISSUES_STORED = 5000;
 
 const normalize = text => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const classKey = value => normalize(value).replace(/^grade\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const learnerMatchesAssessmentClass = (student, assessmentClass) => {
+  const target = classKey(assessmentClass);
+  const stream = String(student.class || student.stream || '').trim();
+  const candidates = [classLabel(student), stream, student.grade != null && stream ? `${student.grade} ${stream}` : ''];
+  return candidates.some(value => value && classKey(value) === target);
+};
 const sourceKindOf = assessment => assessment.sourceKind || (assessment.source === 'School record' || assessment.source === 'Manual entry' ? 'school_recorded' : 'knec_import');
 const nowIso = () => new Date().toISOString();
 const entry = (userId, action, meta) => ({ id: generateId(), userId, action, meta, timestamp: nowIso() });
@@ -158,7 +165,7 @@ export async function listSchoolAssessmentRoster(user, assessmentId, { schoolId:
   const assessment = await assessmentFor(user, assessmentId, schoolId);
   if (assessment.sourceKind !== 'school_recorded') throw new Error('Only school-recorded assessments use the school register recording workflow.');
   const students = (await listStudents(user, { schoolId, pageSize: Number.MAX_SAFE_INTEGER })).results;
-  return students.filter(student => normalize(classLabel(student)) === normalize(assessment.classLabel) || normalize(student.class) === normalize(assessment.classLabel))
+  return students.filter(student => learnerMatchesAssessmentClass(student, assessment.classLabel))
     .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`))
     .map(student => ({ id: student.id, admNo: student.admNo || '', knecNumber: student.knecNumber || '', firstName: student.firstName, lastName: student.lastName, classLabel: classLabel(student) || student.class || '' }));
 }
