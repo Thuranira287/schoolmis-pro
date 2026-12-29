@@ -904,7 +904,13 @@ export async function buildLearnerSlipFor(user, { schoolId: requested, studentId
   const data = await loadAnalysis({ ...user, role: user.role === 'student' ? 'admin' : user.role }, { schoolId, filters: { academicYear, term, studentId } });
   // A learner slip is a publication surface: include only assessments and rows
   // that have both completed the assessment-level and result-level finalization.
-  const finalizedAssessments = data.assessments.filter(item => item.status === 'finalized');
+  const finalizedAssessments = data.assessments.filter(item => {
+    if (item.status !== 'finalized') return false;
+    const learnerRows = data.rows.filter(row => row.assessmentId === item.id && row.studentId === studentId);
+    // A genuinely missing result may be shown as missing, but an existing
+    // unfinalized learner row must not be disguised as a published missing result.
+    return learnerRows.length === 0 || learnerRows.every(row => row.reviewState === 'finalized');
+  });
   const finalizedAssessmentIds = new Set(finalizedAssessments.map(item => item.id));
   const finalizedRows = data.rows.filter(row =>
     row.studentId === studentId
