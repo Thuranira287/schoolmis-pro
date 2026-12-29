@@ -335,6 +335,7 @@ async function resultsView(ctx, item) {
     { label: 'Learner', render: row => row.learnerName },
     { label: 'Competency', render: row => row.competency || 'Overall' },
     { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source' },
+    { label: 'Review status', render: row => STATUS_LABEL[row.reviewState] || row.reviewState || 'Unknown' },
     { label: 'Result', render: row => stateLabel(row.state) },
     { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore ?? '—'} / ${row.maxScore ?? '—'}` : '—' },
     { label: 'Percent', render: row => pct(row.percentage) },
