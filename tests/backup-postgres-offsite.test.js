@@ -56,7 +56,7 @@ function fixture(overrides = {}) {
   }
   const env = {
     ...process.env,
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${bin}${path.delimiter}${process.env.PATH}`,
     BACKUP_DATABASE_URL: "postgresql://schoolmis_backup_reader:never-log-this@ep-frosty-base-biwfaser.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
     BACKUP_EXPECTED_HOST: "ep-frosty-base-biwfaser.c-5.ap-southeast-1.aws.neon.tech",
     BACKUP_EXPECTED_DATABASE: "neondb",
