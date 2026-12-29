@@ -654,6 +654,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
       throw new Error(`The score must be between 0 and ${assessment.maxScore}.`);
     }
   }
+  const resultSourceKind = resultSourceKindOf(previous, assessment);
   const levelLabel = changes.levelLabel !== undefined ? String(changes.levelLabel).trim() : (previous.rawLevelText || '');
   const interpreted = interpretResult({
     state,
@@ -661,12 +662,13 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     rawLevel: levelLabel,
     maxScore: assessment.maxScore,
     method: assessment.scoringMethod,
-    levels: previous.sourceKind === 'school_recorded' ? (assessment.performanceLevels || []) : [],
+    levels: resultSourceKind === 'school_recorded' ? (assessment.performanceLevels || []) : [],
     competency: previous.competency
   });
   const remarks = changes.remarks !== undefined ? String(changes.remarks).trim() : previous.remarks;
   const next = {
     ...previous,
+    sourceKind: resultSourceKind,
     state,
     rawScore: interpreted.rawScore,
     rawScoreText: rawScore === null ? '' : String(rawScore),
@@ -675,11 +677,11 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     levelCode: interpreted.level ? interpreted.level.code : null,
     levelLabel: interpreted.level ? interpreted.level.label : null,
     levelProvenance: interpreted.level
-      ? (previous.sourceKind === 'school_recorded' && interpreted.level.provenance === 'imported' ? 'school_recorded' : interpreted.level.provenance)
+      ? (resultSourceKind === 'school_recorded' && interpreted.level.provenance === 'imported' ? 'school_recorded' : interpreted.level.provenance)
       : null,
     rawLevelText: levelLabel,
     remarks,
-    reviewState: previous.sourceKind === 'school_recorded' ? 'recorded' : 'imported',
+    reviewState: resultSourceKind === 'school_recorded' ? 'recorded' : 'imported',
     revision: (previous.revision || 1) + 1,
     updatedAt: nowIso()
   };
