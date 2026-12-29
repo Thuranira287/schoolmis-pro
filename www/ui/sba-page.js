@@ -10,7 +10,7 @@ import { el, note, fail, button, field, selectOf, downloadText, askConfirmation,
 import { renderAnalysisView } from './sba-analysis.js';
 import { followUpsView } from './sba-followups.js';
 
-const STATUS_LABEL = { draft: 'Draft', imported: 'KNEC import saved', recorded: 'School-recorded', reviewed: 'Reviewed', finalized: 'Finalized' };
+const STATUS_LABEL = { draft: 'Draft', imported: 'KNEC import — pending review', recorded: 'School-recorded — pending review', reviewed: 'Reviewed — pending finalization', finalized: 'Finalized' };
 const BATCH_STATUS = { committed: 'Saved', partially_rejected: 'Partly saved', rejected: 'Nothing saved', failed: 'Failed, nothing saved', cancelled: 'Cancelled' };
 const METHOD_OPTIONS = [['numeric', 'Score out of a maximum'], ['mixed', 'Score and performance level'], ['levels', 'Performance level only']];
 const ACTION_LABEL = { create: 'Will be saved', unchanged: 'Already saved, same value', conflict: 'Changed: choose below', protected: 'Protected (reviewed or finalized)', skip: 'Skipped: needs attention' };
@@ -402,9 +402,10 @@ function openCorrection(ctx, item, row, refresh) {
 // IMPORT WIZARD 
 async function importView(ctx) {
   const { user } = ctx;
-  const open = (await sba.listAssessments(user, ctx.scope)).filter(item => item.status !== 'finalized');
+  const open = (await sba.listAssessments(user, ctx.scope))
+    .filter(item => item.sourceKind === 'knec_import' && item.status !== 'finalized');
   if (!open.length) {
-    return note('No assessment is open for import. Create one on the Assessments tab, or reopen a finalized one.');
+    return note('No eligible official KNEC-import assessment is open. School-recorded assessments must be entered separately in “Record school SBA”.');
   }
   const students = (await listStudents(user, { schoolId: ctx.schoolId, pageSize: Number.MAX_SAFE_INTEGER })).results;
   const byId = new Map(students.map(student => [student.id, student]));
