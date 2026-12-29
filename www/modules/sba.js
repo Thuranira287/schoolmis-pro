@@ -361,9 +361,15 @@ export async function reopenAssessment(user, id, reason, password, { schoolId: r
   await requirePermission(user, 'sba', 'finalize');
   const schoolId = schoolIdFor(user, requested);
   if (String(reason || '').trim().length < 5) throw new Error('Give a reason for reopening (at least 5 characters).');
+  const assessment = await assessmentFor(user, id, schoolId, { write: true });
   await confirmPassword(user, password, 'sba_reopen', id);
+  const pendingState = sourceKindOf(assessment) === 'school_recorded' ? 'recorded' : 'imported';
   return transitionAssessment(user, schoolId, id, {
-    allowedFrom: ['finalized'], to: 'reviewed', resultState: 'reviewed', action: 'sba_assessment_reopened', meta: { reason: String(reason).trim() }
+    allowedFrom: ['finalized'],
+    to: pendingState,
+    resultState: pendingState,
+    action: 'sba_assessment_reopened',
+    meta: { reason: String(reason).trim(), requiresReview: true }
   });
 }
 
@@ -673,7 +679,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
       : null,
     rawLevelText: levelLabel,
     remarks,
-    reviewState: 'imported',
+    reviewState: previous.sourceKind === 'school_recorded' ? 'recorded' : 'imported',
     revision: (previous.revision || 1) + 1,
     updatedAt: nowIso()
   };
@@ -683,18 +689,41 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     const after = field === 'levelLabel' ? next.levelLabel : next[field];
     return (before ?? null) !== (after ?? null);
   });
-  await dbTransaction(['sba_results', 'sba_result_revisions', 'audit_logs'], 'readwrite', (tx, done, fail) => {
+  const nextAssessmentStatus = assessment.status === 'reviewed'
+    ? (sourceKindOf(assessment) === 'school_recorded' ? 'recorded' : 'imported')
+    : assessment.status;
+  const nextAssessment = nextAssessmentStatus === assessment.status
+    ? assessment
+    : { ...assessment, status: nextAssessmentStatus, updatedAt: nowIso(), updatedBy: user.id };
+  await dbTransaction(['sba_assessments', 'sba_results', 'sba_result_revisions', 'audit_logs'], 'readwrite', (tx, done, fail) => {
     const results = tx.objectStore('sba_results');
     const current = results.get(resultId);
-    current.onsuccess = () => {
+    const assessments = tx.objectStore('sba_assessments');
+    const currentAssessment = assessments.get(assessment.id);
+    let resultLoaded = false;
+    let assessmentLoaded = false;
+    const commitCorrection = () => {
+      if (!resultLoaded || !assessmentLoaded) return;
       if (!current.result || current.result.revision !== previous.revision) {
         return fail(new Error('This result changed while you were working. Refresh and try again.'));
       }
+      if (!currentAssessment.result || currentAssessment.result.status === 'finalized') {
+        return fail(new Error('This assessment was finalized while the correction was open. Refresh and try again.'));
+      }
+      if (current.result.reviewState === 'finalized') {
+        return fail(new Error('This result was finalized while the correction was open. Refresh and try again.'));
+      }
       results.put(next);
+      if (nextAssessmentStatus !== assessment.status) assessments.put(nextAssessment);
       tx.objectStore('sba_result_revisions').put({ id: generateId(), ...revision });
-      tx.objectStore('audit_logs').put(entry(user.id, 'sba_result_corrected', { schoolId, resultId, assessmentId: previous.assessmentId, fields: changedFields, reason: why }));
+      tx.objectStore('audit_logs').put(entry(user.id, 'sba_result_corrected', {
+        schoolId, resultId, assessmentId: previous.assessmentId, fields: changedFields,
+        reason: why, reviewReset: nextAssessmentStatus !== assessment.status
+      }));
       done(true);
     };
+    current.onsuccess = () => { resultLoaded = true; commitCorrection(); };
+    currentAssessment.onsuccess = () => { assessmentLoaded = true; commitCorrection(); };
   });
   return next;
 }
@@ -732,7 +761,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
   for (const assessment of assessments) {
     const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     for (const row of rows) {
-      if (row.schoolId === schoolId && row.studentId === learner.id && row.reviewState === 'finalized') {
+      if (row.studentId === learner.id && row.reviewState === 'finalized') {
         results.push({
           assessmentTitle: assessment.title,
           assessmentDate: assessment.assessmentDate,
@@ -772,7 +801,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
   for (const assessment of assessments) {
     const rows = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     for (const row of rows) {
-      if (row.schoolId !== schoolId || row.studentId !== learner.id || row.reviewState !== 'finalized') continue;
+      if (row.studentId !== learner.id || row.reviewState !== 'finalized') continue;
       results.push({
         assessmentTitle: assessment.title,
         assessmentDate: assessment.assessmentDate,
