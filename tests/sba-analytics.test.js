@@ -396,6 +396,22 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.match(slip.provenanceNote, /not official KNEC results/);
   });
 
+  test('a corrected KNEC value and its original release are both present on learner slips', () => {
+    const assessments = [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }];
+    const rows = joinResults({
+      assessments, students: [STUDENTS[0]],
+      results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
+        originalKnec: { rawScore: 40, maxScore: 50, levelCode: 'ME', levelLabel: 'Meeting Expectation', sourceRow: 12 },
+        localCorrection: { correctedAt: GENERATED, reason: 'Clerical correction' } }]
+    });
+    const slip = buildLearnerSlip({ school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1', assessments, rows, generatedAt: GENERATED });
+    const entry = slip.subjects[0].entries[0];
+    assert.equal(entry.rawScore, 39);
+    assert.equal(entry.originalKnec.rawScore, 40);
+    assert.equal(entry.originalKnec.levelCode, 'ME');
+    assert.match(entry.sourceLabel, /not KNEC-amended/);
+  });
+
   test('each level on a slip says where it came from, and percentages are labelled as derived', () => {
     const slip = buildLearnerSlip({
       school: SCHOOL,
@@ -463,6 +479,19 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.match(csv, /Assessment source/);
     assert.match(csv, /School-recorded/);
     assert.match(csv, /KNEC import/);
+    const corrected = joinResults({
+      assessments: [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }],
+      students: [STUDENTS[0]],
+      results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
+        originalKnec: { rawScore: 40, maxScore: 50, levelCode: 'ME', levelLabel: 'Meeting Expectation', sourceRow: 12 },
+        localCorrection: { reason: 'Clerical correction' } }]
+    });
+    const correctedCsv = resultsCsv(corrected);
+    assert.match(correctedCsv, /Original KNEC score/);
+    assert.match(correctedCsv, /Original KNEC level/);
+    assert.match(correctedCsv, /40/);
+    assert.match(correctedCsv, /ME/);
+    assert.match(correctedCsv, /not KNEC-amended/);
   });
 
   test('missing assessments retain their exact source identity on a learner slip', () => {
