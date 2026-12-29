@@ -2,6 +2,7 @@ import { dbGet, dbPut, dbDelete, dbGetAllForSchool, dbQueryByIndex, dbTransactio
 import { requirePermission } from '../core/rbac.js';
 import { writeAuditLog } from '../core/audit.js';
 import { assertSameSchool } from '../core/tenant.js';
+import { originalKnecForResult, originalKnecSnapshotOf } from '../core/sba/provenance.js';
 import { canDownloadReportForStudent, teacherCoversReportStudent } from '../core/class-teacher.js';
 import { classLabel } from '../core/curriculum.js';
 import { verifyPassword } from '../core/auth.js';
@@ -668,14 +669,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
   const remarks = changes.remarks !== undefined ? String(changes.remarks).trim() : previous.remarks;
   const correctedAt = nowIso();
   const originalKnec = resultSourceKind === 'knec_import'
-    ? (previous.originalKnec || {
-      state: previous.state, rawScore: previous.rawScore ?? null,
-      rawScoreText: previous.rawScoreText ?? '', maxScore: previous.maxScore ?? assessment.maxScore ?? null,
-      percentage: previous.percentage ?? null, levelCode: previous.levelCode ?? null,
-      levelLabel: previous.levelLabel ?? null, levelProvenance: previous.levelProvenance ?? null,
-      rawLevelText: previous.rawLevelText ?? '', sourceRow: previous.sourceRow ?? null,
-      batchId: previous.batchId ?? null, importedAt: previous.importedAt || previous.updatedAt || null
-    })
+    ? (previous.originalKnec || originalKnecSnapshotOf({ ...previous, maxScore: previous.maxScore ?? assessment.maxScore }))
     : previous.originalKnec || null;
   const next = {
     ...previous,
@@ -760,6 +754,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
 }
 
 export async function listResultRevisions(user, resultId, { schoolId: requested } = {}) {
+  if (user?.role === 'student') throw new Error('Students cannot view SBA revision history.');
   await requirePermission(user, 'sba', 'view');
   const schoolId = schoolIdFor(user, requested);
   const result = await dbGet('sba_results', resultId);
@@ -768,6 +763,7 @@ export async function listResultRevisions(user, resultId, { schoolId: requested 
   const assessment = await assessmentFor(user, result.assessmentId, schoolId);
   const learner = await dbGet('students', result.studentId);
   if (!learner) throw new Error('Learner record not found.');
+  assertSameSchool(learner, { ...user, schoolId });
   if (user.role === 'teacher' && !(await canDownloadReportForStudent(user, learner))) {
     throw new Error('You are not allowed to view this learner’s result history.');
   }
@@ -818,7 +814,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
           term: assessment.term,
           sourceKind: resultSourceKindOf(row, assessment),
           localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
-          originalKnec: row.originalKnec || null,
+          originalKnec: originalKnecForResult(row, resultSourceKindOf(row, assessment)),
           state: row.state,
           reviewState: row.reviewState,
           rawScore: row.rawScore,
@@ -860,7 +856,7 @@ export async function listFinalizedSbaResultsForStudent(user, studentId, { acade
         term: assessment.term,
         sourceKind: resultSourceKindOf(row, assessment),
         localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
-        originalKnec: row.originalKnec || null,
+        originalKnec: originalKnecForResult(row, resultSourceKindOf(row, assessment)),
         state: row.state,
         reviewState: row.reviewState,
         rawScore: row.rawScore,
