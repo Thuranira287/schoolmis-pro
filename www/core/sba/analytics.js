@@ -1,4 +1,5 @@
 import { RESULT_STATES } from './interpretation.js';
+import { originalKnecForResult } from './provenance.js';
 
 export const MIN_SAMPLE_FOR_RANKING = 5;
 const OVERALL = '_overall';
@@ -22,6 +23,7 @@ export function joinResults({ assessments, students, results }) {
     const assessment = assessmentById.get(result.assessmentId);
     const student = studentById.get(result.studentId);
     if (!assessment || !student) continue;
+    const sourceKind = result.sourceKind || assessment.sourceKind || 'knec_import';
     rows.push({
       resultId: result.id,
       assessmentId: assessment.id,
@@ -52,7 +54,11 @@ export function joinResults({ assessments, students, results }) {
       remarks: result.remarks || '',
       reviewState: result.reviewState || 'imported',
       sourceRow: result.sourceRow ?? null,
-      batchId: result.batchId ?? null
+      batchId: result.batchId ?? null,
+      sourceKind,
+      originalKnec: originalKnecForResult(result, sourceKind),
+      localCorrection: result.localCorrection || null,
+      revision: result.revision ?? 1
     });
   }
   return rows;
@@ -64,6 +70,7 @@ export function filterAssessments(assessments, filters = {}) {
     (!filters.term || normalize(item.term) === normalize(filters.term)) &&
     (!filters.classLabel || normalize(item.classLabel) === normalize(filters.classLabel)) &&
     (!filters.subject || normalize(item.subject) === normalize(filters.subject)) &&
+    (!filters.sourceKind || normalize(item.sourceKind || 'knec_import') === normalize(filters.sourceKind)) &&
     (!filters.assessmentId || item.id === filters.assessmentId) &&
     (!filters.status || item.status === filters.status)
   );
@@ -103,6 +110,7 @@ export function buildPairs({ assessments, students, rows }) {
       pairs.push({
         assessmentId: assessment.id,
         assessmentTitle: assessment.title,
+        sourceKind: assessment.sourceKind || 'knec_import',
         assessmentDate: assessment.assessmentDate || '',
         assessmentStatus: assessment.status,
         scaleKey: scaleKeyOf(assessment),

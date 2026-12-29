@@ -1,3 +1,4 @@
+import { stateLabel } from '../core/sba/interpretation.js';
 function getJsPDF() {
   const mod = window.jspdf || window.jsPDF;
   if (!mod) throw new Error("jsPDF failed to load. Check CDN scripts / network.");
@@ -79,6 +80,7 @@ function drawFooters(doc, reportId) {
 
 function scoreText(entry) {
   if (entry.state !== 'assessed') return '—';
+  if (entry.rawScore === null || entry.rawScore === undefined) return '—';
   const score = `${entry.rawScore} / ${entry.maxScore ?? '—'}`;
   return entry.percentage === null ? score : `${score} (${entry.percentage}%)`;
 }
@@ -86,6 +88,21 @@ function scoreText(entry) {
 function levelText(entry) {
   if (!entry.levelLabel) return '—';
   return entry.levelSource ? `${entry.levelLabel} (${entry.levelSource})` : entry.levelLabel;
+}
+
+function originalKnecText(entry) {
+  const original = entry.originalKnec;
+  if (!original) return '—';
+  const parts = [stateLabel(original.state)];
+  if (original.rawScoreText || original.rawScore !== null && original.rawScore !== undefined) {
+    parts.push(`Score ${original.rawScoreText || original.rawScore}`);
+  }
+  if (original.maxScore !== null && original.maxScore !== undefined) parts.push(`max ${original.maxScore}`);
+  if (original.rawStatusText) parts.push(`source status: ${original.rawStatusText}`);
+  const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
+  if (level) parts.push(`level ${level}`);
+  if (original.percentage !== null && original.percentage !== undefined) parts.push(`derived ${Math.round(original.percentage * 10) / 10}%`);
+  return parts.join(' · ');
 }
 
 function sectionTitle(doc, y, text) {
@@ -130,14 +147,21 @@ export async function generateLearnerSlipPdf(slip) {
     doc.autoTable({
       startY: y,
       head: [
-        [{ content: subject.subject, colSpan: 5, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
-        ['Assessment', 'Date', 'Score', 'Level', 'Result']
+        [{ content: subject.subject, colSpan: 8, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
+        ['Assessment', 'Date', 'Source', 'Current score', 'Current level', 'Original KNEC value', 'Result', 'Local correction']
       ],
-      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', scoreText(entry), levelText(entry), entry.stateLabel]),
+      body: subject.entries.map(entry => [
+        entry.assessmentTitle, entry.date || '—',
+        entry.sourceLabel || 'Official KNEC import (KNEC-released result)',
+        scoreText(entry), levelText(entry),
+        originalKnecText(entry),
+        entry.stateLabel,
+        entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
+      ]),
       theme: 'striped',
       headStyles: { fillColor: NAVY, textColor: 255, fontSize: 9 },
       styles: { fontSize: 9, cellPadding: 2.5 },
-      columnStyles: { 2: { halign: 'center' } }
+      columnStyles: { 3: { halign: 'center' } }
     });
     y = doc.lastAutoTable.finalY + 4;
     if (subject.competencies.length) {
@@ -157,8 +181,8 @@ export async function generateLearnerSlipPdf(slip) {
   if (slip.missing.length) {
     doc.autoTable({
       startY: y,
-      head: [[{ content: 'Assessments with no result recorded', colSpan: 2, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold' } }]],
-      body: slip.missing.map(item => [item.assessmentTitle, item.subject]),
+      head: [[{ content: 'Assessments with no result recorded', colSpan: 3, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold' } }], ['Assessment', 'Subject', 'Source']],
+      body: slip.missing.map(item => [item.assessmentTitle, item.subject, item.sourceLabel || 'Official KNEC import']),
       theme: 'grid',
       styles: { fontSize: 8.5, cellPadding: 2.5 }
     });
@@ -225,6 +249,17 @@ export async function generateAnalysisSummaryPdf({ school, heading, filterLine, 
   });
 
   let y = doc.lastAutoTable.finalY + 6;
+  if (summary.bySource?.length) {
+    doc.autoTable({
+      startY: y,
+      head: [['Result source', 'Expected', 'Assessed', 'Missing', 'Completion', 'Mean']],
+      body: summary.bySource.map(item => [item.key === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC import (KNEC-released result)', item.expected, item.assessed, item.missing, pct(item.completionRate), `${fmt(item.percentStats.mean)}%`]),
+      theme: 'striped',
+      headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8.5 },
+      styles: { fontSize: 8, cellPadding: 2 }
+    });
+    y = doc.lastAutoTable.finalY + 6;
+  }
   doc.autoTable({
     startY: y,
     head: [['Percentage band', 'Assessed results']],

@@ -5,16 +5,18 @@ import { resetTestEnvironment } from './setup.js';
 
 import { bootstrapFirstSuperAdmin, registerUser } from '../www/core/auth.js';
 import { seedTestSchool, activateTestSchool } from './helpers/schools.js';
-import { createStudent } from '../www/modules/students.js';
+import { createStudent, listStudents } from '../www/modules/students.js';
 import { createTeacher } from '../www/modules/teachers.js';
 import { dbGetAll, dbGetAllForSchool, dbQueryByIndex, dbPut } from '../www/core/db.js';
 import { suggestMapping } from '../www/core/sba/mapping.js';
+import { analyseImport, parseImportText } from '../www/core/sba/import-engine.js';
 import {
   createAssessment, listAssessments, getAssessment, updateAssessment, deleteAssessment,
+  listSchoolAssessmentRoster, recordSchoolAssessmentResults,
   markAssessmentReviewed, finalizeAssessment, reopenAssessment,
   previewImport, commitImport, recordCancelledImport, listBatches, getBatch,
-  correctResult, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
-  listResultsForAssessment, batchStatusFor, saveMappingProfile, listMappingProfiles
+  correctResult, listResultRevisions, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
+  listResultsForAssessment, listMySbaResults, listFinalizedSbaResultsForStudent, batchStatusFor, saveMappingProfile, listMappingProfiles
 } from '../www/modules/sba.js';
 
 const HEADERS = ['KNEC Assessment No', 'Learner Name', 'Score', 'Status', 'Subject', 'Max', 'Strand', 'Remarks'];
@@ -92,6 +94,61 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
     assert.equal(assessment.createdBy, admin.id);
   });
 
+
+  test('school-recorded assessments use separate provenance and the actual grade/stream register', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    await createStudent(adminB, { admNo: 'ADM-B-REC-002', knecNumber: 'SBB-002', firstName: 'Irene', lastName: 'Muli', grade: 8, class: '8 East' });
+    await createStudent(adminB, { admNo: 'ADM-B-REC-003', knecNumber: 'SBB-003', firstName: 'John', lastName: 'Kamau', grade: 8, class: '8 East' });
+    await createStudent(adminB, { admNo: 'ADM-B-REC-004', knecNumber: 'SBB-004', firstName: 'Lydia', lastName: 'Auma', grade: 7, class: '7 West' });
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'Science practical evidence', code: 'SCH-REC-1', type: 'Practical', source: 'School record', sourceKind: 'school_recorded' });
+    assert.equal(schoolAssessment.sourceKind, 'school_recorded');
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    assert.equal(roster.length, 3);
+    assert.ok(roster.every(student => student.classLabel === '8 East'));
+    const saved = await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [
+      { studentId: roster[0].id, score: '18', remarks: 'Completed practical task' },
+      { studentId: roster[1].id, score: '', remarks: 'Not yet assessed' }
+    ]);
+    assert.equal(saved.saved, 2);
+    const rows = await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id);
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every(row => row.sourceKind === 'school_recorded'));
+    assert.equal(rows.find(row => row.studentId === roster[0].id).percentage, 36);
+    assert.equal(rows.find(row => row.studentId === roster[1].id).state, 'missing');
+    assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
+    await activateTestSchool('SCH-SBA-A');
+  });
+
+  test('school register matching supports separate grade and stream fields', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    await createStudent(adminB, { admNo: 'ADM-B-SEPARATE-001', knecNumber: 'SBB-SEPARATE-001', firstName: 'Musa', lastName: 'Kiptoo', grade: 8, class: 'North' });
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'Grade 8 North project', code: 'SCH-REC-SEPARATE', classLabel: 'Grade 8 - North', source: 'School record', sourceKind: 'school_recorded', type: 'Project' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    assert.equal(roster.length, 1);
+    assert.equal(roster[0].firstName, 'Musa');
+    await activateTestSchool('SCH-SBA-A');
+  });
+
+  test('school-recorded results reject learners outside the selected register and invalid scores', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, title: 'English written task', code: 'SCH-REC-2', type: 'Written', source: 'School record', sourceKind: 'school_recorded' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    const outside = (await listStudents(adminB, { pageSize: 500 })).results.find(student => student.grade === 7);
+    await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: outside.id, score: '10' }]), /not in this assessment/);
+    await assert.rejects(() => recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: roster[0].id, score: '51' }]), /between 0 and 50/);
+    await activateTestSchool('SCH-SBA-A');
+  });
+
+  test('assessment source provenance cannot be changed after results are recorded', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, code: 'SOURCE-LOCK-1', source: 'School record', sourceKind: 'school_recorded' });
+    const roster = await listSchoolAssessmentRoster(adminB, schoolAssessment.id);
+    await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [{ studentId: roster[0].id, score: '12' }]);
+    await assert.rejects(() => updateAssessment(adminB, schoolAssessment.id, { ...ASSESSMENT_INPUT, code: 'SOURCE-LOCK-1', source: 'KNEC portal export', sourceKind: 'knec_import' }), /provenance cannot be changed/);
+    assert.equal((await getAssessment(adminB, schoolAssessment.id)).sourceKind, 'school_recorded');
+    await activateTestSchool('SCH-SBA-A');
+  });
+
   test('an assessment code cannot be reused within the school, in any letter case', async () => {
     await assert.rejects(() => createAssessment(admin, { ...ASSESSMENT_INPUT, code: 'math-t2' }), /already exists/);
   });
@@ -148,18 +205,45 @@ describe('modules/sba.js — assessments, permissions and school isolation', () 
 });
 
 describe('modules/sba.js — importing a KNEC export', () => {
-  let admin, principal, teacher, assessment;
+  let admin, adminB, principal, teacher, assessment;
   const text = sheetOf(CLEAN_ROWS);
 
   before(async () => {
     admin = (await dbGetAll('users')).find(user => user.email === 'admin@sba.test');
+    adminB = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
     principal = (await dbGetAll('users')).find(user => user.email === 'principal@sba.test');
     teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
   });
 
+  test('school-recorded assessments cannot receive official KNEC imports', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    const schoolAssessment = await createAssessment(adminB, { ...ASSESSMENT_INPUT, code: 'SCHOOL-ONLY-1', source: 'School record', sourceKind: 'school_recorded' });
+    await assert.rejects(() => previewImport(adminB, importInput(schoolAssessment.id, text)), /not an official KNEC import/i);
+    await activateTestSchool('SCH-SBA-A');
+  });
+
   test('a principal cannot import results', async () => {
     await assert.rejects(() => previewImport(principal, importInput(assessment.id, text)), /not permitted to import sba/);
+  });
+
+
+  test('KNEC imports do not infer official grades from school-configured bands', async () => {
+    const parsed = parseImportText(text);
+    const students = (await listStudents(admin, { pageSize: 500 })).results;
+    const analysis = analyseImport({
+      parsed,
+      mapping: suggestMapping(HEADERS).mapping,
+      assessment: {
+        ...assessment,
+        sourceKind: 'knec_import',
+        performanceLevels: [{ code: 'LOCAL-A', label: 'Local excellent', minPercent: 0 }]
+      },
+      students
+    });
+    assert.equal(analysis.rows[0].percentage, 90);
+    assert.equal(analysis.rows[0].level, null);
+    assert.equal(analysis.rows[0].levelConsistency, 'not_checked');
   });
 
   test('a preview reports the rows and writes nothing to the results', async () => {
@@ -192,9 +276,19 @@ describe('modules/sba.js — importing a KNEC export', () => {
     assert.equal(results.length, 3);
     const amina = results.find(row => row.knecNumber === 'SBA-001');
     assert.equal(amina.rawScore, 45);
+    assert.equal(amina.sourceKind, 'knec_import');
     assert.equal(amina.percentage, 90);
     assert.equal(amina.sourceRow, 2);
+    assert.equal(amina.originalKnec.rawScore, 45);
+    assert.equal(amina.originalKnec.rawScoreText, '45');
+    assert.equal(amina.originalKnec.maxScore, 50);
+    assert.equal(amina.originalKnec.sourceRow, 2);
+    assert.ok(amina.originalKnec.importedAt);
     assert.equal(amina.batchId, committed.batchId);
+    const exportedCsv = await exportResultsCsv(admin, { filters: { assessmentId: assessment.id } });
+    assert.match(exportedCsv, /Original KNEC raw score/);
+    assert.match(exportedCsv, /SBA-001/);
+    assert.match(exportedCsv, /45/);
   });
 
   test('a missing score is stored as missing and a zero score as assessed zero', async () => {
@@ -313,11 +407,13 @@ describe('modules/sba.js — importing a KNEC export', () => {
 });
 
 describe('modules/sba.js — review, finalization, corrections', () => {
-  let admin, principal, assessment;
+  let admin, adminB, principal, teacher, assessment;
 
   before(async () => {
     admin = (await dbGetAll('users')).find(user => user.email === 'admin@sba.test');
+    adminB = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
     principal = (await dbGetAll('users')).find(user => user.email === 'principal@sba.test');
+    teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
   });
 
@@ -337,6 +433,114 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal((await getAssessment(admin, assessment.id)).status, 'finalized');
     const results = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     assert.ok(results.every(row => row.reviewState === 'finalized'));
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const learnerSlip = await buildLearnerSlipFor(admin, { studentId: learner.id, academicYear: assessment.academicYear, term: assessment.term });
+    const learnerEntry = learnerSlip.subjects.flatMap(subject => subject.entries).find(item => item.assessmentTitle === assessment.title);
+    assert.ok(learnerEntry, 'finalized KNEC result should appear on the learner slip');
+    assert.equal(learnerEntry.rawScore, 44);
+    assert.equal(learnerEntry.originalKnec.rawScore, 45);
+    assert.equal(learnerEntry.originalKnec.rawScoreText, '45');
+    assert.equal(learnerEntry.originalKnec.maxScore, 50);
+    assert.equal(learnerEntry.originalKnec.sourceRow, 2);
+  });
+
+  test('learner-facing SBA slips exclude recorded evidence until both assessment and result are finalized', async () => {
+    await activateTestSchool('SCH-SBA-B');
+    const learner = await createStudent(adminB, {
+      admNo: 'ADM-SBA-FINAL-001', knecNumber: 'SBA-FINAL-001',
+      firstName: 'Musa', lastName: 'Kiptoo', grade: 8, class: 'East'
+    });
+    const schoolAssessment = await createAssessment(adminB, {
+      ...ASSESSMENT_INPUT,
+      title: 'School-recorded practical evidence',
+      code: 'SCHOOL-PRACTICAL-FINAL',
+      classLabel: '8 East',
+      source: 'School record',
+      sourceKind: 'school_recorded',
+      type: 'Practical'
+    });
+    const learnerUser = { id: adminB.id, role: 'student', schoolId: 'SCH-SBA-B', studentId: learner.id };
+    try {
+      await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [
+        { studentId: learner.id, score: '32', remarks: 'Practical evidence recorded by school' }
+      ]);
+      const pendingSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
+
+      const pendingCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
+      assert.match(pendingCsv, /School-recorded evidence \(not KNEC-issued\)/);
+      assert.match(pendingCsv, /School-recorded — pending review/);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
+      await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
+      const finalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      const schoolEntry = finalizedSlip.subjects.flatMap(subject => subject.entries)
+        .find(item => item.assessmentTitle === 'School-recorded practical evidence');
+      assert.ok(schoolEntry);
+      assert.equal(schoolEntry.sourceLabel, 'School-recorded evidence (not KNEC-issued)');
+      assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+      const visibleToLearner = await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' });
+      assert.ok(visibleToLearner.some(row => row.assessmentTitle === 'School-recorded practical evidence' && row.sourceKind === 'school_recorded'));
+      const finalizedRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
+      await dbPut('sba_results', { ...finalizedRow, reviewState: 'reviewed' });
+      const rowNotFinalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(rowNotFinalizedSlip), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
+      await dbPut('sba_results', finalizedRow);
+      await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
+      await assert.rejects(
+        () => previewImport(adminB, importInput(schoolAssessment.id, sheetOf(CLEAN_ROWS))),
+        /not an official KNEC import/
+      );
+      const reopenedCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
+      assert.match(reopenedCsv, /School-recorded — pending review/);
+      const hiddenAfterReopen = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(hiddenAfterReopen), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
+      const schoolRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
+      await correctResult(adminB, schoolRow.id, { rawScore: 31 }, 'Corrected after source recheck');
+      assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
+      const correctedRows = await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id);
+      assert.ok(correctedRows.every(row => row.reviewState === 'recorded'));
+      assert.equal(correctedRows[0].sourceKind, 'school_recorded');
+      await assert.rejects(() => finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1'), /is recorded/);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
+      await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
+      const reFinalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.ok(reFinalizedSlip.subjects.flatMap(subject => subject.entries)
+        .some(item => item.assessmentTitle === 'School-recorded practical evidence'));
+      assert.ok((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'));
+    } finally {
+      await activateTestSchool('SCH-SBA-A');
+    }
+  });
+
+  test('finalized SBA lookup rejects cross-school learners and preserves explicit source kinds', async () => {
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const otherSchoolAdmin = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
+    const otherSchoolLearner = (await listStudents(otherSchoolAdmin, { pageSize: 50 })).results[0];
+    await assert.rejects(
+      () => listFinalizedSbaResultsForStudent(admin, otherSchoolLearner.id, { schoolId: 'SCH-SBA-A' }),
+      /different school|not allowed/
+    );
+    const results = await listFinalizedSbaResultsForStudent(admin, learner.id, { academicYear: '2026', term: 'Term 3' });
+    assert.ok(results.every(row => row.reviewState === 'finalized'));
+    assert.ok(results.every(row => row.sourceKind === 'knec_import' || row.sourceKind === 'school_recorded'));
   });
 
   test('a finalized assessment cannot be imported into, edited, or have its results corrected', async () => {
@@ -354,11 +558,16 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal((await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.id === stored.id).rawScore, 44);
   });
 
-  test('reopening needs a reason and the password, and moves the assessment back to reviewed', async () => {
+  test('reopening needs a reason and the password, and returns the assessment to pending review', async () => {
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'no', 'Passw0rd1'), /at least 5 characters/);
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'Typing error in source', 'bad'), /Password confirmation failed/);
     const reopened = await reopenAssessment(admin, assessment.id, 'Typing error in source', 'Passw0rd1');
-    assert.equal(reopened.status, 'reviewed');
+    assert.equal(reopened.status, 'imported');
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const visible = await listFinalizedSbaResultsForStudent(admin, learner.id, { academicYear: '2026', term: 'Term 2' });
+    assert.doesNotMatch(JSON.stringify(visible), /Mathematics Test 2/);
+    const preview = await previewImport(admin, importInput(assessment.id, sheetOf(CLEAN_ROWS)));
+    assert.equal(preview.assessment.status, 'imported');
   });
 
   test('a result correction changes the score, recomputes the percentage, and keeps the old value in history', async () => {
@@ -367,10 +576,59 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(corrected.rawScore, 40);
     assert.equal(corrected.percentage, 80);
     assert.equal(corrected.reviewState, 'imported');
-    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id && item.action === 'corrected');
-    assert.equal(history.length, 1);
-    assert.equal(history[0].previous.rawScore, 44);
-    assert.equal(history[0].reason, 'Re-checked against the marked script');
+    assert.equal(corrected.originalKnec.rawScore, 45);
+    assert.equal(corrected.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(corrected.localCorrection.sourceKind, 'knec_import');
+    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item =>
+      item.resultId === result.id && item.action === 'corrected' && item.reason === 'Re-checked against the marked script');
+    assert.ok(history.length >= 1);
+    const correctionRevision = history.at(-1);
+    assert.equal(correctionRevision.previous.rawScore, 44);
+    assert.equal(correctionRevision.previous.sourceKind, 'knec_import');
+    assert.equal(correctionRevision.previous.sourceRow, 2);
+    assert.ok(correctionRevision.previous.batchId);
+    assert.equal(correctionRevision.previous.originalKnec.rawScore, 45);
+    assert.equal(correctionRevision.previous.originalKnec.maxScore, 50);
+    assert.equal(correctionRevision.next.originalKnec.rawScore, 45);
+    assert.equal(correctionRevision.next.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(correctionRevision.reason, 'Re-checked against the marked script');
+
+    const laterOfficialImport = sheetOf([['SBA-001', 'Amina Wanjiku', '42', '', 'Mathematics', '50', '', ''], CLEAN_ROWS[1], CLEAN_ROWS[2]]);
+    const replacement = await commitImport(admin, importInput(assessment.id, laterOfficialImport, { decision: 'replace' }));
+    assert.equal(replacement.counts.replaced, 1);
+    const afterImport = (await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.id === result.id);
+    assert.equal(afterImport.rawScore, 42);
+    assert.equal(afterImport.originalKnec.rawScore, 45);
+    assert.equal(afterImport.localCorrection, null);
+    const importRevision = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A'))
+      .find(item => item.resultId === result.id && item.reason === 'Replaced by import' && item.next?.rawScore === 42);
+    assert.equal(importRevision.previous.originalKnec.rawScore, 45);
+    assert.equal(importRevision.previous.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(importRevision.next.originalKnec.rawScore, 45);
+    assert.equal(importRevision.next.localCorrection, null);
+    const exportedAfterReplacement = await exportResultsCsv(admin, { filters: { assessmentId: assessment.id } });
+    assert.match(exportedAfterReplacement, /Original KNEC raw score/);
+    assert.match(exportedAfterReplacement, /SBA-001/);
+    assert.match(exportedAfterReplacement, /45/);
+
+    const scopedHistory = await listResultRevisions(admin, result.id);
+    assert.equal(scopedHistory.length, (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id).length);
+    const teacherHistory = await listResultRevisions(teacher, result.id);
+    assert.equal(teacherHistory.length, scopedHistory.length);
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const studentAccount = { id: 'student-sba-history', role: 'student', schoolId: 'SCH-SBA-A', studentId: learner.id };
+    await assert.rejects(() => listResultRevisions(studentAccount, result.id), /cannot view SBA revision history/);
+    const accountantUser = (await dbGetAll('users')).find(user => user.email === 'accounts@sba.test');
+    await assert.rejects(() => listResultRevisions(accountantUser, result.id), /not permitted to view sba/);
+    const teacherProfile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
+    try {
+      await dbPut('teachers', { ...teacherProfile, classTeacherClasses: [] });
+      await assert.rejects(() => listResultRevisions(teacher, result.id), /not allowed to view this learner’s result history/);
+    } finally {
+      await dbPut('teachers', teacherProfile);
+    }
+    await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
+    assert.ok((await dbGetAll('audit_logs')).some(item => item.action === 'sba_result_history_viewed' && item.meta?.resultId === result.id));
   });
 
   test('a correction is refused when the score is above the maximum or the reason is missing', async () => {
@@ -409,6 +667,11 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     accountant = (await dbGetAll('users')).find(user => user.email === 'accounts@sba.test');
     teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     students = await dbGetAllForSchool('students', 'SCH-SBA-A');
+    const assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
+    if (assessment && assessment.status === 'imported') {
+      await markAssessmentReviewed(admin, assessment.id);
+      await finalizeAssessment(admin, assessment.id, 'Passw0rd1');
+    }
   });
 
   test('the overview counts a learner with no result as missing, not as zero', async () => {
@@ -463,6 +726,19 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     assert.match(csv, /SBA-001/);
   });
 
+  test('class-teacher export authorization matches grade and stream when stored separately', async () => {
+    const learner = students.find(item => item.knecNumber === 'SBA-001');
+    const original = { ...learner };
+    await dbPut('students', { ...learner, grade: 8, class: 'East' });
+    try {
+      const csv = await exportResultsCsv(teacher, {});
+      assert.match(csv, /SBA-001/);
+      assert.doesNotMatch(csv, /SBA-010/);
+    } finally {
+      await dbPut('students', original);
+    }
+  });
+
   test('an accountant cannot export SBA results', async () => {
     await assert.rejects(() => exportResultsCsv(accountant, {}), /not permitted to view sba/);
   });
@@ -477,6 +753,20 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     assert.ok(!serialized.includes('Cynthia Achieng'));
     assert.ok(!serialized.includes('SBA-002'));
     assert.match(slip.reportId, /^SBA-2026-TERM3-SBA-001-/);
+  });
+
+  test('a learner with grade and stream stored separately still receives the matching SBA slip rows', async () => {
+    const amina = students.find(item => item.knecNumber === 'SBA-001');
+    const original = { ...amina };
+    await dbPut('students', { ...amina, grade: 8, class: 'East' });
+    try {
+      const slip = await buildLearnerSlipFor(admin, { studentId: amina.id, academicYear: '2026', term: 'Term 3' });
+      assert.equal(slip.learner.knecNumber, 'SBA-001');
+      assert.ok(slip.subjects.some(subject => subject.subject === 'Mathematics' && subject.entries.length > 0));
+      assert.ok(!JSON.stringify(slip).includes('Brian Otieno'));
+    } finally {
+      await dbPut('students', original);
+    }
   });
 
   test('a slip does not include guardian contact details', async () => {
