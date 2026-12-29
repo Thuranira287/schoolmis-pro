@@ -462,6 +462,12 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       assert.equal(schoolEntry.sourceLabel, 'School-recorded');
       assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
       await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
+      await assert.rejects(
+        () => previewImport(adminB, importInput(schoolAssessment.id, sheetOf(CLEAN_ROWS))),
+        /not an official KNEC import/
+      );
+      const reopenedCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
+      assert.match(reopenedCsv, /School-recorded — pending review/);
       const hiddenAfterReopen = await buildLearnerSlipFor(adminB, {
         studentId: learner.id, academicYear: '2026', term: 'Term 2'
       });
