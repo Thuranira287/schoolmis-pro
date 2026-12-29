@@ -425,33 +425,42 @@ describe('modules/sba.js — review, finalization, corrections', () => {
   });
 
   test('learner-facing SBA slips exclude recorded evidence until both assessment and result are finalized', async () => {
-    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
-    const schoolAssessment = await createAssessment(admin, {
+    await activateTestSchool('SCH-SBA-B');
+    const learner = await createStudent(adminB, {
+      admNo: 'ADM-SBA-FINAL-001', knecNumber: 'SBA-FINAL-001',
+      firstName: 'Musa', lastName: 'Kiptoo', grade: 8, class: 'East'
+    });
+    const schoolAssessment = await createAssessment(adminB, {
       ...ASSESSMENT_INPUT,
       title: 'School-recorded practical evidence',
       code: 'SCHOOL-PRACTICAL-FINAL',
+      classLabel: '8 East',
       source: 'School record',
       sourceKind: 'school_recorded',
       type: 'Practical'
     });
-    await recordSchoolAssessmentResults(admin, schoolAssessment.id, [
-      { studentId: learner.id, score: '32', remarks: 'Practical evidence recorded by school' }
-    ]);
-    const pendingSlip = await buildLearnerSlipFor(admin, {
-      studentId: learner.id, academicYear: '2026', term: 'Term 2'
-    });
-    assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
+    try {
+      await recordSchoolAssessmentResults(adminB, schoolAssessment.id, [
+        { studentId: learner.id, score: '32', remarks: 'Practical evidence recorded by school' }
+      ]);
+      const pendingSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
 
-    await markAssessmentReviewed(admin, schoolAssessment.id);
-    await finalizeAssessment(admin, schoolAssessment.id, 'Passw0rd1');
-    const finalizedSlip = await buildLearnerSlipFor(admin, {
-      studentId: learner.id, academicYear: '2026', term: 'Term 2'
-    });
-    const schoolEntry = finalizedSlip.subjects.flatMap(subject => subject.entries)
-      .find(item => item.assessmentTitle === 'School-recorded practical evidence');
-    assert.ok(schoolEntry);
-    assert.equal(schoolEntry.sourceLabel, 'School-recorded');
-    assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
+      await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
+      const finalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      const schoolEntry = finalizedSlip.subjects.flatMap(subject => subject.entries)
+        .find(item => item.assessmentTitle === 'School-recorded practical evidence');
+      assert.ok(schoolEntry);
+      assert.equal(schoolEntry.sourceLabel, 'School-recorded');
+      assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+    } finally {
+      await activateTestSchool('SCH-SBA-A');
+    }
   });
 
   test('finalized SBA lookup rejects cross-school learners and preserves explicit source kinds', async () => {
@@ -486,7 +495,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'no', 'Passw0rd1'), /at least 5 characters/);
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'Typing error in source', 'bad'), /Password confirmation failed/);
     const reopened = await reopenAssessment(admin, assessment.id, 'Typing error in source', 'Passw0rd1');
-    assert.equal(reopened.status, 'reviewed');
+    assert.equal(reopened.status, 'imported');
   });
 
   test('a result correction changes the score, recomputes the percentage, and keeps the old value in history', async () => {
@@ -537,6 +546,11 @@ describe('modules/sba.js — analysis, exports, slips and audit trail', () => {
     accountant = (await dbGetAll('users')).find(user => user.email === 'accounts@sba.test');
     teacher = (await dbGetAll('users')).find(user => user.email === 'teacher@sba.test');
     students = await dbGetAllForSchool('students', 'SCH-SBA-A');
+    const assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
+    if (assessment && assessment.status === 'imported') {
+      await markAssessmentReviewed(admin, assessment.id);
+      await finalizeAssessment(admin, assessment.id, 'Passw0rd1');
+    }
   });
 
   test('the overview counts a learner with no result as missing, not as zero', async () => {
