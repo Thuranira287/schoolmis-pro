@@ -1,0 +1,46 @@
+name: Off-site backup script CI
+
+on:
+  pull_request:
+    branches:
+      - v2-19-development
+    paths:
+      - "scripts/backup-postgres-offsite.sh"
+      - "scripts/preflight-backup-postgres-connection.sh"
+      - "tests/backup-postgres-offsite.test.js"
+      - "tests/preflight-backup-postgres-connection.test.js"
+      - ".github/workflows/offsite-postgres-backup.yml"
+      - ".github/workflows/offsite-backup-script-ci.yml"
+  push:
+    branches:
+      - v2-19-development
+    paths:
+      - "scripts/backup-postgres-offsite.sh"
+      - "scripts/preflight-backup-postgres-connection.sh"
+      - "tests/backup-postgres-offsite.test.js"
+      - "tests/preflight-backup-postgres-connection.test.js"
+      - ".github/workflows/offsite-postgres-backup.yml"
+      - ".github/workflows/offsite-backup-script-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-script-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Bash syntax
+        run: |
+          bash -n scripts/backup-postgres-offsite.sh
+          bash -n scripts/preflight-backup-postgres-connection.sh
+      - name: Run isolated backup tests
+        run: |
+          node --test tests/backup-postgres-offsite.test.js
+          node --test tests/preflight-backup-postgres-connection.test.js
