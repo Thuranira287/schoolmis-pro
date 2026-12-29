@@ -230,7 +230,21 @@ export async function renderStudentPortalPage(user) {
         { label: 'Result', render: row => stateLabel(row.state) },
         { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore} / ${row.maxScore ?? '—'}` : '—' },
         { label: 'Percent', render: row => row.percentage == null ? '—' : `${Math.round(row.percentage * 10) / 10}%` },
-        { key: 'levelLabel', label: 'Level' }
+        { key: 'levelLabel', label: 'Current level' },
+        { label: 'Original KNEC value', render: row => {
+          if (row.sourceKind !== 'knec_import') return 'Not applicable';
+          if (!row.localCorrection) return '—';
+          const original = row.originalKnec;
+          if (!original) return 'Original KNEC snapshot unavailable';
+          if (original.rawScore !== null && original.rawScore !== undefined) {
+            return `${original.rawScore} / ${original.maxScore ?? '—'}`;
+          }
+          const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
+          return level || 'No score or level supplied by KNEC';
+        } },
+        { label: 'School correction', render: row => row.localCorrection
+          ? `${row.localCorrection.reason || 'Reason recorded'} (not KNEC-amended)`
+          : '—' }
       ], sbaRows));
       const periods = [...new Map(sbaRows.map(row => [`${row.academicYear}|${row.term}`, { academicYear: row.academicYear, term: row.term }])).values()];
       for (const period of periods) {
