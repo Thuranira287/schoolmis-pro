@@ -477,6 +477,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       await correctResult(adminB, schoolRow.id, { rawScore: 31 }, 'Corrected after source recheck');
       assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
       assert.equal((await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0].reviewState, 'recorded');
+      assert.equal((await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0].sourceKind, 'school_recorded');
       await assert.rejects(() => finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1'), /is recorded/);
       await markAssessmentReviewed(adminB, schoolAssessment.id);
       await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
@@ -518,7 +519,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal((await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.id === stored.id).rawScore, 44);
   });
 
-  test('reopening needs a reason and the password, and moves the assessment back to reviewed', async () => {
+  test('reopening needs a reason and the password, and returns the assessment to pending review', async () => {
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'no', 'Passw0rd1'), /at least 5 characters/);
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'Typing error in source', 'bad'), /Password confirmation failed/);
     const reopened = await reopenAssessment(admin, assessment.id, 'Typing error in source', 'Passw0rd1');
