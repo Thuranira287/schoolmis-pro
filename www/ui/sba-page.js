@@ -382,7 +382,7 @@ async function openResultHistory(ctx, row) {
     const originalDetails = original
       ? [
           `Result: ${stateLabel(original.state)}`,
-          `Raw score: ${original.rawScoreText || original.rawScore ?? '—'}`,
+          `Raw score: ${(original.rawScoreText || original.rawScore) ?? '—'}`,
           `Maximum score: ${original.maxScore ?? '—'}`,
           `Level: ${original.levelCode || original.levelLabel || original.rawLevelText || '—'}`,
           `Source row: ${original.sourceRow ?? '—'}`,
