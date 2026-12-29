@@ -585,6 +585,10 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     const correctionRevision = history.at(-1);
     assert.equal(correctionRevision.previous.rawScore, 44);
     assert.equal(correctionRevision.previous.sourceKind, 'knec_import');
+    assert.equal(correctionRevision.previous.sourceRow, 2);
+    assert.ok(correctionRevision.previous.batchId);
+    assert.equal(correctionRevision.previous.originalKnec.rawScore, 45);
+    assert.equal(correctionRevision.previous.originalKnec.maxScore, 50);
     assert.equal(correctionRevision.next.originalKnec.rawScore, 45);
     assert.equal(correctionRevision.next.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(correctionRevision.reason, 'Re-checked against the marked script');
