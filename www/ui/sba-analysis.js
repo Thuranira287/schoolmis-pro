@@ -24,7 +24,14 @@ function levelCell(row) {
 
 function filterLine(filters) {
   const source = filters.sourceKind === 'knec_import' ? 'Official KNEC imports' : filters.sourceKind === 'school_recorded' ? 'School-recorded' : '';
-  return [source, filters.academicYear, filters.term, filters.classLabel, filters.subject].filter(Boolean).join(' · ') || 'All results';
+  const status = filters.status ? ({
+    draft: 'Draft',
+    imported: 'Imported — pending review',
+    recorded: 'School-recorded — pending review',
+    reviewed: 'Reviewed — pending finalization',
+    finalized: 'Finalized'
+  }[filters.status] || filters.status) : '';
+  return [source, status, filters.academicYear, filters.term, filters.classLabel, filters.subject].filter(Boolean).join(' · ') || 'All results';
 }
 
 function section(title, ...children) {
@@ -46,7 +53,7 @@ function comparisonTable(items, nameLabel, onRecords) {
 
 const PAIR_COLUMNS = [
   { label: 'Assessment', render: pair => pair.assessmentTitle },
-  { label: 'Source', render: pair => pair.sourceKind === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
+  { label: 'Source', render: pair => pair.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC result (imported)' },
   { label: 'Subject', render: pair => pair.subject },
   { label: 'Grade / Stream', render: pair => pair.classLabel },
   { label: 'KNEC No', render: pair => pair.knecNumber || 'Not recorded' },
@@ -89,7 +96,7 @@ function renderBody(ctx, data, summary, filters, host) {
   const sourceSection = section('Source breakdown',
     note('School-recorded evidence and official KNEC-imported results are separate sources. Combined overview figures below include both only when “All SBA sources” is selected; use the source filter for source-specific analysis.'),
     sourceBreakdown.length ? el('div', { class: 'table-scroll' }, renderTable([
-      { label: 'Source', render: item => item.key === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
+      { label: 'Source', render: item => item.key === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC result (imported)' },
       { label: 'Expected', render: item => item.expected },
       { label: 'Assessed', render: item => item.assessed },
       { label: 'Missing', render: item => item.missing },
@@ -210,7 +217,7 @@ function renderBody(ctx, data, summary, filters, host) {
       history.results.length
         ? el('div', { class: 'table-scroll' }, renderTable([
           { label: 'Assessment', render: row => row.assessmentTitle },
-          { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
+          { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC result (imported)' },
           { label: 'Date', render: row => row.assessmentDate || '—' },
           { label: 'Subject', render: row => row.subject },
           { label: 'Result', render: row => stateLabel(row.state) },
