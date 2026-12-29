@@ -441,6 +441,39 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.throws(() => buildLearnerSlip({ school: SCHOOL, learner: null, assessments: [], rows: [], generatedAt: GENERATED }), /one learner/);
   });
 
+  test('the results CSV labels school-recorded evidence and official KNEC imports separately', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: [STUDENTS[0]],
+      results: [
+        { ...result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }), sourceKind: 'knec_import' },
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    const csv = resultsCsv(rows);
+    assert.match(csv, /Assessment source/);
+    assert.match(csv, /School-recorded/);
+    assert.match(csv, /KNEC import/);
+  });
+
+  test('missing assessments retain their exact source identity on a learner slip', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'school_recorded' }
+    ];
+    const slip = buildLearnerSlip({
+      school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1',
+      assessments, rows: [], generatedAt: GENERATED
+    });
+    assert.equal(slip.missing.length, 1);
+    assert.equal(slip.missing[0].assessmentId, 'A1');
+    assert.equal(slip.missing[0].sourceKind, 'school_recorded');
+    assert.equal(slip.missing[0].sourceLabel, 'School-recorded');
+  });
+
   test('the results CSV neutralises formulas in untrusted remarks and keeps the raw state wording', () => {
     const rows = joinResults({
       assessments: ASSESSMENTS,
