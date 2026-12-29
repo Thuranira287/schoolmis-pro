@@ -144,7 +144,7 @@ export function resultsCsv(rows) {
     'Subject', 'Class', 'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
     'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source',
     'Original KNEC result state', 'Original KNEC raw score', 'Original KNEC raw score text', 'Original KNEC raw status text',
-    'Original KNEC maximum score', 'Original KNEC percentage', 'Original KNEC level code',
+    'Original maximum score', 'Derived percentage at original import', 'Original KNEC level code',
     'Original KNEC level label', 'Original KNEC raw level text', 'Original KNEC level source',
     'Original KNEC source row', 'Original KNEC import batch', 'Original KNEC imported at',
     'Local correction', 'Correction reason', 'Remarks', 'Source row', 'Import batch'
