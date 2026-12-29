@@ -53,7 +53,10 @@ export function joinResults({ assessments, students, results }) {
       reviewState: result.reviewState || 'imported',
       sourceRow: result.sourceRow ?? null,
       batchId: result.batchId ?? null,
-      sourceKind: result.sourceKind || assessment.sourceKind || 'knec_import'
+      sourceKind: result.sourceKind || assessment.sourceKind || 'knec_import',
+      originalKnec: result.originalKnec || null,
+      localCorrection: result.localCorrection || null,
+      revision: result.revision ?? 1
     });
   }
   return rows;

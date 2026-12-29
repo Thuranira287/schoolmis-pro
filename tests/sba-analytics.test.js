@@ -184,6 +184,11 @@ describe('core/sba/analytics.js — pairs, missing results and completion', () =
     });
     assert.equal(rows.find(row => row.assessmentId === 'A1').sourceKind, 'knec_import');
     assert.equal(rows.find(row => row.assessmentId === 'A2').sourceKind, 'school_recorded');
+    const correctedResult = { ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import', originalKnec: { rawScore: 40 }, localCorrection: { reason: 'Clerical correction' }, revision: 2 };
+    const correctedRows = joinResults({ assessments: [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }], students: [STUDENTS[0]], results: [correctedResult] });
+    assert.equal(correctedRows[0].originalKnec.rawScore, 40);
+    assert.equal(correctedRows[0].localCorrection.reason, 'Clerical correction');
+    assert.equal(correctedRows[0].revision, 2);
     const pairs = buildPairs({ assessments, students: [STUDENTS[0]], rows });
     assert.deepEqual(pairs.map(pair => pair.sourceKind), ['knec_import', 'school_recorded']);
     const grouped = groupPairs(pairs, pair => pair.sourceKind);
