@@ -471,7 +471,7 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.equal(slip.missing.length, 1);
     assert.equal(slip.missing[0].assessmentId, 'A1');
     assert.equal(slip.missing[0].sourceKind, 'school_recorded');
-    assert.equal(slip.missing[0].sourceLabel, 'School-recorded');
+    assert.equal(slip.missing[0].sourceLabel, 'School-recorded evidence (not KNEC-issued)');
   });
 
   test('the results CSV neutralises formulas in untrusted remarks and keeps the raw state wording', () => {
