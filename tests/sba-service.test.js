@@ -432,6 +432,15 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal((await getAssessment(admin, assessment.id)).status, 'finalized');
     const results = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     assert.ok(results.every(row => row.reviewState === 'finalized'));
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const learnerSlip = await buildLearnerSlipFor(admin, { studentId: learner.id, academicYear: '2026', term: 'Term 2' });
+    const learnerEntry = learnerSlip.subjects.flatMap(subject => subject.entries).find(item => item.assessmentTitle === 'Mathematics Test 2');
+    assert.ok(learnerEntry, 'finalized KNEC result should appear on the learner slip');
+    assert.equal(learnerEntry.rawScore, 42);
+    assert.equal(learnerEntry.originalKnec.rawScore, 45);
+    assert.equal(learnerEntry.originalKnec.rawScoreText, '45');
+    assert.equal(learnerEntry.originalKnec.maxScore, 50);
+    assert.equal(learnerEntry.originalKnec.sourceRow, 2);
   });
 
   test('learner-facing SBA slips exclude recorded evidence until both assessment and result are finalized', async () => {
