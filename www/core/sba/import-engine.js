@@ -2,6 +2,7 @@ import { parseCsv, toCsv } from '../csv.js';
 import { normalizeKnecNumber } from '../learner-id.js';
 import { FIELDS, mappingProblems } from './mapping.js';
 import { normalizeStatus, parseRawScore, parseMaxScore, interpretResult } from './interpretation.js';
+import { originalKnecSnapshotOf } from './provenance.js';
 
 export const DEFAULT_LIMITS = { maxBytes: 2 * 1024 * 1024, maxRows: 5000 };
 const ALLOWED_TYPES = ['', 'text/csv', 'text/plain', 'application/vnd.ms-excel', 'application/csv'];
@@ -383,20 +384,7 @@ export function planWrites(analysis, { decision = null, batchId, actorId, now, a
         ...buildResult(row, assessment, { batchId, now, revision: (previous.revision || 1) + 1 }),
         // Preserve the first KNEC-issued values as an immutable reference even
         // when a later official import replaces the current imported values.
-        originalKnec: previous.originalKnec || {
-          state: previous.state,
-          rawScore: previous.rawScore ?? null,
-          rawScoreText: previous.rawScoreText ?? '',
-          maxScore: previous.maxScore ?? null,
-          percentage: previous.percentage ?? null,
-          levelCode: previous.levelCode ?? null,
-          levelLabel: previous.levelLabel ?? null,
-          levelProvenance: previous.levelProvenance ?? null,
-          rawLevelText: previous.rawLevelText ?? '',
-          sourceRow: previous.sourceRow ?? null,
-          batchId: previous.batchId ?? null,
-          importedAt: previous.importedAt || previous.updatedAt || null
-        },
+        originalKnec: previous.originalKnec || originalKnecSnapshotOf(previous),
         // A replacement by a new official KNEC import is no longer an active
         // school correction. The prior correction remains in revision history.
         localCorrection: null
@@ -430,7 +418,7 @@ export function planWrites(analysis, { decision = null, batchId, actorId, now, a
 }
 
 export function buildResult(row, assessment, { batchId, now, revision }) {
-  return {
+  const result = {
     id: row.resultKey,
     schoolId: assessment.schoolId,
     sourceKind: assessment.sourceKind || 'knec_import',
@@ -457,6 +445,10 @@ export function buildResult(row, assessment, { batchId, now, revision }) {
     revision,
     updatedAt: now
   };
+  if (result.sourceKind === 'knec_import') {
+    result.originalKnec = originalKnecSnapshotOf(result);
+  }
+  return result;
 }
 
 export function buildRevision(previous, next, { actorId, now, batchId, reason }) {
