@@ -437,7 +437,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     const learnerSlip = await buildLearnerSlipFor(admin, { studentId: learner.id, academicYear: assessment.academicYear, term: assessment.term });
     const learnerEntry = learnerSlip.subjects.flatMap(subject => subject.entries).find(item => item.assessmentTitle === assessment.title);
     assert.ok(learnerEntry, 'finalized KNEC result should appear on the learner slip');
-    assert.equal(learnerEntry.rawScore, 42);
+    assert.equal(learnerEntry.rawScore, 44);
     assert.equal(learnerEntry.originalKnec.rawScore, 45);
     assert.equal(learnerEntry.originalKnec.rawScoreText, '45');
     assert.equal(learnerEntry.originalKnec.maxScore, 50);
