@@ -105,6 +105,7 @@ export function buildPairs({ assessments, students, rows }) {
       pairs.push({
         assessmentId: assessment.id,
         assessmentTitle: assessment.title,
+        sourceKind: assessment.sourceKind || 'knec_import',
         assessmentDate: assessment.assessmentDate || '',
         assessmentStatus: assessment.status,
         scaleKey: scaleKeyOf(assessment),
