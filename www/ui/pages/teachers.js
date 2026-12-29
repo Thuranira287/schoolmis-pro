@@ -47,6 +47,9 @@ function teacherFormFields(teacher = null) {
       <input name="assignGrade" placeholder="e.g. 10 — enough if school has one stream" value=""></label>
     <label><span class="field-label">Assign Stream (optional)</span>
       <input name="assignStream" placeholder="e.g. East / West — only if school uses streams" value=""></label>
+    <label><span class="field-label">Class teacher download assignment (exact grade / stream)</span>
+      <input name="classTeacherClasses" placeholder="e.g. 8 East, 9 West" value="${sanitize((teacher?.classTeacherClasses ?? teacher?.classesTaught ?? []).join(', '))}">
+      <small>Only these assigned grades/streams may be included in batch results downloads. Subject teaching assignments do not grant this access.</small></label>
   `;
 }
 
@@ -80,7 +83,8 @@ export async function renderTeachersPage(user) {
         await createTeacher(user, {
           firstName: fd.get('firstName'), lastName: fd.get('lastName'), email: fd.get('email'),
           subjects: parseList(fd.get('subjects')),
-          classesTaught: wantCT ? classesTaught : []
+          classesTaught: wantCT ? classesTaught : [],
+          classTeacherClasses: parseList(fd.get('classTeacherClasses'))
         });
         showToast('Teacher added', 'success');
         form.reset();
@@ -115,7 +119,8 @@ export async function renderTeachersPage(user) {
         await updateTeacher(user, teacher.id, {
           firstName: fd.get('firstName'), lastName: fd.get('lastName'), email: fd.get('email'),
           subjects: parseList(fd.get('subjects')),
-          classesTaught: wantCT ? classesTaught : []
+          classesTaught: wantCT ? classesTaught : [],
+          classTeacherClasses: parseList(fd.get('classTeacherClasses'))
         });
         showToast('Teacher updated', 'success');
         overlay.remove();
@@ -133,7 +138,8 @@ export async function renderTeachersPage(user) {
       { key: 'email', label: 'Email' },
       { label: 'Subjects', render: r => (r.subjects || []).join(', ') },
       { label: 'Class teacher', render: r => (r.classesTaught && r.classesTaught.length) ? 'Yes' : 'No' },
-      { label: 'Grade / Stream', render: r => (r.classesTaught || []).join(', ') || '—' }
+      { label: 'Grade / Stream', render: r => (r.classesTaught || []).join(', ') || '—' },
+      { label: 'Results batch download scope', render: r => (r.classTeacherClasses || []).join(', ') || 'Not assigned' }
     ];
     if (canEdit || canDelete) {
       columns.push({
