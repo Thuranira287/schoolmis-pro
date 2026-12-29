@@ -604,7 +604,8 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
     const studentAccount = { id: 'student-sba-history', role: 'student', schoolId: 'SCH-SBA-A', studentId: learner.id };
     await assert.rejects(() => listResultRevisions(studentAccount, result.id), /cannot view SBA revision history/);
-    await assert.rejects(() => listResultRevisions(accountant, result.id), /not permitted to view sba/);
+    const accountantUser = (await dbGetAll('users')).find(user => user.email === 'accounts@sba.test');
+    await assert.rejects(() => listResultRevisions(accountantUser, result.id), /not permitted to view sba/);
     const teacherProfile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
     try {
       await dbPut('teachers', { ...teacherProfile, classTeacherClasses: [] });
