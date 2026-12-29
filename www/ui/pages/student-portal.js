@@ -234,15 +234,24 @@ export async function renderStudentPortalPage(user) {
         { label: 'Original KNEC value', render: row => {
           if (row.sourceKind !== 'knec_import') return 'Not applicable';
           const original = row.originalKnec || {
-            state: row.state, rawScore: row.rawScore, maxScore: row.maxScore,
-            levelCode: row.levelCode, levelLabel: row.levelLabel, rawLevelText: row.rawLevelText
+            state: row.state, rawScore: row.rawScore, rawScoreText: row.rawScoreText,
+            rawStatusText: row.rawStatusText, maxScore: row.maxScore, percentage: row.percentage,
+            levelCode: row.levelCode, levelLabel: row.levelLabel, levelProvenance: row.levelProvenance,
+            rawLevelText: row.rawLevelText, sourceRow: row.sourceRow, batchId: row.batchId,
+            importedAt: row.importedAt
           };
           if (!original) return 'Original KNEC snapshot unavailable';
-          if (original.rawScore !== null && original.rawScore !== undefined) {
-            return `${original.rawScore} / ${original.maxScore ?? '—'}`;
+          const parts = [stateLabel(original.state)];
+          if (original.rawScoreText || original.rawScore !== null && original.rawScore !== undefined) {
+            parts.push(`Score ${original.rawScoreText || original.rawScore}`);
           }
+          if (original.maxScore !== null && original.maxScore !== undefined) parts.push(`max ${original.maxScore}`);
+          if (original.rawStatusText) parts.push(`status ${original.rawStatusText}`);
           const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
-          return level || stateLabel(original.state);
+          if (level) parts.push(`level ${level}`);
+          if (original.percentage !== null && original.percentage !== undefined) parts.push(`derived ${Math.round(original.percentage * 10) / 10}%`);
+          if (original.sourceRow !== null && original.sourceRow !== undefined) parts.push(`row ${original.sourceRow}`);
+          return parts.join(' · ') || 'Original KNEC snapshot unavailable';
         } },
         { label: 'School correction', render: row => row.localCorrection
           ? `${row.localCorrection.reason || 'Reason recorded'} (not KNEC-amended)`
