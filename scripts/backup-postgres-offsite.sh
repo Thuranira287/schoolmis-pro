@@ -144,7 +144,7 @@ def call(args):
     if os.name == "nt":
         # Windows CI runs the Bash test stubs through Git for Windows.
         result = subprocess.run(
-            ["bash", "-c", 'exec aws s3api "$@"', "schoolmis-aws", *args, *common],
+            ["bash", "-c", 'export PATH="$(cygpath -p "$PATH")"; exec aws s3api "$@"', "schoolmis-aws", *args, *common],
             text=True, capture_output=True
         )
     else:
