@@ -1,3 +1,4 @@
+import { stateLabel } from '../core/sba/interpretation.js';
 function getJsPDF() {
   const mod = window.jspdf || window.jsPDF;
   if (!mod) throw new Error("jsPDF failed to load. Check CDN scripts / network.");
@@ -141,7 +142,7 @@ export async function generateLearnerSlipPdf(slip) {
         entry.originalKnec
           ? (entry.originalKnec.rawScore !== null && entry.originalKnec.rawScore !== undefined
             ? `${entry.originalKnec.rawScore} / ${entry.originalKnec.maxScore ?? '—'}`
-            : [entry.originalKnec.levelCode, entry.originalKnec.levelLabel || entry.originalKnec.rawLevelText].filter(Boolean).join(' — ') || 'Original KNEC value retained')
+            : [entry.originalKnec.levelCode, entry.originalKnec.levelLabel || entry.originalKnec.rawLevelText].filter(Boolean).join(' — ') || stateLabel(entry.originalKnec.state))
           : '—',
         entry.stateLabel,
         entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
