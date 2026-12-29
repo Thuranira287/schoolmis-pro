@@ -666,9 +666,22 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     competency: previous.competency
   });
   const remarks = changes.remarks !== undefined ? String(changes.remarks).trim() : previous.remarks;
+  const correctedAt = nowIso();
+  const originalKnec = resultSourceKind === 'knec_import'
+    ? (previous.originalKnec || {
+      state: previous.state, rawScore: previous.rawScore ?? null,
+      rawScoreText: previous.rawScoreText ?? '', maxScore: previous.maxScore ?? assessment.maxScore ?? null,
+      percentage: previous.percentage ?? null, levelCode: previous.levelCode ?? null,
+      levelLabel: previous.levelLabel ?? null, levelProvenance: previous.levelProvenance ?? null,
+      rawLevelText: previous.rawLevelText ?? '', sourceRow: previous.sourceRow ?? null,
+      batchId: previous.batchId ?? null, importedAt: previous.importedAt || previous.updatedAt || null
+    })
+    : previous.originalKnec || null;
   const next = {
     ...previous,
     sourceKind: resultSourceKind,
+    originalKnec,
+    localCorrection: { actorId: user.id, correctedAt, reason: why, revision: (previous.revision || 1) + 1, sourceKind: resultSourceKind },
     state,
     rawScore: interpreted.rawScore,
     rawScoreText: rawScore === null ? '' : String(rawScore),
@@ -683,7 +696,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     remarks,
     reviewState: resultSourceKind === 'school_recorded' ? 'recorded' : 'imported',
     revision: (previous.revision || 1) + 1,
-    updatedAt: nowIso()
+    updatedAt: correctedAt
   };
   const revision = { ...buildRevision(previous, next, { actorId: user.id, now: nowIso(), batchId: null, reason: why }), action: 'corrected' };
   const changedFields = ['state', 'rawScore', 'levelLabel', 'remarks'].filter(field => {
@@ -746,6 +759,23 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
   return next;
 }
 
+export async function listResultRevisions(user, resultId, { schoolId: requested } = {}) {
+  await requirePermission(user, 'sba', 'view');
+  const schoolId = schoolIdFor(user, requested);
+  const result = await dbGet('sba_results', resultId);
+  if (!result) throw new Error('Result not found.');
+  assertSameSchool(result, { ...user, schoolId });
+  const assessment = await assessmentFor(user, result.assessmentId, schoolId);
+  const learner = await dbGet('students', result.studentId);
+  if (!learner) throw new Error('Learner record not found.');
+  if (user.role === 'teacher' && !(await canDownloadReportForStudent(user, learner))) {
+    throw new Error('You are not allowed to view this learner’s result history.');
+  }
+  return (await dbGetAllForSchool('sba_result_revisions', schoolId))
+    .filter(item => item.resultId === resultId && item.assessmentId === assessment.id && item.studentId === learner.id)
+    .sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+}
+
 export async function loadAnalysis(user, { schoolId: requested, filters = {} } = {}) {
   await requirePermission(user, 'sba', 'view');
   const schoolId = schoolIdFor(user, requested);
@@ -787,6 +817,8 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
           academicYear: assessment.academicYear,
           term: assessment.term,
           sourceKind: resultSourceKindOf(row, assessment),
+          localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
+          originalKnec: row.originalKnec || null,
           state: row.state,
           reviewState: row.reviewState,
           rawScore: row.rawScore,
