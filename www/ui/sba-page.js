@@ -382,9 +382,12 @@ async function openResultHistory(ctx, row) {
     const originalDetails = original
       ? [
           `Result: ${stateLabel(original.state)}`,
+          `Original KNEC status text: ${original.rawStatusText || '—'}`,
           `Raw score: ${(original.rawScoreText || original.rawScore) ?? '—'}`,
           `Maximum score: ${original.maxScore ?? '—'}`,
+          `Derived percentage at import: ${original.percentage == null ? '—' : `${original.percentage}%`}`,
           `Level: ${original.levelCode || original.levelLabel || original.rawLevelText || '—'}`,
+          `Level source: ${original.levelProvenance || '—'}`,
           `Source row: ${original.sourceRow ?? '—'}`,
           `Import batch: ${original.batchId || '—'}`,
           `Imported: ${dateText(original.importedAt)}`
