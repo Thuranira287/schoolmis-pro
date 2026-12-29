@@ -401,14 +401,24 @@ describe('core/sba/slip.js — results slips and exports', () => {
     const rows = joinResults({
       assessments, students: [STUDENTS[0]],
       results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
-        originalKnec: { rawScore: 40, maxScore: 50, levelCode: 'ME', levelLabel: 'Meeting Expectation', sourceRow: 12 },
+        originalKnec: { state: 'assessed', rawScore: 40, rawScoreText: '40', rawStatusText: 'Marked', maxScore: 50, percentage: 80, levelCode: 'ME', levelLabel: 'Meeting Expectation', levelProvenance: 'official', rawLevelText: 'Meeting Expectation', sourceRow: 12, batchId: 'B1', importedAt: GENERATED },
         localCorrection: { correctedAt: GENERATED, reason: 'Clerical correction' } }]
     });
     const slip = buildLearnerSlip({ school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1', assessments, rows, generatedAt: GENERATED });
     const entry = slip.subjects[0].entries[0];
     assert.equal(entry.rawScore, 39);
+    assert.equal(entry.originalKnec.state, 'assessed');
     assert.equal(entry.originalKnec.rawScore, 40);
+    assert.equal(entry.originalKnec.rawScoreText, '40');
+    assert.equal(entry.originalKnec.rawStatusText, 'Marked');
+    assert.equal(entry.originalKnec.maxScore, 50);
+    assert.equal(entry.originalKnec.percentage, 80);
     assert.equal(entry.originalKnec.levelCode, 'ME');
+    assert.equal(entry.originalKnec.levelProvenance, 'official');
+    assert.equal(entry.originalKnec.rawLevelText, 'Meeting Expectation');
+    assert.equal(entry.originalKnec.sourceRow, 12);
+    assert.equal(entry.originalKnec.batchId, 'B1');
+    assert.equal(entry.originalKnec.importedAt, GENERATED);
     assert.match(entry.sourceLabel, /not KNEC-amended/);
   });
 
@@ -483,14 +493,19 @@ describe('core/sba/slip.js — results slips and exports', () => {
       assessments: [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }],
       students: [STUDENTS[0]],
       results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
-        originalKnec: { rawScore: 40, maxScore: 50, levelCode: 'ME', levelLabel: 'Meeting Expectation', sourceRow: 12 },
+        originalKnec: { state: 'assessed', rawScore: 40, rawScoreText: '40', rawStatusText: 'Marked', maxScore: 50, percentage: 80, levelCode: 'ME', levelLabel: 'Meeting Expectation', levelProvenance: 'official', rawLevelText: 'Meeting Expectation', sourceRow: 12, batchId: 'B1', importedAt: GENERATED },
         localCorrection: { reason: 'Clerical correction' } }]
     });
     const correctedCsv = resultsCsv(corrected);
-    assert.match(correctedCsv, /Original KNEC score/);
-    assert.match(correctedCsv, /Original KNEC level/);
+    assert.match(correctedCsv, /Original KNEC raw score/);
+    assert.match(correctedCsv, /Original KNEC raw status text/);
+    assert.match(correctedCsv, /Original KNEC level code/);
+    assert.match(correctedCsv, /Derived percentage at original import/);
+    assert.match(correctedCsv, /Marked/);
     assert.match(correctedCsv, /40/);
     assert.match(correctedCsv, /ME/);
+    assert.match(correctedCsv, /Meeting Expectation/);
+    assert.match(correctedCsv, /B1/);
     assert.match(correctedCsv, /not KNEC-amended/);
   });
 
