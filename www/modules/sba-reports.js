@@ -134,7 +134,7 @@ export async function generateLearnerSlipPdf(slip) {
         [{ content: subject.subject, colSpan: 6, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold', fontSize: 10 } }],
         ['Assessment', 'Date', 'Source', 'Score', 'Level', 'Result']
       ],
-      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', entry.sourceLabel || 'KNEC import', scoreText(entry), levelText(entry), entry.stateLabel]),
+      body: subject.entries.map(entry => [entry.assessmentTitle, entry.date || '—', entry.sourceLabel || 'Official KNEC import (KNEC-released result)', scoreText(entry), levelText(entry), entry.stateLabel]),
       theme: 'striped',
       headStyles: { fillColor: NAVY, textColor: 255, fontSize: 9 },
       styles: { fontSize: 9, cellPadding: 2.5 },
@@ -230,7 +230,7 @@ export async function generateAnalysisSummaryPdf({ school, heading, filterLine, 
     doc.autoTable({
       startY: y,
       head: [['Result source', 'Expected', 'Assessed', 'Missing', 'Completion', 'Mean']],
-      body: summary.bySource.map(item => [item.key === 'school_recorded' ? 'School-recorded' : 'Official KNEC import', item.expected, item.assessed, item.missing, pct(item.completionRate), `${fmt(item.percentStats.mean)}%`]),
+      body: summary.bySource.map(item => [item.key === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : 'Official KNEC import (KNEC-released result)', item.expected, item.assessed, item.missing, pct(item.completionRate), `${fmt(item.percentStats.mean)}%`]),
       theme: 'striped',
       headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8.5 },
       styles: { fontSize: 8, cellPadding: 2 }
