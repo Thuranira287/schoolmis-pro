@@ -54,7 +54,13 @@ export function buildLearnerSlip({ school, learner, academicYear, term, assessme
           ? 'Official KNEC import — locally corrected by school (not KNEC-amended)'
           : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
       localCorrection: row.localCorrection ? { correctedAt: row.localCorrection.correctedAt, reason: row.localCorrection.reason } : null,
-      originalKnec: row.originalKnec || null,
+      originalKnec: row.originalKnec || (row.sourceKind === 'knec_import' ? {
+        state: row.state, rawScore: row.rawScore ?? null, rawScoreText: row.rawScoreText ?? '',
+        maxScore: row.maxScore ?? null, percentage: row.percentage ?? null,
+        levelCode: row.levelCode ?? null, levelLabel: row.levelLabel ?? null,
+        levelProvenance: row.levelProvenance ?? null, rawLevelText: row.rawLevelText ?? '',
+        sourceRow: row.sourceRow ?? null, batchId: row.batchId ?? null
+      } : null),
       date: row.assessmentDate,
       state: row.state,
       stateLabel: stateLabel(row.state),
@@ -136,7 +142,12 @@ export function resultsCsv(rows) {
   const header = [
     'Academic year', 'Term', 'Assessment code', 'Assessment', 'Assessment status', 'Result review status',
     'Subject', 'Class', 'KNEC assessment number', 'Learner name', 'Competency', 'Result state', 'Raw score',
-    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source', 'Original KNEC score', 'Original KNEC level', 'Original KNEC source row', 'Local correction', 'Correction reason', 'Remarks', 'Source row', 'Import batch'
+    'Maximum score', 'Percentage', 'Performance level', 'Level source', 'Assessment source',
+    'Original KNEC result state', 'Original KNEC raw score', 'Original KNEC raw score text',
+    'Original KNEC maximum score', 'Original KNEC percentage', 'Original KNEC level code',
+    'Original KNEC level label', 'Original KNEC raw level text', 'Original KNEC level source',
+    'Original KNEC source row', 'Original KNEC import batch', 'Original KNEC imported at',
+    'Local correction', 'Correction reason', 'Remarks', 'Source row', 'Import batch'
   ];
   const body = rows.map(row => [
     row.academicYear, row.term, row.assessmentCode, row.assessmentTitle,
@@ -152,11 +163,18 @@ export function resultsCsv(rows) {
       ? 'School-recorded evidence (not KNEC-issued)'
       : row.localCorrection ? 'KNEC import — locally corrected by school (not KNEC-amended)'
         : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source',
+    row.originalKnec?.state ? stateLabel(row.originalKnec.state) : '',
     row.originalKnec?.rawScore ?? '',
-    row.originalKnec?.levelCode
-      ? `${row.originalKnec.levelCode}${row.originalKnec.levelLabel ? ` — ${row.originalKnec.levelLabel}` : ''}`
-      : row.originalKnec?.levelLabel || '',
+    row.originalKnec?.rawScoreText ?? '',
+    row.originalKnec?.maxScore ?? '',
+    row.originalKnec?.percentage == null ? '' : Math.round(row.originalKnec.percentage * 10) / 10,
+    row.originalKnec?.levelCode ?? '',
+    row.originalKnec?.levelLabel ?? '',
+    row.originalKnec?.rawLevelText ?? '',
+    row.originalKnec?.levelProvenance ? (LEVEL_SOURCE_TEXT[row.originalKnec.levelProvenance] || row.originalKnec.levelProvenance) : '',
     row.originalKnec?.sourceRow ?? '',
+    row.originalKnec?.batchId ?? '',
+    row.originalKnec?.importedAt ?? '',
     row.localCorrection ? 'School correction; not KNEC-amended' : '',
     row.localCorrection?.reason || '', row.remarks, row.sourceRow ?? '', row.batchId || ''
   ]);
