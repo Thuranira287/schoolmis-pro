@@ -30,6 +30,11 @@ const learnerMatchesAssessmentClass = (student, assessmentClass) => {
   return candidates.some(value => value && classKey(value) === target);
 };
 const sourceKindOf = assessment => assessment.sourceKind || (assessment.source === 'School record' || assessment.source === 'Manual entry' ? 'school_recorded' : 'knec_import');
+const resultSourceKindOf = (result, assessment) => {
+  const sourceKind = result?.sourceKind || assessment?.sourceKind;
+  if (sourceKind === 'school_recorded' || sourceKind === 'knec_import') return sourceKind;
+  return sourceKindOf({ source: result?.source || assessment?.source });
+};
 const nowIso = () => new Date().toISOString();
 const entry = (userId, action, meta) => ({ id: generateId(), userId, action, meta, timestamp: nowIso() });
 
@@ -734,7 +739,7 @@ export async function listMySbaResults(user, { academicYear = '', term = '' } = 
           subject: assessment.subject,
           academicYear: assessment.academicYear,
           term: assessment.term,
-          sourceKind: row.sourceKind || assessment.sourceKind || 'knec_import',
+          sourceKind: resultSourceKindOf(row, assessment),
           state: row.state,
           reviewState: row.reviewState,
           rawScore: row.rawScore,
@@ -855,13 +860,22 @@ export async function buildLearnerSlipFor(user, { schoolId: requested, studentId
     throw new Error('Only school management or the assigned class teacher may download this learner results slip.');
   }
   const data = await loadAnalysis({ ...user, role: user.role === 'student' ? 'admin' : user.role }, { schoolId, filters: { academicYear, term, studentId } });
+  // A learner slip is a publication surface: include only assessments and rows
+  // that have both completed the assessment-level and result-level finalization.
+  const finalizedAssessments = data.assessments.filter(item => item.status === 'finalized');
+  const finalizedAssessmentIds = new Set(finalizedAssessments.map(item => item.id));
+  const finalizedRows = data.rows.filter(row =>
+    row.studentId === studentId
+    && finalizedAssessmentIds.has(row.assessmentId)
+    && row.reviewState === 'finalized'
+  );
   const slip = buildLearnerSlip({
     school: await schoolProfileFor(user, schoolId),
     learner,
     academicYear,
     term,
-    assessments: data.assessments,
-    rows: data.rows.filter(row => row.studentId === studentId),
+    assessments: finalizedAssessments,
+    rows: finalizedRows,
     generatedAt: nowIso(),
     signOff
   });

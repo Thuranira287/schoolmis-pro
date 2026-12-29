@@ -16,7 +16,7 @@ import {
   markAssessmentReviewed, finalizeAssessment, reopenAssessment,
   previewImport, commitImport, recordCancelledImport, listBatches, getBatch,
   correctResult, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
-  listResultsForAssessment, batchStatusFor, saveMappingProfile, listMappingProfiles
+  listResultsForAssessment, listFinalizedSbaResultsForStudent, batchStatusFor, saveMappingProfile, listMappingProfiles
 } from '../www/modules/sba.js';
 
 const HEADERS = ['KNEC Assessment No', 'Learner Name', 'Score', 'Status', 'Subject', 'Max', 'Strand', 'Remarks'];
@@ -422,6 +422,49 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal((await getAssessment(admin, assessment.id)).status, 'finalized');
     const results = await dbQueryByIndex('sba_results', 'assessmentId', assessment.id);
     assert.ok(results.every(row => row.reviewState === 'finalized'));
+  });
+
+  test('learner-facing SBA slips exclude recorded evidence until both assessment and result are finalized', async () => {
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const schoolAssessment = await createAssessment(admin, {
+      ...ASSESSMENT_INPUT,
+      title: 'School-recorded practical evidence',
+      code: 'SCHOOL-PRACTICAL-FINAL',
+      source: 'School record',
+      sourceKind: 'school_recorded',
+      type: 'Practical'
+    });
+    await recordSchoolAssessmentResults(admin, schoolAssessment.id, [
+      { studentId: learner.id, score: '32', remarks: 'Practical evidence recorded by school' }
+    ]);
+    const pendingSlip = await buildLearnerSlipFor(admin, {
+      studentId: learner.id, academicYear: '2026', term: 'Term 2'
+    });
+    assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
+
+    await markAssessmentReviewed(admin, schoolAssessment.id);
+    await finalizeAssessment(admin, schoolAssessment.id, 'Passw0rd1');
+    const finalizedSlip = await buildLearnerSlipFor(admin, {
+      studentId: learner.id, academicYear: '2026', term: 'Term 2'
+    });
+    const schoolEntry = finalizedSlip.subjects.flatMap(subject => subject.entries)
+      .find(item => item.assessmentTitle === 'School-recorded practical evidence');
+    assert.ok(schoolEntry);
+    assert.equal(schoolEntry.sourceLabel, 'School-recorded');
+    assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+  });
+
+  test('finalized SBA lookup rejects cross-school learners and preserves explicit source kinds', async () => {
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const otherSchoolAdmin = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
+    const otherSchoolLearner = (await listStudents(otherSchoolAdmin, { pageSize: 50 })).results[0];
+    await assert.rejects(
+      () => listFinalizedSbaResultsForStudent(admin, otherSchoolLearner.id, { schoolId: 'SCH-SBA-A' }),
+      /different school|not allowed/
+    );
+    const results = await listFinalizedSbaResultsForStudent(admin, learner.id, { academicYear: '2026', term: 'Term 3' });
+    assert.ok(results.every(row => row.reviewState === 'finalized'));
+    assert.ok(results.every(row => row.sourceKind === 'knec_import' || row.sourceKind === 'school_recorded'));
   });
 
   test('a finalized assessment cannot be imported into, edited, or have its results corrected', async () => {
