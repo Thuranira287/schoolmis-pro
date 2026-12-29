@@ -767,9 +767,13 @@ export async function listResultRevisions(user, resultId, { schoolId: requested 
   if (user.role === 'teacher' && !(await canDownloadReportForStudent(user, learner))) {
     throw new Error('You are not allowed to view this learner’s result history.');
   }
-  return (await dbGetAllForSchool('sba_result_revisions', schoolId))
+  const history = (await dbGetAllForSchool('sba_result_revisions', schoolId))
     .filter(item => item.resultId === resultId && item.assessmentId === assessment.id && item.studentId === learner.id)
     .sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+  await writeAuditLog(user.id, 'sba_result_history_viewed', {
+    schoolId, resultId, assessmentId: assessment.id, studentId: learner.id, revisions: history.length
+  });
+  return history;
 }
 
 export async function loadAnalysis(user, { schoolId: requested, filters = {} } = {}) {
