@@ -350,6 +350,10 @@ async function resultsView(ctx, item) {
     { label: 'Source row', render: row => row.sourceRow ?? '—' },
     { label: 'Remarks', render: row => row.remarks || '—' }
   ];
+  columns.push({
+    label: 'Revision history',
+    render: row => button('View history', () => openResultHistory(ctx, row), { quiet: true })
+  });
   if (canCorrect) {
     columns.push({ label: '', render: row => button('Correct', () => openCorrection(ctx, item, row, refresh), { quiet: true }) });
   }
@@ -360,6 +364,54 @@ async function resultsView(ctx, item) {
     rows.length
       ? el('div', { class: 'table-scroll' }, renderTable(columns, rows))
       : note('No results have been recorded for this assessment yet.'));
+}
+
+async function openResultHistory(ctx, row) {
+  try {
+    const revisions = await sba.listResultRevisions(ctx.user, row.resultId, ctx.scope);
+    const original = row.originalKnec || null;
+    const value = (snapshot, key) => {
+      if (!snapshot) return '—';
+      if (key === 'state') return stateLabel(snapshot.state);
+      if (key === 'score') return snapshot.state === 'assessed'
+        ? `${snapshot.rawScore ?? '—'} / ${snapshot.maxScore ?? '—'}`
+        : stateLabel(snapshot.state);
+      if (key === 'level') return snapshot.levelLabel || snapshot.rawLevelText || '—';
+      return snapshot[key] ?? '—';
+    };
+    const originalDetails = original
+      ? [
+          `Result: ${stateLabel(original.state)}`,
+          `Raw score: ${original.rawScoreText || original.rawScore ?? '—'}`,
+          `Maximum score: ${original.maxScore ?? '—'}`,
+          `Level: ${original.levelCode || original.levelLabel || original.rawLevelText || '—'}`,
+          `Source row: ${original.sourceRow ?? '—'}`,
+          `Import batch: ${original.batchId || '—'}`,
+          `Imported: ${dateText(original.importedAt)}`
+        ]
+      : ['No explicit original KNEC snapshot is stored on this legacy result.'];
+    const timeline = revisions.length
+      ? el('div', { class: 'table-scroll' }, renderTable([
+          { label: 'When', render: revision => dateText(revision.timestamp) },
+          { label: 'Action', render: revision => revision.action === 'corrected' ? 'School correction' : revision.action === 'replaced' ? 'KNEC re-import replacement' : revision.action || 'Revision' },
+          { label: 'Previous result', render: revision => value(revision.previous, 'score') },
+          { label: 'New result', render: revision => value(revision.next, 'score') },
+          { label: 'Previous level', render: revision => value(revision.previous, 'level') },
+          { label: 'New level', render: revision => value(revision.next, 'level') },
+          { label: 'Reason', render: revision => revision.reason || '—' }
+        ], revisions))
+      : note('No revisions have been recorded for this result.');
+    const body = el('div', { class: 'sba-view-inner' },
+      el('p', { text: `${row.learnerName} · ${row.knecNumber || 'No KNEC number'} · ${row.competency || 'Overall result'}` }),
+      el('h4', { text: 'Original KNEC source values' }),
+      note('These are the values retained from the first official import. A school correction does not amend the KNEC source record.'),
+      el('ul', { class: 'sba-list' }, originalDetails.map(line => el('li', { text: line }))),
+      el('h4', { text: `Revision timeline (${revisions.length})` }),
+      timeline);
+    openModal({ title: 'SBA result revision history', bodyEl: body });
+  } catch (error) {
+    fail(error);
+  }
 }
 
 function openCorrection(ctx, item, row, refresh) {
