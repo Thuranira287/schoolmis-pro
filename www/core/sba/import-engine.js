@@ -379,7 +379,28 @@ export function planWrites(analysis, { decision = null, batchId, actorId, now, a
       outcome = 'created';
     } else if (row.action === 'conflict' && decision === 'replace') {
       const previous = row.existingSnapshot;
-      const next = buildResult(row, assessment, { batchId, now, revision: (previous.revision || 1) + 1 });
+      const next = {
+        ...buildResult(row, assessment, { batchId, now, revision: (previous.revision || 1) + 1 }),
+        // Preserve the first KNEC-issued values as an immutable reference even
+        // when a later official import replaces the current imported values.
+        originalKnec: previous.originalKnec || {
+          state: previous.state,
+          rawScore: previous.rawScore ?? null,
+          rawScoreText: previous.rawScoreText ?? '',
+          maxScore: previous.maxScore ?? null,
+          percentage: previous.percentage ?? null,
+          levelCode: previous.levelCode ?? null,
+          levelLabel: previous.levelLabel ?? null,
+          levelProvenance: previous.levelProvenance ?? null,
+          rawLevelText: previous.rawLevelText ?? '',
+          sourceRow: previous.sourceRow ?? null,
+          batchId: previous.batchId ?? null,
+          importedAt: previous.importedAt || previous.updatedAt || null
+        },
+        // A replacement by a new official KNEC import is no longer an active
+        // school correction. The prior correction remains in revision history.
+        localCorrection: null
+      };
       writes.push(next);
       revisions.push(buildRevision(previous, next, { actorId, now, batchId, reason: 'Replaced by import' }));
       outcome = 'replaced';

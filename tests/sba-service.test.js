@@ -551,6 +551,35 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(preview.assessment.status, 'imported');
   });
 
+  test('a later KNEC import preserves the first KNEC snapshot and archives the local correction', async () => {
+    const separate = await createAssessment(admin, {
+      ...ASSESSMENT_INPUT, title: 'KNEC immutable snapshot check', code: 'KNEC-IMMUTABLE-1'
+    });
+    const initial = sheetOf([['SBA-001', 'Amina Wanjiku', '45', '', 'Mathematics', '50', '', '']]);
+    await commitImport(admin, importInput(separate.id, initial));
+    let result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
+    await correctResult(admin, result.id, { rawScore: 40 }, 'Verified against the marked script');
+    result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
+    assert.equal(result.originalKnec.rawScore, 45);
+    assert.equal(result.localCorrection.reason, 'Verified against the marked script');
+
+    const replacement = sheetOf([['SBA-001', 'Amina Wanjiku', '42', '', 'Mathematics', '50', '', '']]);
+    const outcome = await commitImport(admin, importInput(separate.id, replacement, { decision: 'replace' }));
+    assert.equal(outcome.counts.replaced, 1);
+    result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
+    assert.equal(result.rawScore, 42);
+    assert.equal(result.originalKnec.rawScore, 45);
+    assert.equal(result.localCorrection, null);
+
+    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A'))
+      .filter(item => item.resultId === result.id);
+    const importRevision = history.find(item => item.reason === 'Replaced by import');
+    assert.equal(importRevision.previous.originalKnec.rawScore, 45);
+    assert.equal(importRevision.previous.localCorrection.reason, 'Verified against the marked script');
+    assert.equal(importRevision.next.originalKnec.rawScore, 45);
+    assert.equal(importRevision.next.localCorrection, null);
+  });
+
   test('a result correction changes the score, recomputes the percentage, and keeps the old value in history', async () => {
     const result = (await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.knecNumber === 'SBA-001');
     const corrected = await correctResult(admin, result.id, { rawScore: 40 }, 'Re-checked against the marked script');
