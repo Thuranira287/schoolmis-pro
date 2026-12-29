@@ -46,6 +46,7 @@ function comparisonTable(items, nameLabel, onRecords) {
 
 const PAIR_COLUMNS = [
   { label: 'Assessment', render: pair => pair.assessmentTitle },
+  { label: 'Source', render: pair => pair.sourceKind === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
   { label: 'Subject', render: pair => pair.subject },
   { label: 'Grade / Stream', render: pair => pair.classLabel },
   { label: 'KNEC No', render: pair => pair.knecNumber || 'Not recorded' },
@@ -60,6 +61,7 @@ const PAIR_COLUMNS = [
 function renderBody(ctx, data, summary, filters, host) {
   const mounts = [];
   const overall = summary.overall;
+  const sourceBreakdown = summary.bySource || [];
   const stats = overall.percentStats;
   const recordsHost = el('div', { class: 'sba-records' });
 
@@ -83,6 +85,17 @@ function renderBody(ctx, data, summary, filters, host) {
       statCard('Lowest', pct(stats.min), 'gold'),
       statCard('Highest', pct(stats.max), 'gold')),
     note(`Absent: ${overall.absent} · Exempt: ${overall.exempt} · Not assessed: ${overall.notAssessed}. ${DEFINITIONS}`));
+
+  const sourceSection = section('Source breakdown',
+    note('School-recorded evidence and official KNEC-imported results are separate sources. Combined overview figures below include both only when “All SBA sources” is selected; use the source filter for source-specific analysis.'),
+    sourceBreakdown.length ? el('div', { class: 'table-scroll' }, renderTable([
+      { label: 'Source', render: item => item.key === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
+      { label: 'Expected', render: item => item.expected },
+      { label: 'Assessed', render: item => item.assessed },
+      { label: 'Missing', render: item => item.missing },
+      { label: 'Completion', render: item => pctRate(item.completionRate) },
+      { label: 'Mean', render: item => pct(item.percentStats.mean) }
+    ], sourceBreakdown)) : note('No SBA source records match these filters.'));
 
   const scaleKeys = new Set(data.assessments.map(scaleKeyOf));
   const scaleNote = scaleKeys.size > 1
@@ -197,6 +210,7 @@ function renderBody(ctx, data, summary, filters, host) {
       history.results.length
         ? el('div', { class: 'table-scroll' }, renderTable([
           { label: 'Assessment', render: row => row.assessmentTitle },
+          { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded' : 'Official KNEC import' },
           { label: 'Date', render: row => row.assessmentDate || '—' },
           { label: 'Subject', render: row => row.subject },
           { label: 'Result', render: row => stateLabel(row.state) },
@@ -250,6 +264,7 @@ function renderBody(ctx, data, summary, filters, host) {
 
   host.replaceChildren(
     overview,
+    sourceSection,
     scaleNote,
     distribution,
     levels,
