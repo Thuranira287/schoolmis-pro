@@ -467,6 +467,15 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
       const visibleToLearner = await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' });
       assert.ok(visibleToLearner.some(row => row.assessmentTitle === 'School-recorded practical evidence' && row.sourceKind === 'school_recorded'));
+      const finalizedRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
+      await dbPut('sba_results', { ...finalizedRow, reviewState: 'reviewed' });
+      const rowNotFinalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(rowNotFinalizedSlip), /School-recorded practical evidence/);
+      assert.equal((await listMySbaResults(learnerUser, { academicYear: '2026', term: 'Term 2' }))
+        .some(row => row.assessmentTitle === 'School-recorded practical evidence'), false);
+      await dbPut('sba_results', finalizedRow);
       await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
       await assert.rejects(
         () => previewImport(adminB, importInput(schoolAssessment.id, sheetOf(CLEAN_ROWS))),
