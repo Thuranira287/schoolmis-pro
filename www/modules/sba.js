@@ -689,12 +689,7 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
     const after = field === 'levelLabel' ? next.levelLabel : next[field];
     return (before ?? null) !== (after ?? null);
   });
-  const nextAssessmentStatus = assessment.status === 'reviewed'
-    ? (sourceKindOf(assessment) === 'school_recorded' ? 'recorded' : 'imported')
-    : assessment.status;
-  const nextAssessment = nextAssessmentStatus === assessment.status
-    ? assessment
-    : { ...assessment, status: nextAssessmentStatus, updatedAt: nowIso(), updatedBy: user.id };
+  const pendingState = sourceKindOf(assessment) === 'school_recorded' ? 'recorded' : 'imported';
   await dbTransaction(['sba_assessments', 'sba_results', 'sba_result_revisions', 'audit_logs'], 'readwrite', (tx, done, fail) => {
     const results = tx.objectStore('sba_results');
     const current = results.get(resultId);
@@ -713,12 +708,19 @@ export async function correctResult(user, resultId, changes, reason, { schoolId:
       if (current.result.reviewState === 'finalized') {
         return fail(new Error('This result was finalized while the correction was open. Refresh and try again.'));
       }
-      results.put(next);
-      if (nextAssessmentStatus !== assessment.status) assessments.put(nextAssessment);
+      const currentAssessmentStatus = currentAssessment.result.status;
+      const reviewReset = currentAssessmentStatus === 'reviewed';
+      const nextAssessmentStatus = reviewReset ? pendingState : currentAssessmentStatus;
+      const nextAssessment = reviewReset
+        ? { ...currentAssessment.result, status: pendingState, updatedAt: nowIso(), updatedBy: user.id }
+        : currentAssessment.result;
+      const correctedResult = { ...next, reviewState: pendingState };
+      results.put(correctedResult);
+      if (reviewReset) assessments.put(nextAssessment);
       tx.objectStore('sba_result_revisions').put({ id: generateId(), ...revision });
       tx.objectStore('audit_logs').put(entry(user.id, 'sba_result_corrected', {
         schoolId, resultId, assessmentId: previous.assessmentId, fields: changedFields,
-        reason: why, reviewReset: nextAssessmentStatus !== assessment.status
+        reason: why, reviewReset, assessmentStatus: nextAssessmentStatus
       }));
       done(true);
     };

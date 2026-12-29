@@ -448,6 +448,9 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       });
       assert.doesNotMatch(JSON.stringify(pendingSlip), /School-recorded practical evidence/);
 
+      const pendingCsv = await exportResultsCsv(adminB, { filters: { assessmentId: schoolAssessment.id } });
+      assert.match(pendingCsv, /School-recorded evidence \(not KNEC-issued\)/);
+      assert.match(pendingCsv, /School-recorded — pending review/);
       await markAssessmentReviewed(adminB, schoolAssessment.id);
       await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
       const finalizedSlip = await buildLearnerSlipFor(adminB, {
@@ -458,6 +461,23 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       assert.ok(schoolEntry);
       assert.equal(schoolEntry.sourceLabel, 'School-recorded');
       assert.match(finalizedSlip.provenanceNote, /not official KNEC results/);
+      await reopenAssessment(adminB, schoolAssessment.id, 'Recheck practical evidence', 'Passw0rd1');
+      const hiddenAfterReopen = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.doesNotMatch(JSON.stringify(hiddenAfterReopen), /School-recorded practical evidence/);
+      const schoolRow = (await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0];
+      await correctResult(adminB, schoolRow.id, { rawScore: 31 }, 'Corrected after source recheck');
+      assert.equal((await getAssessment(adminB, schoolAssessment.id)).status, 'recorded');
+      assert.equal((await dbQueryByIndex('sba_results', 'assessmentId', schoolAssessment.id))[0].reviewState, 'recorded');
+      await assert.rejects(() => finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1'), /is recorded/);
+      await markAssessmentReviewed(adminB, schoolAssessment.id);
+      await finalizeAssessment(adminB, schoolAssessment.id, 'Passw0rd1');
+      const reFinalizedSlip = await buildLearnerSlipFor(adminB, {
+        studentId: learner.id, academicYear: '2026', term: 'Term 2'
+      });
+      assert.ok(reFinalizedSlip.subjects.flatMap(subject => subject.entries)
+        .some(item => item.assessmentTitle === 'School-recorded practical evidence'));
     } finally {
       await activateTestSchool('SCH-SBA-A');
     }
@@ -496,6 +516,11 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     await assert.rejects(() => reopenAssessment(admin, assessment.id, 'Typing error in source', 'bad'), /Password confirmation failed/);
     const reopened = await reopenAssessment(admin, assessment.id, 'Typing error in source', 'Passw0rd1');
     assert.equal(reopened.status, 'imported');
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
+    const visible = await listFinalizedSbaResultsForStudent(admin, learner.id, { academicYear: '2026', term: 'Term 2' });
+    assert.doesNotMatch(JSON.stringify(visible), /Mathematics Test 2/);
+    const preview = await previewImport(admin, importInput(assessment.id, sheetOf(CLEAN_ROWS)));
+    assert.equal(preview.assessment.status, 'imported');
   });
 
   test('a result correction changes the score, recomputes the percentage, and keeps the old value in history', async () => {
