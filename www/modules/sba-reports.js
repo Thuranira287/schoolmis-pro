@@ -141,7 +141,7 @@ export async function generateLearnerSlipPdf(slip) {
         entry.originalKnec
           ? (entry.originalKnec.rawScore !== null && entry.originalKnec.rawScore !== undefined
             ? `${entry.originalKnec.rawScore} / ${entry.originalKnec.maxScore ?? '—'}`
-            : entry.originalKnec.levelLabel || entry.originalKnec.levelCode || entry.originalKnec.rawLevelText || 'Original KNEC value retained')
+            : [entry.originalKnec.levelCode, entry.originalKnec.levelLabel || entry.originalKnec.rawLevelText].filter(Boolean).join(' — ') || 'Original KNEC value retained')
           : '—',
         entry.stateLabel,
         entry.localCorrection ? 'School correction: ' + (entry.localCorrection.reason || 'Reason recorded') + '; not KNEC-amended' : '—'
