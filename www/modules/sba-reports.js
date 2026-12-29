@@ -158,8 +158,8 @@ export async function generateLearnerSlipPdf(slip) {
   if (slip.missing.length) {
     doc.autoTable({
       startY: y,
-      head: [[{ content: 'Assessments with no result recorded', colSpan: 2, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold' } }]],
-      body: slip.missing.map(item => [item.assessmentTitle, item.subject]),
+      head: [[{ content: 'Assessments with no result recorded', colSpan: 3, styles: { fillColor: LIGHT, textColor: NAVY, fontStyle: 'bold' } }], ['Assessment', 'Subject', 'Source']],
+      body: slip.missing.map(item => [item.assessmentTitle, item.subject, item.sourceLabel || 'Official KNEC import']),
       theme: 'grid',
       styles: { fontSize: 8.5, cellPadding: 2.5 }
     });
@@ -226,6 +226,17 @@ export async function generateAnalysisSummaryPdf({ school, heading, filterLine, 
   });
 
   let y = doc.lastAutoTable.finalY + 6;
+  if (summary.bySource?.length) {
+    doc.autoTable({
+      startY: y,
+      head: [['Result source', 'Expected', 'Assessed', 'Missing', 'Completion', 'Mean']],
+      body: summary.bySource.map(item => [item.key === 'school_recorded' ? 'School-recorded' : 'Official KNEC import', item.expected, item.assessed, item.missing, pct(item.completionRate), `${fmt(item.percentStats.mean)}%`]),
+      theme: 'striped',
+      headStyles: { fillColor: NAVY, textColor: 255, fontSize: 8.5 },
+      styles: { fontSize: 8, cellPadding: 2 }
+    });
+    y = doc.lastAutoTable.finalY + 6;
+  }
   doc.autoTable({
     startY: y,
     head: [['Percentage band', 'Assessed results']],
