@@ -15,7 +15,7 @@ import {
   listSchoolAssessmentRoster, recordSchoolAssessmentResults,
   markAssessmentReviewed, finalizeAssessment, reopenAssessment,
   previewImport, commitImport, recordCancelledImport, listBatches, getBatch,
-  correctResult, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
+  correctResult, listResultRevisions, loadAnalysis, analysisSummaryFor, exportResultsCsv, buildLearnerSlipFor,
   listResultsForAssessment, listMySbaResults, listFinalizedSbaResultsForStudent, batchStatusFor, saveMappingProfile, listMappingProfiles
 } from '../www/modules/sba.js';
 
@@ -557,10 +557,19 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(corrected.rawScore, 40);
     assert.equal(corrected.percentage, 80);
     assert.equal(corrected.reviewState, 'imported');
+    assert.equal(corrected.originalKnec.rawScore, 44);
+    assert.equal(corrected.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(corrected.localCorrection.sourceKind, 'knec_import');
     const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id && item.action === 'corrected');
     assert.equal(history.length, 1);
     assert.equal(history[0].previous.rawScore, 44);
+    assert.equal(history[0].previous.sourceKind, 'knec_import');
+    assert.equal(history[0].next.originalKnec.rawScore, 44);
+    assert.equal(history[0].next.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(history[0].reason, 'Re-checked against the marked script');
+    const scopedHistory = await listResultRevisions(admin, result.id);
+    assert.equal(scopedHistory.length, 1);
+    await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
   });
 
   test('a correction is refused when the score is above the maximum or the reason is missing', async () => {
