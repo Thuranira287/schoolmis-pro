@@ -285,6 +285,10 @@ describe('modules/sba.js — importing a KNEC export', () => {
     assert.equal(amina.originalKnec.sourceRow, 2);
     assert.ok(amina.originalKnec.importedAt);
     assert.equal(amina.batchId, committed.batchId);
+    const exportedCsv = await exportResultsCsv(admin, { filters: { assessmentId: assessment.id } });
+    assert.match(exportedCsv, /Original KNEC raw score/);
+    assert.match(exportedCsv, /SBA-001/);
+    assert.match(exportedCsv, /45/);
   });
 
   test('a missing score is stored as missing and a zero score as assessed zero', async () => {
@@ -588,12 +592,16 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(importRevision.previous.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(importRevision.next.originalKnec.rawScore, 45);
     assert.equal(importRevision.next.localCorrection, null);
+    const exportedAfterReplacement = await exportResultsCsv(admin, { filters: { assessmentId: assessment.id } });
+    assert.match(exportedAfterReplacement, /Original KNEC raw score/);
+    assert.match(exportedAfterReplacement, /SBA-001/);
+    assert.match(exportedAfterReplacement, /45/);
 
     const scopedHistory = await listResultRevisions(admin, result.id);
     assert.equal(scopedHistory.length, (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id).length);
     const teacherHistory = await listResultRevisions(teacher, result.id);
     assert.equal(teacherHistory.length, scopedHistory.length);
-    const learner = students.find(item => item.knecNumber === 'SBA-001');
+    const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
     const studentAccount = { id: 'student-sba-history', role: 'student', schoolId: 'SCH-SBA-A', studentId: learner.id };
     await assert.rejects(() => listResultRevisions(studentAccount, result.id), /cannot view SBA revision history/);
     const teacherProfile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
