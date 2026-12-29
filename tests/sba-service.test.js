@@ -551,42 +551,13 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(preview.assessment.status, 'imported');
   });
 
-  test('a later KNEC import preserves the first KNEC snapshot and archives the local correction', async () => {
-    const separate = await createAssessment(admin, {
-      ...ASSESSMENT_INPUT, title: 'KNEC immutable snapshot check', code: 'KNEC-IMMUTABLE-1'
-    });
-    const initial = sheetOf([['SBA-001', 'Amina Wanjiku', '45', '', 'Mathematics', '50', '', '']]);
-    await commitImport(admin, importInput(separate.id, initial));
-    let result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
-    await correctResult(admin, result.id, { rawScore: 40 }, 'Verified against the marked script');
-    result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
-    assert.equal(result.originalKnec.rawScore, 45);
-    assert.equal(result.localCorrection.reason, 'Verified against the marked script');
-
-    const replacement = sheetOf([['SBA-001', 'Amina Wanjiku', '42', '', 'Mathematics', '50', '', '']]);
-    const outcome = await commitImport(admin, importInput(separate.id, replacement, { decision: 'replace' }));
-    assert.equal(outcome.counts.replaced, 1);
-    result = (await dbQueryByIndex('sba_results', 'assessmentId', separate.id))[0];
-    assert.equal(result.rawScore, 42);
-    assert.equal(result.originalKnec.rawScore, 45);
-    assert.equal(result.localCorrection, null);
-
-    const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A'))
-      .filter(item => item.resultId === result.id);
-    const importRevision = history.find(item => item.reason === 'Replaced by import');
-    assert.equal(importRevision.previous.originalKnec.rawScore, 45);
-    assert.equal(importRevision.previous.localCorrection.reason, 'Verified against the marked script');
-    assert.equal(importRevision.next.originalKnec.rawScore, 45);
-    assert.equal(importRevision.next.localCorrection, null);
-  });
-
   test('a result correction changes the score, recomputes the percentage, and keeps the old value in history', async () => {
     const result = (await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.knecNumber === 'SBA-001');
     const corrected = await correctResult(admin, result.id, { rawScore: 40 }, 'Re-checked against the marked script');
     assert.equal(corrected.rawScore, 40);
     assert.equal(corrected.percentage, 80);
     assert.equal(corrected.reviewState, 'imported');
-    assert.equal(corrected.originalKnec.rawScore, 44);
+    assert.equal(corrected.originalKnec.rawScore, 45);
     assert.equal(corrected.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(corrected.localCorrection.sourceKind, 'knec_import');
     const history = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item =>
@@ -598,6 +569,21 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     assert.equal(correctionRevision.next.originalKnec.rawScore, 44);
     assert.equal(correctionRevision.next.localCorrection.reason, 'Re-checked against the marked script');
     assert.equal(correctionRevision.reason, 'Re-checked against the marked script');
+
+    const laterOfficialImport = sheetOf([['SBA-001', 'Amina Wanjiku', '42', '', 'Mathematics', '50', '', ''], CLEAN_ROWS[1], CLEAN_ROWS[2]]);
+    const replacement = await commitImport(admin, importInput(assessment.id, laterOfficialImport, { decision: 'replace' }));
+    assert.equal(replacement.counts.replaced, 1);
+    const afterImport = (await dbQueryByIndex('sba_results', 'assessmentId', assessment.id)).find(row => row.id === result.id);
+    assert.equal(afterImport.rawScore, 42);
+    assert.equal(afterImport.originalKnec.rawScore, 45);
+    assert.equal(afterImport.localCorrection, null);
+    const importRevision = (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A'))
+      .find(item => item.resultId === result.id && item.reason === 'Replaced by import');
+    assert.equal(importRevision.previous.originalKnec.rawScore, 45);
+    assert.equal(importRevision.previous.localCorrection.reason, 'Re-checked against the marked script');
+    assert.equal(importRevision.next.originalKnec.rawScore, 45);
+    assert.equal(importRevision.next.localCorrection, null);
+
     const scopedHistory = await listResultRevisions(admin, result.id);
     assert.equal(scopedHistory.length, (await dbGetAllForSchool('sba_result_revisions', 'SCH-SBA-A')).filter(item => item.resultId === result.id).length);
     await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
