@@ -398,10 +398,11 @@ describe('modules/sba.js — importing a KNEC export', () => {
 });
 
 describe('modules/sba.js — review, finalization, corrections', () => {
-  let admin, principal, assessment;
+  let admin, adminB, principal, assessment;
 
   before(async () => {
     admin = (await dbGetAll('users')).find(user => user.email === 'admin@sba.test');
+    adminB = (await dbGetAll('users')).find(user => user.email === 'adminb@sba.test');
     principal = (await dbGetAll('users')).find(user => user.email === 'principal@sba.test');
     assessment = (await listAssessments(admin)).find(item => item.code === 'MATH-T2');
   });
