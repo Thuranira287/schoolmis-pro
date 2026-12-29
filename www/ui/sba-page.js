@@ -331,10 +331,10 @@ async function resultsView(ctx, item) {
     }
   };
   const columns = [
-    { label: 'KNEC No', render: row => row.knecNumber || 'Not recorded' },
+    { label: 'KNEC No (if recorded)', render: row => row.knecNumber || 'Not recorded' },
     { label: 'Learner', render: row => row.learnerName },
     { label: 'Competency', render: row => row.competency || 'Overall' },
-    { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded' : row.sourceKind === 'knec_import' ? 'KNEC import' : 'Manual entry' },
+    { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC result (imported)' : 'Unverified legacy source' },
     { label: 'Result', render: row => stateLabel(row.state) },
     { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore ?? '—'} / ${row.maxScore ?? '—'}` : '—' },
     { label: 'Percent', render: row => pct(row.percentage) },
@@ -355,7 +355,7 @@ async function resultsView(ctx, item) {
   return el('div', { class: 'sba-view-inner' },
     button('Back to assessments', () => ctx.goTab('assessments'), { quiet: true }),
     el('h3', { text: `${item.title} · results` }),
-    note(`${rows.length} result row(s). Missing, absent and exempt results are shown as they are, never as zero.`),
+    note(`${rows.length} result row(s). Missing, absent and exempt results are shown as they are, never as zero. School-recorded evidence is not an official KNEC-issued result.`),
     rows.length
       ? el('div', { class: 'table-scroll' }, renderTable(columns, rows))
       : note('No results have been recorded for this assessment yet.'));
