@@ -604,6 +604,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
     const learner = (await listStudents(admin, { pageSize: 50 })).results.find(item => item.knecNumber === 'SBA-001');
     const studentAccount = { id: 'student-sba-history', role: 'student', schoolId: 'SCH-SBA-A', studentId: learner.id };
     await assert.rejects(() => listResultRevisions(studentAccount, result.id), /cannot view SBA revision history/);
+    await assert.rejects(() => listResultRevisions(accountant, result.id), /not permitted to view sba/);
     const teacherProfile = (await dbGetAllForSchool('teachers', 'SCH-SBA-A')).find(item => item.email === teacher.email);
     try {
       await dbPut('teachers', { ...teacherProfile, classTeacherClasses: [] });
@@ -612,6 +613,7 @@ describe('modules/sba.js — review, finalization, corrections', () => {
       await dbPut('teachers', teacherProfile);
     }
     await assert.rejects(() => listResultRevisions(adminB, result.id), /different school/);
+    assert.ok((await dbGetAll('audit_logs')).some(item => item.action === 'sba_result_history_viewed' && item.meta?.resultId === result.id));
   });
 
   test('a correction is refused when the score is above the maximum or the reason is missing', async () => {
