@@ -233,14 +233,16 @@ export async function renderStudentPortalPage(user) {
         { key: 'levelLabel', label: 'Current level' },
         { label: 'Original KNEC value', render: row => {
           if (row.sourceKind !== 'knec_import') return 'Not applicable';
-          if (!row.localCorrection) return '—';
-          const original = row.originalKnec;
+          const original = row.originalKnec || {
+            state: row.state, rawScore: row.rawScore, maxScore: row.maxScore,
+            levelCode: row.levelCode, levelLabel: row.levelLabel, rawLevelText: row.rawLevelText
+          };
           if (!original) return 'Original KNEC snapshot unavailable';
           if (original.rawScore !== null && original.rawScore !== undefined) {
             return `${original.rawScore} / ${original.maxScore ?? '—'}`;
           }
           const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
-          return level || 'No score or level supplied by KNEC';
+          return level || stateLabel(original.state);
         } },
         { label: 'School correction', render: row => row.localCorrection
           ? `${row.localCorrection.reason || 'Reason recorded'} (not KNEC-amended)`
