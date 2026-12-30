@@ -144,7 +144,7 @@ def call(args):
     if os.name == "nt":
         # Windows CI runs the Bash test stubs through Git for Windows.
         result = subprocess.run(
-            ["bash", "-c", 'export PATH="$(cygpath -p -u "$PATH")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; exec aws s3api "${converted[@]}"', "schoolmis-aws", *args, *common],
+            ["bash", "-c", 'to_posix_path() { case "$1" in [A-Za-z]:*) cygpath -u "$1" ;; *) printf "%s" "$1" ;; esac; }; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(to_posix_path "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(to_posix_path "$2")"); shift 2 ;; --multipart-upload) upload="${2#file://}"; converted+=("$1" "file://$(to_posix_path "$upload")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; exec aws s3api "${converted[@]}"', "schoolmis-aws", *args, *common],
             text=True, capture_output=True
         )
     else:
