@@ -89,44 +89,40 @@ async function generateReportCardPDF(student, marks, options = {}) {
     styles: { fontSize: 8, cellPadding: 2.2 }
   });
 
-  // GRADES TABLE
+  // STANDALONE SCHOOL EXAMINATION RESULTS — keep the existing 8-point grading.
   const subjectMap = {};
-  marks.forEach(m => { if (!subjectMap[m.subject] || m.recordedAt > subjectMap[m.subject].recordedAt) subjectMap[m.subject] = m; });
-  const rows = Object.entries(subjectMap).map(([subj, m]) => {
-    const level = scoreToAchievementLevel(m.score);
-    return [subj, m.score + '/100', level, String(achievementPoints(m.score)), m.remarks || '—'];
+  marks.forEach(mark => {
+    if (!subjectMap[mark.subject] || String(mark.recordedAt || '') > String(subjectMap[mark.subject].recordedAt || '')) {
+      subjectMap[mark.subject] = mark;
+    }
   });
-
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 3,
-    head: [['Subject', 'Score', 'Grade', 'Pts', 'Remarks']],
-    body: rows,
+    head: [['Subject', 'Score (%)', 'Grade', 'Points', 'Remarks']],
+    body: Object.entries(subjectMap).map(([subject, mark]) => [
+      subject, `${mark.score}%`, scoreToAchievementLevel(mark.score),
+      achievementPoints(mark.score), mark.remarks || '—'
+    ]),
     theme: 'striped',
-    headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 10, fontStyle: 'bold' },
-    styles: { fontSize: 8, cellPadding: 2.2 },
-    columnStyles: { 1: { halign: 'center' }, 2: { halign: 'center', fontStyle: 'bold' }, 3: { halign: 'center' } },
-    didParseCell(data) {
-      if (data.column.index === 2 && data.section === 'body') {
-        const g = data.cell.raw;
-        if (GRADE_COLORS[g]) { data.cell.styles.fillColor = GRADE_COLORS[g]; data.cell.styles.textColor = 255; }
-      }
-    }
+    headStyles: { fillColor: [15, 52, 96], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak' },
+    showHead: 'everyPage'
   });
 
   // SUMMARY
-  const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : 0;
-  const overallLevel = marks.length ? scoreToAchievementLevel(avg) : 'BE2';
-  const overallPts = marks.length ? achievementPoints(avg) : 1;
-  const overallBand = marks.length ? scoreToGrade(avg) : 'BE';
+  const avg = marks.length ? Math.round(marks.reduce((s, m) => s + m.score, 0) / marks.length) : null;
+  const overallLevel = marks.length ? scoreToAchievementLevel(avg) : null;
+  const overallPts = marks.length ? achievementPoints(avg) : null;
+  const overallBand = marks.length ? scoreToGrade(avg) : null;
   const totalPts = marks.reduce((s, m) => s + achievementPoints(m.score), 0);
 
   const summaryBody = [[
-    { content: `Overall Average: ${avg}%`, styles: { fontStyle: 'bold', fontSize: 11 } },
-    { content: `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)`, styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
+    { content: `Examination Average: ${avg === null ? '—' : `${avg}%`}`, styles: { fontStyle: 'bold', fontSize: 11 } },
+    { content: overallLevel ? `Overall Grade: ${overallLevel} — ${gradeLabel(overallLevel)} (${overallPts} pts)` : 'Overall Grade: —', styles: { fontStyle: 'bold', textColor: GRADE_COLORS[overallBand] || [15, 52, 96] } },
    ]];
   summaryBody.push([
-    { content: `Total subject points: ${totalPts}`, styles: { fontStyle: 'bold', fontSize: 9 } },
-    {content: `Mean points: ${marks.length ? (totalPts / marks.length).toFixed(1) : '0'}`, styles: { fontStyle: 'bold', fontSize: 9} }
+    { content: `Total subject points: ${marks.length ? totalPts : '—'}`, styles: { fontStyle: 'bold', fontSize: 9 } },
+    {content: `Mean points: ${marks.length ? (totalPts / marks.length).toFixed(1) : '—'}`, styles: { fontStyle: 'bold', fontSize: 9} }
   ]);
   const secondLine = [];
   if (rank && totalStudents) secondLine.push({ content: `Class Position: ${rank} of ${totalStudents}`, styles: { fontStyle: 'bold' } });
@@ -349,7 +345,7 @@ async function generateClassMarksCSV(className, term, students, marksByStudentId
     const average = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : '';
     const grade = scores.length ? scoreToAchievementLevel(average) : '';
     return [
-      s.admNo, `${s.firstName} ${s.lastName}`, s.class,
+      s.admNo, `${s.firstName} ${s.lastName}`, s.grade ?? '',
       ...subjects.map(subj => scoreBySubject[subj] ?? ''),
       average, grade
     ];

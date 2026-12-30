@@ -10,7 +10,7 @@ import { el, note, fail, button, field, selectOf, downloadText, askConfirmation,
 import { renderAnalysisView } from './sba-analysis.js';
 import { followUpsView } from './sba-followups.js';
 
-const STATUS_LABEL = { draft: 'Draft', imported: 'Imported', reviewed: 'Reviewed', finalized: 'Finalized' };
+const STATUS_LABEL = { draft: 'Draft', imported: 'KNEC import — pending review', recorded: 'School-recorded — pending review', reviewed: 'Reviewed — pending finalization', finalized: 'Finalized' };
 const BATCH_STATUS = { committed: 'Saved', partially_rejected: 'Partly saved', rejected: 'Nothing saved', failed: 'Failed, nothing saved', cancelled: 'Cancelled' };
 const METHOD_OPTIONS = [['numeric', 'Score out of a maximum'], ['mixed', 'Score and performance level'], ['levels', 'Performance level only']];
 const ACTION_LABEL = { create: 'Will be saved', unchanged: 'Already saved, same value', conflict: 'Changed: choose below', protected: 'Protected (reviewed or finalized)', skip: 'Skipped: needs attention' };
@@ -26,6 +26,7 @@ function scoringText(item) {
 function sourceText(provenance) {
   if (provenance === 'imported') return 'from the export';
   if (provenance === 'configured') return 'school band';
+  if (provenance === 'school_recorded') return 'school-recorded evidence';
   return '';
 }
 
@@ -36,7 +37,8 @@ export async function renderSbaPage(user) {
   const tabBar = el('div', { class: 'sba-tabs', role: 'tablist' });
   const tabs = [
     { id: 'assessments', label: 'Assessments', allowed: hasPermission(user, 'sba', 'view'), view: assessmentsView },
-    { id: 'import', label: 'Import results', allowed: hasPermission(user, 'sba', 'import'), view: importView },
+    { id: 'import', label: 'Import KNEC results', allowed: hasPermission(user, 'sba', 'import'), view: importView },
+    { id: 'record', label: 'Record school SBA', allowed: hasPermission(user, 'sba', 'edit'), view: schoolRecordView },
     { id: 'history', label: 'Import history', allowed: hasPermission(user, 'sba', 'view'), view: historyView },
     { id: 'analysis', label: 'Analysis', allowed: hasPermission(user, 'sba', 'view'), view: renderAnalysisView },
     { id: 'followups', label: 'Follow-ups', allowed: hasPermission(user, 'sba', 'view'), view: followUpsView }
@@ -121,7 +123,7 @@ async function assessmentsView(ctx) {
   children.push(formHost);
   if (!items.length) {
     children.push(note(canCreate
-      ? 'No assessments yet. Create one, then import its KNEC export on the Import results tab.'
+      ? 'No assessments yet. Create an official KNEC import assessment or a separate school-recorded assessment.'
       : 'No assessments have been set up for your classes yet.'));
   } else {
     children.push(el('div', { class: 'table-scroll' }, renderTable([
@@ -165,13 +167,13 @@ function assessmentActions(ctx, item, formHost) {
       formHost.scrollIntoView?.({ block: 'start' });
     }, { quiet: true }));
   }
-  if (can('edit') && item.status === 'imported') {
+  if (can('edit') && ['imported', 'recorded'].includes(item.status)) {
     actions.push(button('Mark reviewed', run(() => sba.markAssessmentReviewed(user, item.id, scope), 'Marked as reviewed')));
   }
   if (can('finalize') && item.status === 'reviewed') {
-    actions.push(button('Finalize', async () => {
+    actions.push(button('Finalize local review', async () => {
       const answer = await askConfirmation({
-        message: 'Finalizing locks this assessment and its results: no imports, edits or corrections until it is reopened.',
+        message: 'This locks the school’s local SBA record for audit and makes finalized results available in the learner portal. It does not generate, change, or release official KNEC results; KNEC values remain as imported.',
         password: true,
         actionLabel: 'Finalize'
       });
@@ -182,7 +184,7 @@ function assessmentActions(ctx, item, formHost) {
   if (can('finalize') && item.status === 'finalized') {
     actions.push(button('Reopen', async () => {
       const answer = await askConfirmation({
-        message: 'Reopening lets the school change this assessment again. Say why, then confirm your password.',
+        message: 'Reopening unlocks this school’s local SBA record for an audited correction. It does not change the official KNEC source record. Give a reason and confirm your password.',
         password: true,
         reason: true,
         actionLabel: 'Reopen'
@@ -208,7 +210,7 @@ function assessmentForm(ctx, existing) {
     title: el('input', { value: text('title'), required: true, maxlength: '120' }),
     code: el('input', { value: text('code'), required: true, maxlength: '40' }),
     type: selectOf(sba.ASSESSMENT_TYPES, current.type || 'Test'),
-    source: selectOf(sba.ASSESSMENT_SOURCES, current.source || 'KNEC portal export'),
+    sourceKind: selectOf([['knec_import', 'Official KNEC import'], ['school_recorded', 'School-recorded assessment']], current.sourceKind || (current.source === 'School record' || current.source === 'Manual entry' ? 'school_recorded' : 'knec_import')),
     academicYear: el('input', { value: text('academicYear'), placeholder: '2026 or 2025/2026', required: true }),
     term: el('input', { value: text('term'), placeholder: 'Term 2', required: true }),
     assessmentDate: el('input', { type: 'date', value: text('assessmentDate') }),
@@ -224,7 +226,7 @@ function assessmentForm(ctx, existing) {
     field('Assessment title', controls.title),
     field('Unique code', controls.code, 'Matches the export. Unique within this school.'),
     field('Type', controls.type),
-    field('Source', controls.source),
+    field('Source provenance', controls.sourceKind, 'Official KNEC imports and school-recorded evidence remain separate.'),
     field('Academic year', controls.academicYear),
     field('Term', controls.term),
     field('Assessment date', controls.assessmentDate, 'Optional.'),
@@ -232,7 +234,7 @@ function assessmentForm(ctx, existing) {
     field('Subject or learning area', controls.subject),
     field('Scoring', controls.scoringMethod),
     field('Maximum score', controls.maxScore, 'Not needed for performance-level-only assessments.'),
-    field('Performance levels (optional)', controls.levels, 'One band per line: code | label | lowest percentage. The school sets these. No official bands are preloaded.'),
+    field('Performance levels (optional)', controls.levels, 'Used only for school-recorded assessments. Never applied to official KNEC imports; imported KNEC levels are preserved as supplied.'),
     el('div', { class: 'sba-actions' }, save, button('Cancel', () => form.remove(), { quiet: true })));
 
   form.onsubmit = async (event) => {
@@ -242,7 +244,8 @@ function assessmentForm(ctx, existing) {
       title: controls.title.value,
       code: controls.code.value,
       type: controls.type.value,
-      source: controls.source.value,
+      sourceKind: controls.sourceKind.value,
+      source: controls.sourceKind.value === 'school_recorded' ? 'School record' : 'KNEC portal export',
       academicYear: controls.academicYear.value,
       term: controls.term.value,
       assessmentDate: controls.assessmentDate.value,
@@ -265,6 +268,58 @@ function assessmentForm(ctx, existing) {
   return form;
 }
 
+
+async function schoolRecordView(ctx) {
+  const items = (await sba.listAssessments(ctx.user, ctx.scope)).filter(item => item.sourceKind === 'school_recorded');
+  const host = el('div', { class: 'sba-view-inner' });
+  if (!items.length) { host.append(note('No school-recorded assessments are configured. Create an assessment and select “School-recorded assessment” as its source provenance.')); return host; }
+  const selector = selectOf([['', 'Choose a school-recorded assessment'], ...items.map(item => [item.id, `${item.title} · ${item.classLabel} · ${item.subject}`])]);
+  const rosterHost = el('div');
+  const load = button('Load class register', async () => {
+    load.disabled = true;
+    try {
+      const assessment = items.find(item => item.id === selector.value);
+      if (!assessment) throw new Error('Choose an assessment first.');
+      const roster = await sba.listSchoolAssessmentRoster(ctx.user, assessment.id, ctx.scope);
+      if (!roster.length) { rosterHost.replaceChildren(note('No learners were found in this grade/stream register.')); return; }
+      const controls = roster.map(student => ({
+        student,
+        include: el('input', { type: 'checkbox', checked: true, 'aria-label': `Include ${student.firstName} ${student.lastName}` }),
+        score: el('input', { type: 'number', min: '0', max: String(assessment.maxScore || ''), step: 'any', placeholder: 'Score' }),
+        level: el('input', { type: 'text', maxlength: '80', placeholder: 'Level / evidence' }),
+        remarks: el('input', { type: 'text', maxlength: '500', placeholder: 'Optional remarks' })
+      }));
+      const table = el('div', { class: 'table-scroll' }, el('table', { class: 'data-table' },
+        el('thead', {}, el('tr', {}, ...['Include','Admission no.','Learner','Score / level','Remarks'].map(label => el('th', { text: label })))),
+        el('tbody', {}, ...controls.map(row => el('tr', {},
+          el('td', {}, row.include), el('td', { text: row.student.admNo || '—' }),
+          el('td', { text: `${row.student.firstName} ${row.student.lastName}` }),
+          el('td', {}, assessment.scoringMethod === 'levels' ? row.level : row.score), el('td', {}, row.remarks)
+        )))
+      ));
+      const save = button('Save school-recorded results', async () => {
+        save.disabled = true;
+        try {
+          const entries = controls.filter(row => row.include.checked).map(row => ({ studentId: row.student.id, score: row.score.value, level: row.level.value, remarks: row.remarks.value }));
+          const result = await sba.recordSchoolAssessmentResults(ctx.user, assessment.id, entries, ctx.scope);
+          showToast(`Saved ${result.saved} learner result(s). These are school-recorded SBA records, not official KNEC results.`, 'success');
+          ctx.reload();
+        } catch (error) { fail(error); save.disabled = false; }
+      });
+      rosterHost.replaceChildren(
+        note(assessment.scoringMethod === 'levels'
+          ? `Register: ${assessment.classLabel}. Enter the school's observed level/evidence exactly as recorded. Blank entries remain missing; no grade bands are inferred.`
+          : `Register: ${assessment.classLabel}. Enter scores out of ${assessment.maxScore}; blank scores are stored as missing, not zero. No achievement grade is generated.`),
+        table, el('div', { class: 'sba-actions' }, save)
+      );
+    } catch (error) { fail(error); } finally { load.disabled = false; }
+  });
+  host.append(el('h3', { text: 'Record school-based assessment evidence' }),
+    note('Learners are loaded from the selected grade/stream register. These records are labelled school_recorded and are never treated as official KNEC imports.'),
+    field('School-recorded assessment', selector), el('div', { class: 'sba-actions' }, load), rosterHost);
+  return host;
+}
+
 async function resultsView(ctx, item) {
   const rows = await sba.listResultsForAssessment(ctx.user, item.id, ctx.scope);
   const canCorrect = hasPermission(ctx.user, 'sba', 'edit') && item.status !== 'finalized';
@@ -276,9 +331,11 @@ async function resultsView(ctx, item) {
     }
   };
   const columns = [
-    { label: 'KNEC No', render: row => row.knecNumber || 'Not recorded' },
+    { label: 'KNEC No (if recorded)', render: row => row.knecNumber || 'Not recorded' },
     { label: 'Learner', render: row => row.learnerName },
     { label: 'Competency', render: row => row.competency || 'Overall' },
+    { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source' },
+    { label: 'Review status', render: row => STATUS_LABEL[row.reviewState] || row.reviewState || 'Unknown' },
     { label: 'Result', render: row => stateLabel(row.state) },
     { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore ?? '—'} / ${row.maxScore ?? '—'}` : '—' },
     { label: 'Percent', render: row => pct(row.percentage) },
@@ -293,16 +350,71 @@ async function resultsView(ctx, item) {
     { label: 'Source row', render: row => row.sourceRow ?? '—' },
     { label: 'Remarks', render: row => row.remarks || '—' }
   ];
+  columns.push({
+    label: 'Revision history',
+    render: row => button('View history', () => openResultHistory(ctx, row), { quiet: true })
+  });
   if (canCorrect) {
     columns.push({ label: '', render: row => button('Correct', () => openCorrection(ctx, item, row, refresh), { quiet: true }) });
   }
   return el('div', { class: 'sba-view-inner' },
     button('Back to assessments', () => ctx.goTab('assessments'), { quiet: true }),
     el('h3', { text: `${item.title} · results` }),
-    note(`${rows.length} result row(s). Missing, absent and exempt results are shown as they are, never as zero.`),
+    note(`${rows.length} result row(s). Missing, absent and exempt results are shown as they are, never as zero. School-recorded evidence is not an official KNEC-issued result.`),
     rows.length
       ? el('div', { class: 'table-scroll' }, renderTable(columns, rows))
-      : note('No results have been imported for this assessment yet.'));
+      : note('No results have been recorded for this assessment yet.'));
+}
+
+async function openResultHistory(ctx, row) {
+  try {
+    const revisions = await sba.listResultRevisions(ctx.user, row.resultId, ctx.scope);
+    const original = row.originalKnec || null;
+    const value = (snapshot, key) => {
+      if (!snapshot) return '—';
+      if (key === 'state') return stateLabel(snapshot.state);
+      if (key === 'score') return snapshot.state === 'assessed'
+        ? `${snapshot.rawScore ?? '—'} / ${snapshot.maxScore ?? '—'}`
+        : stateLabel(snapshot.state);
+      if (key === 'level') return snapshot.levelLabel || snapshot.rawLevelText || '—';
+      return snapshot[key] ?? '—';
+    };
+    const originalDetails = original
+      ? [
+          `Result: ${stateLabel(original.state)}`,
+          `Original KNEC status text: ${original.rawStatusText || '—'}`,
+          `Raw score: ${(original.rawScoreText || original.rawScore) ?? '—'}`,
+          `Maximum score: ${original.maxScore ?? '—'}`,
+          `Derived percentage at import: ${original.percentage == null ? '—' : `${original.percentage}%`}`,
+          `Level: ${original.levelCode || original.levelLabel || original.rawLevelText || '—'}`,
+          `Level source: ${original.levelProvenance || '—'}`,
+          `Source row: ${original.sourceRow ?? '—'}`,
+          `Import batch: ${original.batchId || '—'}`,
+          `Imported: ${dateText(original.importedAt)}`
+        ]
+      : ['No explicit original KNEC snapshot is stored on this legacy result.'];
+    const timeline = revisions.length
+      ? el('div', { class: 'table-scroll' }, renderTable([
+          { label: 'When', render: revision => dateText(revision.timestamp) },
+          { label: 'Action', render: revision => revision.action === 'corrected' ? 'School correction' : revision.action === 'replaced' ? 'KNEC re-import replacement' : revision.action || 'Revision' },
+          { label: 'Previous result', render: revision => value(revision.previous, 'score') },
+          { label: 'New result', render: revision => value(revision.next, 'score') },
+          { label: 'Previous level', render: revision => value(revision.previous, 'level') },
+          { label: 'New level', render: revision => value(revision.next, 'level') },
+          { label: 'Reason', render: revision => revision.reason || '—' }
+        ], revisions))
+      : note('No revisions have been recorded for this result.');
+    const body = el('div', { class: 'sba-view-inner' },
+      el('p', { text: `${row.learnerName} · ${row.knecNumber || 'No KNEC number'} · ${row.competency || 'Overall result'}` }),
+      el('h4', { text: 'Original KNEC source values' }),
+      note('These are the values retained from the first official import. A school correction does not amend the KNEC source record.'),
+      el('ul', { class: 'sba-list' }, originalDetails.map(line => el('li', { text: line }))),
+      el('h4', { text: `Revision timeline (${revisions.length})` }),
+      timeline);
+    openModal({ title: 'SBA result revision history', bodyEl: body });
+  } catch (error) {
+    fail(error);
+  }
 }
 
 function openCorrection(ctx, item, row, refresh) {
@@ -346,9 +458,10 @@ function openCorrection(ctx, item, row, refresh) {
 // IMPORT WIZARD 
 async function importView(ctx) {
   const { user } = ctx;
-  const open = (await sba.listAssessments(user, ctx.scope)).filter(item => item.status !== 'finalized');
+  const open = (await sba.listAssessments(user, ctx.scope))
+    .filter(item => item.sourceKind === 'knec_import' && item.status !== 'finalized');
   if (!open.length) {
-    return note('No assessment is open for import. Create one on the Assessments tab, or reopen a finalized one.');
+    return note('No eligible official KNEC-import assessment is open. School-recorded assessments must be entered separately in “Record school SBA”.');
   }
   const students = (await listStudents(user, { schoolId: ctx.schoolId, pageSize: Number.MAX_SAFE_INTEGER })).results;
   const byId = new Map(students.map(student => [student.id, student]));

@@ -1,0 +1,68 @@
+name: WWW Regression
+
+on:
+  pull_request:
+    paths:
+      - "www/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/www-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  www-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci
+      - name: Check changed application modules
+        run: |
+          node --check www/modules/attendance.js
+          node --check www/modules/analytics.js
+          node --check www/modules/marks.js
+          node --check www/modules/students.js
+          node --check www/core/class-teacher.js
+          node --check www/modules/archive.js
+          node --check www/modules/reports.js
+          node --check www/sync/sync-engine.js
+          node --check www/sync/school-scope.js
+          node --check www/sync/postgres-sync.js
+          node --check www/ui/components/sync-conflict-review.js
+          node --check www/sync/postgres-records.js
+          node --check www/sync/provider-policy.js
+          node --check www/sync/sync-cursor.js
+          node --check tests/postgres-sync-cursor.test.mjs
+          node --check tests/postgres-sync-archive-state.test.js
+          node --check www/ui/app.js
+          node --check www/ui/components/school-backup.js
+          node --check www/ui/pages/admin-settings.js
+          node --check www/ui/pages/school-settings.js
+          node --check www/ui/components/sync-conflict-review.js
+          node --check www/ui/pages/settings-common.js
+          node --check www/core/service-worker-cache-policy.js
+          node --check www/sw.js
+          node --check tests/archive-sync-state.test.js
+          node --check tests/db.test.js
+          node --check tests/attendance-access.test.js
+          node --check tests/reports-grade-export.test.js
+          node --check tests/student-ownership.test.js
+          node --check tests/marks-validation.test.js
+          node --check tests/admission-number-uniqueness.test.js
+          node --check tests/grade-stream-ranking.test.js
+          node --check tests/sync-school-scope.test.js
+          node --check tests/sync-provider.test.js
+          node --check tests/service-worker-cache.test.js
+          node --check tests/sync-provider-policy.test.js
+      - name: Run complete web application regression suite
+        run: npm test

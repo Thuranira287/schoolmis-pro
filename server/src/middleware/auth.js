@@ -67,7 +67,7 @@ export async function requireAuth(req, res, next) {
   try {
     user = await withSuperAdminContext(async (client) => {
       const { rows } = await client.query(
-        `SELECT id, email, role, school_id, student_id, name, active
+        `SELECT id, email, role, school_id, student_id, name, active, COALESCE(token_version, 0) AS token_version
          FROM users
          WHERE id = $1
          LIMIT 1`,
@@ -77,7 +77,7 @@ export async function requireAuth(req, res, next) {
       return rows[0] || null;
     });
   } catch (error) {
-    console.error('Authentication identity validation failed:', error);
+    console.error('Authentication identity validation failed.');
 
     return res.status(503).json({
       error: 'Authentication service temporarily unavailable.'
@@ -90,6 +90,7 @@ export async function requireAuth(req, res, next) {
 
   if (
     decoded.role !== user.role ||
+    Number(decoded.tokenVersion ?? 0) !== Number(user.token_version ?? 0) ||
     !sameNullableValue(decoded.schoolId, user.school_id) ||
     !sameNullableValue(decoded.studentId, user.student_id)
   ) {

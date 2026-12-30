@@ -302,7 +302,8 @@ export function renderCloudSyncSettings(page, user, config = {}, onConnected = n
   card.innerHTML = `
     <h3>Cloud Sync Provider</h3>
     <p class="hint">
-      Configure the cloud service used to synchronize school data.
+      Configure the cloud service used to synchronize school data. PostgreSQL is the supported cloud provider.
+      Firebase sync is temporarily unavailable until Firebase Authentication and server-enforced school-tenant security rules are configured.
     </p>
     <form class="settings-form-grid" data-cloud-provider-form>
       <div class="settings-fields">
@@ -310,7 +311,7 @@ export function renderCloudSyncSettings(page, user, config = {}, onConnected = n
           <span class="field-label">Cloud Sync Provider</span>
           <select name="cloudProvider">
             <option value="none">None</option>
-            <option value="firebase">Firebase</option>
+            <option value="firebase" disabled>Firebase (temporarily unavailable)</option>
             <option value="postgres">PostgreSQL Backend</option>
           </select>
         </label>
@@ -359,6 +360,10 @@ export function renderCloudSyncSettings(page, user, config = {}, onConnected = n
     const cloudProvider = providerForm.elements.cloudProvider.value;
     const postgresApiUrl = providerForm.elements.postgresApiUrl.value.trim();
 
+    if (cloudProvider === 'firebase') {
+      showToast('Firebase sync is disabled until secure Firebase Authentication and school-level Firestore rules are configured. Select PostgreSQL Backend instead.', 'warning');
+      return;
+    }
     if (cloudProvider === 'postgres' && !postgresApiUrl) {
       showToast('Enter the PostgreSQL API URL.', 'warning');
       return;
