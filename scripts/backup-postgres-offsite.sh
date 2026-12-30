@@ -145,15 +145,17 @@ def call(args):
         # Resolve aws inside Git Bash, which understands both native Windows
         # PATH entries and extensionless test stubs. Keep the resolved MSYS path
         # unchanged when handing it back to the same shell.
-        resolved = subprocess.run(
-            ["bash", "-c", "command -v aws"],
-            text=True, capture_output=True, env=os.environ
-        )
-        aws_binary = resolved.stdout.strip()
-        if resolved.returncode or not aws_binary:
-            raise RuntimeError("AWS CLI executable was not found")
+        aws_binary = os.environ.get("SCHOOLMIS_AWS_BIN", "").strip()
+        if not aws_binary:
+            resolved = subprocess.run(
+                ["bash", "-c", "command -v aws"],
+                text=True, capture_output=True, env=os.environ
+            )
+            aws_binary = resolved.stdout.strip()
+            if resolved.returncode or not aws_binary:
+                raise RuntimeError("AWS CLI executable was not found")
         result = subprocess.run(
-            ["bash", "-c", 'aws_bin="$SCHOOLMIS_AWS_BIN"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; exec "$aws_bin" s3api "${converted[@]}"', "schoolmis-aws", *args, *common],
+            ["bash", "-c", 'aws_bin="$(cygpath -u "$SCHOOLMIS_AWS_BIN")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; exec "$aws_bin" s3api "${converted[@]}"', "schoolmis-aws", *args, *common],
             env={**os.environ, "SCHOOLMIS_AWS_BIN": aws_binary},
             text=True, capture_output=True
         )
