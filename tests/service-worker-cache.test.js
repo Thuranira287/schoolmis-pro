@@ -52,3 +52,50 @@ describe('service worker cache policy', () => {
     }), origin), false);
   });
 });
+
+describe('service worker response cache policy', () => {
+  function response(status = 200, headers = {}, type = 'basic') {
+    const normalized = new Map(
+      Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])
+    );
+
+    return {
+      status,
+      type,
+      headers: {
+        get: key => normalized.get(key.toLowerCase()) || null
+      }
+    };
+  }
+
+  test('allows successful public responses', () => {
+    assert.equal(SchoolMisCachePolicy.shouldCacheResponse(response()), true);
+  });
+
+  test('rejects private and no-store responses', () => {
+    assert.equal(
+      SchoolMisCachePolicy.shouldCacheResponse(
+        response(200, { 'Cache-Control': 'private' })
+      ),
+      false
+    );
+
+    assert.equal(
+      SchoolMisCachePolicy.shouldCacheResponse(
+        response(200, { 'Cache-Control': 'no-store' })
+      ),
+      false
+    );
+  });
+
+  test('rejects unsuccessful, opaque and Vary-star responses', () => {
+    assert.equal(SchoolMisCachePolicy.shouldCacheResponse(response(404)), false);
+    assert.equal(SchoolMisCachePolicy.shouldCacheResponse(response(200, {}, 'opaque')), false);
+    assert.equal(
+      SchoolMisCachePolicy.shouldCacheResponse(
+        response(200, { Vary: '*' })
+      ),
+      false
+    );
+  });
+});

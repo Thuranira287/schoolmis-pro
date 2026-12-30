@@ -32,7 +32,26 @@
     return /\.(?:html|js|mjs|css|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|json)$/i.test(path);
   }
 
-  root.SchoolMisCachePolicy = Object.freeze({ shouldCacheRequest });
+  function shouldCacheResponse(response) {
+    if (!response || response.status !== 200 || response.type === 'opaque') {
+      return false;
+    }
+
+    const headers = response.headers;
+    const cacheControl = headers?.get?.('Cache-Control') || '';
+    if (/\b(?:no-store|private)\b/i.test(cacheControl)) return false;
+
+    const vary = headers?.get?.('Vary') || '';
+    if (vary.trim() === '*') return false;
+
+    return true;
+  }
+
+  root.SchoolMisCachePolicy = Object.freeze({
+    shouldCacheRequest,
+    shouldCacheResponse
+  });
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = root.SchoolMisCachePolicy;
   }

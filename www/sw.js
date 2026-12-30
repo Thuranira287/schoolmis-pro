@@ -44,7 +44,7 @@ self.addEventListener('fetch', event => {
 
     try {
       const response = await fetch(request);
-      if (response && response.status === 200 && response.type !== 'opaque') {
+      if (self.SchoolMisCachePolicy.shouldCacheResponse(response)) {
         const cache = await caches.open(CACHE_NAME);
         await cache.put(request, response.clone());
       }
