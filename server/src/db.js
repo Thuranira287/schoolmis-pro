@@ -80,7 +80,12 @@ const pool = new pg.Pool({
 });
 
 pool.on('error', (err) => {
-  console.error('Unexpected error on idle pg client', err);
+  // Keep operational logs useful without dumping driver objects or connection
+  // metadata that could expose infrastructure details.
+  console.error('Unexpected error on idle PostgreSQL client', {
+    code: err?.code || 'PG_CLIENT_ERROR',
+    name: err?.name || 'Error'
+  });
 });
 
 export async function withTenantContext(tenant, fn) {

@@ -5,6 +5,7 @@ import { writeAuditLog } from './audit.js';
 import { requirePermission } from './rbac.js';
 import { assertSameSchool } from './tenant.js';
 import { setCookie, getCookie, deleteCookie } from '../security/cookies.js';
+import { getToken, getTokenIdentity, clearConnection } from '../sync/postgres-client.js';
 
 const SESSION_COOKIE = 'mis_session';
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60; 
@@ -136,6 +137,18 @@ export async function login(email, password, schoolId) {
 
   clearRateLimit(email);
   const { passwordHash, passwordSalt, ...safeUser } = user;
+
+  // One active account per browser/device: discard a cloud token belonging to
+  // another local identity. Other devices keep their independent sessions.
+  const cloudIdentity = getTokenIdentity();
+  if (getToken() && (!cloudIdentity || (
+    cloudIdentity.email !== String(safeUser.email || '').toLowerCase() ||
+    cloudIdentity.role !== safeUser.role ||
+    cloudIdentity.schoolId !== (safeUser.schoolId ?? null)
+  ))) {
+    clearConnection();
+  }
+
   setCookie(SESSION_COOKIE, JSON.stringify(safeUser), { maxAgeSeconds: SESSION_MAX_AGE_SECONDS });
   resetIdleTimer();
   await writeAuditLog(user.id, 'login');
@@ -146,6 +159,7 @@ export async function login(email, password, schoolId) {
 export async function logout() {
   const user = getCurrentUser();
   deleteCookie(SESSION_COOKIE);
+  clearConnection();
   if (user) await writeAuditLog(user.id, 'logout');
 }
 

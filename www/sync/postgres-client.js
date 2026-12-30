@@ -1,6 +1,7 @@
 import { resolveDefaultApiUrl, discoverApiUrl, setStoredApiUrl, getStoredApiUrl } from '../core/config.js';
 
 const TOKEN_KEY = 'mis_pg_token';
+const TOKEN_IDENTITY_KEY = 'mis_pg_token_identity';
 
 export function getApiUrl() {
   return getStoredApiUrl() || resolveDefaultApiUrl() || '';
@@ -8,6 +9,20 @@ export function getApiUrl() {
 
 export function resolveApiUrl() {
   return getApiUrl();
+}
+
+export function assertSecureApiUrl(apiUrl) {
+  let parsed;
+  try {
+    parsed = new URL(apiUrl);
+  } catch {
+    throw new Error('The cloud API URL is invalid.');
+  }
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+  if (parsed.protocol !== 'https:' && !localHosts.has(parsed.hostname)) {
+    throw new Error('Cloud login requires HTTPS. Configure an HTTPS API URL before sending account credentials.');
+  }
+  return parsed;
 }
 
 export function setApiUrl(url) {
@@ -18,16 +33,34 @@ export function getToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
 }
 
-export function setToken(token) {
+export function getTokenIdentity() {
+  try {
+    return JSON.parse(localStorage.getItem(TOKEN_IDENTITY_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token, identity = null) {
   localStorage.setItem(TOKEN_KEY, token);
+  if (identity && typeof identity === 'object') {
+    localStorage.setItem(TOKEN_IDENTITY_KEY, JSON.stringify({
+      email: String(identity.email || '').toLowerCase(),
+      role: identity.role || '',
+      schoolId: identity.school_id ?? identity.schoolId ?? null
+    }));
+  } else {
+    localStorage.removeItem(TOKEN_IDENTITY_KEY);
+  }
 }
 
 export function clearConnection() {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_IDENTITY_KEY);
 }
 
 export function clearAllCloudConfig() {
-  localStorage.removeItem(TOKEN_KEY);
+  clearConnection();
   try { localStorage.removeItem('mis_pg_api_url'); } catch { /* ignore */ }
 }
 
@@ -63,6 +96,7 @@ export async function isApiReachable(apiUrl = resolveApiUrl(), timeoutMs = 4000)
 export async function connectToServer(email, password, schoolId) {
   const apiUrl = (await ensureApiUrl()) || resolveApiUrl();
   if (!apiUrl) throw new Error('Cloud API URL is not configured. Set PUBLIC_API_URL on the server and restart the API.');
+  assertSecureApiUrl(apiUrl);
   setApiUrl(apiUrl);
   const res = await fetch(`${apiUrl}/auth/login`, {
     method: 'POST',
@@ -71,7 +105,7 @@ export async function connectToServer(email, password, schoolId) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || 'Cloud sync login failed.');
-  setToken(body.token);
+  setToken(body.token, body.user);
   return { ...body.user, billingOnly: !!body.billingOnly };
 }
 
@@ -83,6 +117,7 @@ export async function apiFetch(path, options = {}) {
     err.notConfigured = true;
     throw err;
   }
+  assertSecureApiUrl(apiUrl);
   const res = await fetch(`${apiUrl}${path}`, {
     ...options,
     headers: {

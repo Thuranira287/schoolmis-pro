@@ -1,5 +1,6 @@
 import '../tests/setup.js';
 import { test, describe } from 'node:test';
+import { setCookie } from '../www/security/cookies.js';
 import assert from 'node:assert/strict';
 import {
   dbPut, dbGet, dbGetAll, dbBulkPut, dbDelete,
@@ -73,14 +74,287 @@ describe('core/db.js — CRUD layer', () => {
     await assert.rejects(() => dbPut('not_a_real_store', {}));
   });
 
-  test('exportAllData / importAllData round-trip a record', async () => {
+  test('school backup exports only the signed-in tenant and restores its records', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+
+    await dbClear('students');
     await dbClear('settings');
-    await dbPut('settings', { key: 'roundtrip-test', value: { a: 1 } });
-    const dump = await exportAllData();
-    await dbClear('settings');
-    assert.equal((await dbGetAll('settings')).length, 0);
-    await importAllData(dump);
-    const restored = await dbGet('settings', 'roundtrip-test');
-    assert.deepEqual(restored.value, { a: 1 });
+    await dbPut('students', {
+      id: 'backup-student-a',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-001',
+      firstName: 'Backup',
+      lastName: 'Learner'
+    });
+    await dbPut('students', {
+      id: 'backup-student-b',
+      schoolId: 'SCH-OTHER',
+      admNo: 'BK-002',
+      firstName: 'Other',
+      lastName: 'School'
+    });
+    await dbPut('settings', {
+      key: 'school:SCH-BACKUP:config',
+      value: { schoolName: 'Backup School' }
+    });
+    await dbPut('settings', {
+      key: 'school:SCH-OTHER:config',
+      value: { schoolName: 'Other School' }
+    });
+    await dbPut('users', {
+      id: 'backup-user-secret',
+      schoolId: 'SCH-BACKUP',
+      email: 'private@example.test',
+      passwordHash: 'must-not-export',
+      passwordSalt: 'must-not-export'
+    });
+
+    const dump = JSON.parse(await exportAllData());
+    assert.equal(dump.format, 'school-mis-pro-backup');
+    assert.equal(dump.schoolId, 'SCH-BACKUP');
+    assert.deepEqual(dump.stores.students.map(row => row.id), ['backup-student-a']);
+    assert.equal(dump.stores.settings.length, 1);
+    assert.equal(Object.hasOwn(dump.stores, 'users'), false);
+
+    await dbDelete('students', 'backup-student-a');
+    await dbDelete('settings', 'school:SCH-BACKUP:config');
+    const restored = await importAllData(dump);
+    assert.equal(restored.imported, 2);
+    assert.equal((await dbGet('students', 'backup-student-a')).schoolId, 'SCH-BACKUP');
+    assert.deepEqual(
+      (await dbGet('settings', 'school:SCH-BACKUP:config')).value,
+      { schoolName: 'Backup School' }
+    );
+    assert.equal((await dbGet('students', 'backup-student-b')).schoolId, 'SCH-OTHER');
+    assert.equal((await dbGet('settings', 'school:SCH-OTHER:config')).value.schoolName, 'Other School');
+  });
+
+  test('backup and restore are restricted to school admins and platform super admins', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'student-backup-user',
+      role: 'student',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(() => exportAllData(), /Only a school admin or platform super admin/);
+    await assert.rejects(() => importAllData({
+      format: 'school-mis-pro-backup', version: 1, schoolId: 'SCH-BACKUP', stores: { students: [] }
+    }), /Only a school admin or platform super admin/);
+  });
+
+  test('restore reconciles archive-linked portal accounts without overriding manual deactivation', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await dbClear('students');
+    await dbClear('archived_students');
+    await dbPut('users', {
+      id: 'restore-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-active-learner',
+      active: false,
+      archivedStudent: true,
+      archivedPortalWasActive: true
+    });
+    await dbPut('users', {
+      id: 'restore-archived-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-archived-learner',
+      active: true,
+      archivedStudent: false
+    });
+    await dbPut('users', {
+      id: 'manual-disabled-portal-user',
+      schoolId: 'SCH-BACKUP',
+      studentId: 'restore-manual-disabled',
+      active: false,
+      archivedStudent: false
+    });
+
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'restore-active-learner',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'RESTORE-ACTIVE-1'
+        }],
+        archived_students: [{
+          id: 'restore-archived-learner',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'RESTORE-ARCHIVED-1'
+        }]
+      }
+    });
+
+    const restoredPortal = await dbGet('users', 'restore-portal-user');
+    assert.equal(restoredPortal.active, true);
+    assert.equal(restoredPortal.archivedStudent, false);
+
+    const archivedPortal = await dbGet('users', 'restore-archived-portal-user');
+    assert.equal(archivedPortal.active, false);
+    assert.equal(archivedPortal.archivedStudent, true);
+
+    const manuallyDisabledPortal = await dbGet('users', 'manual-disabled-portal-user');
+    assert.equal(manuallyDisabledPortal.active, false);
+    assert.equal(manuallyDisabledPortal.archivedStudent, false);
+  });
+
+  test('school restore rejects cross-tenant records before writing anything', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    const malicious = {
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'should-not-restore',
+          schoolId: 'SCH-OTHER',
+          admNo: 'BAD-001'
+        }]
+      }
+    };
+
+    await assert.rejects(
+      () => importAllData(malicious),
+      /outside the selected school/
+    );
+    assert.equal(await dbGet('students', 'should-not-restore'), null);
+  });
+
+  test('backup restore reconciles the active and archived copy of the same learner', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await dbClear('students');
+    await dbClear('archived_students');
+
+    await dbPut('archived_students', {
+      id: 'backup-transition-1',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-RESTORE-1',
+      firstName: 'Returning',
+      lastName: 'Learner'
+    });
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        students: [{
+          id: 'backup-transition-1',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'BK-RESTORE-1',
+          firstName: 'Returning',
+          lastName: 'Learner'
+        }]
+      }
+    });
+    assert.ok(await dbGet('students', 'backup-transition-1'));
+    assert.equal(await dbGet('archived_students', 'backup-transition-1'), null);
+
+    await importAllData({
+      format: 'school-mis-pro-backup',
+      version: 1,
+      schoolId: 'SCH-BACKUP',
+      stores: {
+        archived_students: [{
+          id: 'backup-transition-1',
+          schoolId: 'SCH-BACKUP',
+          admNo: 'BK-RESTORE-1',
+          firstName: 'Returning',
+          lastName: 'Learner',
+          archivedAt: '2026-12-27T00:00:00.000Z'
+        }]
+      }
+    });
+    assert.equal(await dbGet('students', 'backup-transition-1'), null);
+    assert.ok(await dbGet('archived_students', 'backup-transition-1'));
+  });
+
+  test('backup restore rejects duplicate active/archived learner identity before writing', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-BACKUP',
+        stores: {
+          students: [{
+            id: 'duplicate-active',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK-DUP-1'
+          }],
+          archived_students: [{
+            id: 'duplicate-archived',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK- DUP-1'
+          }]
+        }
+      }),
+      /duplicate admission numbers/
+    );
+    assert.equal(await dbGet('students', 'duplicate-active'), null);
+    assert.equal(await dbGet('archived_students', 'duplicate-archived'), null);
+
+    await dbPut('students', {
+      id: 'backup-existing-admission',
+      schoolId: 'SCH-BACKUP',
+      admNo: 'BK-EXISTING-1',
+      firstName: 'Existing',
+      lastName: 'Learner'
+    });
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-BACKUP',
+        stores: {
+          students: [{
+            id: 'backup-new-duplicate',
+            schoolId: 'SCH-BACKUP',
+            admNo: 'BK- EXISTING-1',
+            firstName: 'New',
+            lastName: 'Learner'
+          }]
+        }
+      }),
+      /duplicate an admission number/
+    );
+    assert.equal(await dbGet('students', 'backup-new-duplicate'), null);
+  });
+
+  test('school restore rejects backups belonging to another school', async () => {
+    setCookie('mis_session', JSON.stringify({
+      id: 'backup-admin',
+      role: 'admin',
+      schoolId: 'SCH-BACKUP'
+    }));
+    await assert.rejects(
+      () => importAllData({
+        format: 'school-mis-pro-backup',
+        version: 1,
+        schoolId: 'SCH-OTHER',
+        stores: { students: [] }
+      }),
+      /school identity is invalid/
+    );
   });
 });

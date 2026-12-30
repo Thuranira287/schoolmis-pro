@@ -3,6 +3,9 @@ import { getPaymentsForStudent } from '../../modules/payments.js';
 import { getMarksForStudent } from '../../modules/marks.js';
 import { getAttendanceForStudent } from '../../modules/attendance.js';
 import { generateReportCardPDF } from '../../modules/reports.js';
+import { generateLearnerSlipPdf } from '../../modules/sba-reports.js';
+import { listMySbaResults, buildLearnerSlipFor } from '../../modules/sba.js';
+import { stateLabel } from '../../core/sba/interpretation.js';
 import { getSchoolConfig } from '../../modules/settings.js';
 import { feeFieldsForReport } from '../../modules/report-fees.js';
 import { positionInClass } from '../../modules/analytics.js';
@@ -180,8 +183,8 @@ export async function renderStudentPortalPage(user) {
     e.preventDefault();
     const term = new FormData(termForm).get('term');
     const termMarks = marks.filter(m => String(m.term || '').toLowerCase() === String(term).toLowerCase());
-    if (!termMarks.length) return showToast('No marks for that term yet.', 'danger');
     try {
+      if (!termMarks.length) return showToast('No school examination marks are available for that term yet.', 'danger');
       const config = await getSchoolConfig(user);
       const fees = await feeFieldsForReport(user, student, term, config);
       let rank = null, totalStudents = null;
@@ -212,5 +215,79 @@ export async function renderStudentPortalPage(user) {
     } catch (err) { showToast(err.message, 'danger'); }
   };
   page.appendChild(termForm);
+
+  const sbaSection = document.createElement('section');
+  sbaSection.className = 'card';
+  sbaSection.innerHTML = '<h3>My SBA results</h3><p class="hint">Only finalized results linked to your own learner account are shown here. School-recorded evidence is recorded by your school and is not an official KNEC-issued result. Official KNEC results are imported from KNEC releases.</p>';
+  try {
+    const sbaRows = await listMySbaResults(user);
+    if (sbaRows.length) {
+      sbaSection.appendChild(renderTable([
+        { key: 'assessmentTitle', label: 'Assessment' },
+        { key: 'subject', label: 'Subject' },
+        { key: 'term', label: 'Term' },
+        { label: 'Source', render: row => row.sourceKind === 'school_recorded' ? 'School-recorded evidence (not KNEC-issued)' : row.localCorrection ? 'KNEC import — locally corrected by school (not KNEC-amended)' : row.sourceKind === 'knec_import' ? 'Official KNEC import (KNEC-released result)' : 'Unverified legacy source' },
+        { label: 'Result', render: row => stateLabel(row.state) },
+        { label: 'Score', render: row => row.state === 'assessed' ? `${row.rawScore} / ${row.maxScore ?? '—'}` : '—' },
+        { label: 'Percent', render: row => row.percentage == null ? '—' : `${Math.round(row.percentage * 10) / 10}%` },
+        { key: 'levelLabel', label: 'Current level' },
+        { label: 'Original KNEC value', render: row => {
+          if (row.sourceKind !== 'knec_import') return 'Not applicable';
+          const original = row.originalKnec || {
+            state: row.state, rawScore: row.rawScore, rawScoreText: row.rawScoreText,
+            rawStatusText: row.rawStatusText, maxScore: row.maxScore, percentage: row.percentage,
+            levelCode: row.levelCode, levelLabel: row.levelLabel, levelProvenance: row.levelProvenance,
+            rawLevelText: row.rawLevelText, sourceRow: row.sourceRow, batchId: row.batchId,
+            importedAt: row.importedAt
+          };
+          if (!original) return 'Original KNEC snapshot unavailable';
+          const parts = [stateLabel(original.state)];
+          if (original.rawScoreText || original.rawScore !== null && original.rawScore !== undefined) {
+            parts.push(`Score ${original.rawScoreText || original.rawScore}`);
+          }
+          if (original.maxScore !== null && original.maxScore !== undefined) parts.push(`max ${original.maxScore}`);
+          if (original.rawStatusText) parts.push(`status ${original.rawStatusText}`);
+          const level = [original.levelCode, original.levelLabel || original.rawLevelText].filter(Boolean).join(' — ');
+          if (level) parts.push(`level ${level}`);
+          if (original.percentage !== null && original.percentage !== undefined) parts.push(`derived ${Math.round(original.percentage * 10) / 10}%`);
+          if (original.sourceRow !== null && original.sourceRow !== undefined) parts.push(`row ${original.sourceRow}`);
+          return parts.join(' · ') || 'Original KNEC snapshot unavailable';
+        } },
+        { label: 'School correction', render: row => row.localCorrection
+          ? `${row.localCorrection.reason || 'Reason recorded'} (not KNEC-amended)`
+          : '—' }
+      ], sbaRows));
+      const periods = [...new Map(sbaRows.map(row => [`${row.academicYear}|${row.term}`, { academicYear: row.academicYear, term: row.term }])).values()];
+      for (const period of periods) {
+        const download = document.createElement('button');
+        download.type = 'button';
+        download.textContent = `Download SBA results slip — ${period.academicYear} ${period.term}`;
+        download.onclick = async () => {
+          try {
+            const slip = await buildLearnerSlipFor(user, {
+              schoolId: user.schoolId,
+              studentId: student.id,
+              academicYear: period.academicYear,
+              term: period.term
+            });
+            await generateLearnerSlipPdf(slip);
+            showToast('Your SBA results slip downloaded', 'success');
+          } catch (error) { showToast(error.message, 'danger'); }
+        };
+        sbaSection.appendChild(download);
+      }
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'No finalized SBA results are available for your learner account yet.';
+      sbaSection.appendChild(empty);
+    }
+  } catch (error) {
+    const unavailable = document.createElement('p');
+    unavailable.className = 'hint';
+    unavailable.textContent = error.message || 'SBA results could not be loaded.';
+    sbaSection.appendChild(unavailable);
+  }
+  page.appendChild(sbaSection);
   return page;
 }

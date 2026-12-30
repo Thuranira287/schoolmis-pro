@@ -1,9 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  statsOf, distributionOf, joinResults, buildPairs, summarizePairs, outcomeFor, expectedLearners,
+  statsOf, distributionOf, joinResults, filterAssessments, buildPairs, summarizePairs, outcomeFor, expectedLearners,
   subjectComparison, classComparison, competencySummary, trendAnalysis, followUpList, learnerHistory,
-  scaleKeyOf, MIN_SAMPLE_FOR_RANKING
+  scaleKeyOf, groupPairs, MIN_SAMPLE_FOR_RANKING
 } from '../www/core/sba/analytics.js';
 import { buildLearnerSlip, resultsCsv, PROVENANCE_NOTE } from '../www/core/sba/slip.js';
 
@@ -166,6 +166,45 @@ describe('core/sba/analytics.js — pairs, missing results and completion', () =
   test('the level distribution counts assessed results only, grouped by their level label', () => {
     const summary = summarizePairs(buildPairs({ assessments: [ASSESSMENTS[0]], students: STUDENTS, rows: fullRows() }));
     assert.deepEqual(summary.levelCounts, { 'Exceeding Expectation': 1, 'Approaching Expectation': 1 });
+  });
+
+
+  test('joined rows and learner pairs preserve the assessment source for analysis', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: STUDENTS,
+      results: [
+        result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }),
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    assert.equal(rows.find(row => row.assessmentId === 'A1').sourceKind, 'knec_import');
+    assert.equal(rows.find(row => row.assessmentId === 'A2').sourceKind, 'school_recorded');
+    const correctedResult = { ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import', originalKnec: { rawScore: 40 }, localCorrection: { reason: 'Clerical correction' }, revision: 2 };
+    const correctedRows = joinResults({ assessments: [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }], students: [STUDENTS[0]], results: [correctedResult] });
+    assert.equal(correctedRows[0].originalKnec.rawScore, 40);
+    assert.equal(correctedRows[0].localCorrection.reason, 'Clerical correction');
+    assert.equal(correctedRows[0].revision, 2);
+    const pairs = buildPairs({ assessments, students: [STUDENTS[0]], rows });
+    assert.deepEqual(pairs.map(pair => pair.sourceKind), ['knec_import', 'school_recorded']);
+    const grouped = groupPairs(pairs, pair => pair.sourceKind);
+    assert.deepEqual(grouped.map(item => [item.key, item.expected, item.assessed]), [
+      ['knec_import', 1, 1], ['school_recorded', 1, 1]
+    ]);
+  });
+
+  test('source filters keep official KNEC imports separate from school-recorded assessments', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' },
+      { ...ASSESSMENTS[2] }
+    ];
+    assert.deepEqual(filterAssessments(assessments, { sourceKind: 'knec_import' }).map(item => item.id), ['A1', 'A3']);
+    assert.deepEqual(filterAssessments(assessments, { sourceKind: 'school_recorded' }).map(item => item.id), ['A2']);
   });
 
   test('the scale key separates numeric scales by maximum score and treats levels-only apart', () => {
@@ -332,6 +371,57 @@ describe('core/sba/slip.js — results slips and exports', () => {
     assert.equal(english, undefined);
   });
 
+  test('a learner slip separates school-recorded evidence from official KNEC imports', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], term: 'Term 1', sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: [STUDENTS[0]],
+      results: [
+        { ...result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }), sourceKind: 'knec_import' },
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    const slip = buildLearnerSlip({
+      school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1',
+      assessments, rows, generatedAt: GENERATED
+    });
+    const entries = slip.subjects.flatMap(subject => subject.entries);
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 1').sourceLabel, 'Official KNEC import (KNEC-released result)');
+    assert.equal(entries.find(item => item.assessmentTitle === 'Math Test 2').sourceLabel, 'School-recorded evidence (not KNEC-issued)');
+    assert.equal(slip.sourceSummary.schoolRecordedAssessments, 1);
+    assert.equal(slip.sourceSummary.officialKnecAssessments, 1);
+    assert.match(slip.provenanceNote, /not official KNEC results/);
+  });
+
+  test('a corrected KNEC value and its original release are both present on learner slips', () => {
+    const assessments = [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }];
+    const rows = joinResults({
+      assessments, students: [STUDENTS[0]],
+      results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
+        originalKnec: { state: 'assessed', rawScore: 40, rawScoreText: '40', rawStatusText: 'Marked', maxScore: 50, percentage: 80, levelCode: 'ME', levelLabel: 'Meeting Expectation', levelProvenance: 'official', rawLevelText: 'Meeting Expectation', sourceRow: 12, batchId: 'B1', importedAt: GENERATED },
+        localCorrection: { correctedAt: GENERATED, reason: 'Clerical correction' } }]
+    });
+    const slip = buildLearnerSlip({ school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1', assessments, rows, generatedAt: GENERATED });
+    const entry = slip.subjects[0].entries[0];
+    assert.equal(entry.rawScore, 39);
+    assert.equal(entry.originalKnec.state, 'assessed');
+    assert.equal(entry.originalKnec.rawScore, 40);
+    assert.equal(entry.originalKnec.rawScoreText, '40');
+    assert.equal(entry.originalKnec.rawStatusText, 'Marked');
+    assert.equal(entry.originalKnec.maxScore, 50);
+    assert.equal(entry.originalKnec.percentage, 80);
+    assert.equal(entry.originalKnec.levelCode, 'ME');
+    assert.equal(entry.originalKnec.levelProvenance, 'official');
+    assert.equal(entry.originalKnec.rawLevelText, 'Meeting Expectation');
+    assert.equal(entry.originalKnec.sourceRow, 12);
+    assert.equal(entry.originalKnec.batchId, 'B1');
+    assert.equal(entry.originalKnec.importedAt, GENERATED);
+    assert.match(entry.sourceLabel, /not KNEC-amended/);
+  });
+
   test('each level on a slip says where it came from, and percentages are labelled as derived', () => {
     const slip = buildLearnerSlip({
       school: SCHOOL,
@@ -380,6 +470,57 @@ describe('core/sba/slip.js — results slips and exports', () => {
 
   test('a slip needs a learner', () => {
     assert.throws(() => buildLearnerSlip({ school: SCHOOL, learner: null, assessments: [], rows: [], generatedAt: GENERATED }), /one learner/);
+  });
+
+  test('the results CSV labels school-recorded evidence and official KNEC imports separately', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'knec_import' },
+      { ...ASSESSMENTS[1], sourceKind: 'school_recorded' }
+    ];
+    const rows = joinResults({
+      assessments,
+      students: [STUDENTS[0]],
+      results: [
+        { ...result('A1', 'S1', 'assessed', { rawScore: 40, percentage: 80 }), sourceKind: 'knec_import' },
+        { ...result('A2', 'S1', 'assessed', { rawScore: 44, percentage: 88 }), sourceKind: 'school_recorded' }
+      ]
+    });
+    const csv = resultsCsv(rows);
+    assert.match(csv, /Assessment source/);
+    assert.match(csv, /School-recorded/);
+    assert.match(csv, /KNEC import/);
+    const corrected = joinResults({
+      assessments: [{ ...ASSESSMENTS[0], sourceKind: 'knec_import' }],
+      students: [STUDENTS[0]],
+      results: [{ ...result('A1', 'S1', 'assessed', { rawScore: 39 }), sourceKind: 'knec_import',
+        originalKnec: { state: 'assessed', rawScore: 40, rawScoreText: '40', rawStatusText: 'Marked', maxScore: 50, percentage: 80, levelCode: 'ME', levelLabel: 'Meeting Expectation', levelProvenance: 'official', rawLevelText: 'Meeting Expectation', sourceRow: 12, batchId: 'B1', importedAt: GENERATED },
+        localCorrection: { reason: 'Clerical correction' } }]
+    });
+    const correctedCsv = resultsCsv(corrected);
+    assert.match(correctedCsv, /Original KNEC raw score/);
+    assert.match(correctedCsv, /Original KNEC raw status text/);
+    assert.match(correctedCsv, /Original KNEC level code/);
+    assert.match(correctedCsv, /Derived percentage at original import/);
+    assert.match(correctedCsv, /Marked/);
+    assert.match(correctedCsv, /40/);
+    assert.match(correctedCsv, /ME/);
+    assert.match(correctedCsv, /Meeting Expectation/);
+    assert.match(correctedCsv, /B1/);
+    assert.match(correctedCsv, /not KNEC-amended/);
+  });
+
+  test('missing assessments retain their exact source identity on a learner slip', () => {
+    const assessments = [
+      { ...ASSESSMENTS[0], sourceKind: 'school_recorded' }
+    ];
+    const slip = buildLearnerSlip({
+      school: SCHOOL, learner: STUDENTS[0], academicYear: '2026', term: 'Term 1',
+      assessments, rows: [], generatedAt: GENERATED
+    });
+    assert.equal(slip.missing.length, 1);
+    assert.equal(slip.missing[0].assessmentId, 'A1');
+    assert.equal(slip.missing[0].sourceKind, 'school_recorded');
+    assert.equal(slip.missing[0].sourceLabel, 'School-recorded evidence (not KNEC-issued)');
   });
 
   test('the results CSV neutralises formulas in untrusted remarks and keeps the raw state wording', () => {

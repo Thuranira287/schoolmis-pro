@@ -24,6 +24,7 @@ import {
 } from './settings-common.js';
 
 import { showToast } from '../components.js';
+import { renderSchoolBackupTools } from '../components/school-backup.js';
 import { sanitize } from '../../security/sanitize.js';
 import {
   verifyLicenceSignature,
@@ -140,6 +141,7 @@ export async function renderAdminSettingsPage(user) {
     );
 
     renderCloudSyncSettings(schoolArea, user, config || {});
+    renderSchoolBackupTools(schoolArea, user, activeSchoolId);
   }
 
   selector.addEventListener('change', async () => {

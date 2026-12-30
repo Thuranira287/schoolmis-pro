@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { withTenantContext, withSuperAdminContext } from '../db.js';
 import { hashPassword, verifyPassword, generateSalt, validatePasswordStrength } from '../utils/password.js';
 import { checkRateLimit, recordFailedLogin, clearRateLimit } from '../utils/rateLimiter.js';
@@ -16,8 +17,23 @@ function toSafeUser(row) {
 
 // BOOTSTRAP
 router.post('/bootstrap', asyncHandler(async (req, res) => {
+  // First-admin creation is disabled unless an operator configures a dedicated
+  // one-time capability in the server environment. Never accept it in a URL.
+  const configuredSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
+  if (typeof configuredSecret !== 'string' || configuredSecret.length < 32) {
+    return res.status(503).json({ error: 'Initial administrator setup is not enabled.' });
+  }
+  const suppliedSecret = req.get('x-bootstrap-secret') || '';
+  const expected = Buffer.from(configuredSecret, 'utf8');
+  const supplied = Buffer.from(suppliedSecret, 'utf8');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.status(403).json({ error: 'Bootstrap authorization failed.' });
+  }
+
   const { email, password, name } = req.body;
   const result = await withSuperAdminContext(async (client) => {
+    // Serialize concurrent first-admin attempts within this transaction.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('schoolmis:first-super-admin-bootstrap'))");
     const { rows: existing } = await client.query('SELECT 1 FROM users LIMIT 1');
     if (existing.length) {
       const err = new Error('The system already has accounts.');
@@ -43,6 +59,8 @@ router.post('/bootstrap', asyncHandler(async (req, res) => {
 
 // LOGIN
 router.post('/login', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
   const { email, password, schoolId } = req.body;
   const normalizedEmail = String(email || '').toLowerCase();
   checkRateLimit(normalizedEmail);
@@ -98,7 +116,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   );
 
   const safeUser = toSafeUser(user);
-  const token = signToken({ id: user.id, email: user.email, role: user.role, schoolId: user.school_id, studentId: user.student_id || null, billingOnly });
+  const token = signToken({ id: user.id, email: user.email, role: user.role, schoolId: user.school_id, studentId: user.student_id || null, tokenVersion: Number(user.token_version || 0), billingOnly });
   res.json({ token, user: safeUser, billingOnly, subscriptionExpired: billingOnly });
 }));
 
@@ -168,7 +186,7 @@ router.post('/change-password', requireAuth, applyTenant, asyncHandler(async (re
     validatePasswordStrength(newPassword);
     const salt = generateSalt();
     const passwordHash = hashPassword(newPassword, salt);
-    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, updated_at = now() WHERE id = $3', [passwordHash, salt, user.id]);
+    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, token_version = COALESCE(token_version, 0) + 1, updated_at = now() WHERE id = $3', [passwordHash, salt, user.id]);
     await client.query('INSERT INTO audit_logs (school_id, user_id, action) VALUES ($1, $2, $3)', [user.school_id, user.id, 'password_changed']);
   });
 
@@ -207,7 +225,7 @@ router.post('/reset-password', requireAuth, applyTenant, requirePermission('user
     validatePasswordStrength(newPassword);
     const salt = generateSalt();
     const passwordHash = hashPassword(newPassword, salt);
-    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, updated_at = now() WHERE id = $3', [passwordHash, salt, target.id]);
+    await client.query('UPDATE users SET password_hash = $1, password_salt = $2, token_version = COALESCE(token_version, 0) + 1, updated_at = now() WHERE id = $3', [passwordHash, salt, target.id]);
     await client.query('INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1, $2, $3, $4)',
       [target.school_id, req.user.id, 'password_reset_by_admin', JSON.stringify({ targetUserId, targetEmail: target.email })]);
   });

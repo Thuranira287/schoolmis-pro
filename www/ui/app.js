@@ -5,6 +5,7 @@ import { formatClassTeacherScope, getAssignedStreams } from '../core/class-teach
 import { claimStudentIdentity, getActiveClaim, completeStudentRegistration } from '../core/student-claim.js';
 import { dualLogin, dualRegisterSchool } from '../core/cloud-auth.js';
 import { ensureApiUrl, resolveApiUrl } from '../sync/postgres-client.js';
+import { isSupportedSyncProvider } from '../sync/provider-policy.js';
 import { getEntitlement, refreshLicenceFromServer, saveLicence } from '../core/licence.js';
 import { renderExpiryNotifications } from '../core/notifications.js';
 import { renderSidebar } from './sidebar.js';
@@ -12,6 +13,7 @@ import { showToast } from './components.js';
 import { iconHTML } from './icons.js';
 import { dbQueryByIndex } from '../core/db.js';
 import { getSchoolConfig } from '../modules/settings.js';
+import { canAccessPage } from '../core/permissions-matrix.js';
 //SideBar Pages
 import { renderDashboard } from '../modules/dashboard.js';
 import { renderSbaPage } from './sba-page.js';
@@ -359,6 +361,15 @@ const PAGES = {
 };
 
 async function navigate(page, user, contentEl, sidebarEl) {
+  if (!canAccessPage(user, page)) {
+    contentEl.replaceChildren();
+    const denied = document.createElement('section');
+    denied.className = 'settings-card';
+    denied.innerHTML = '<h2>Access restricted</h2><p class="hint">Your account role does not have access to this page.</p>';
+    contentEl.appendChild(denied);
+    showToast('You do not have permission to open that page.', 'warning');
+    return;
+  }
   sidebarEl?.querySelectorAll('a[data-page]').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   contentEl.innerHTML = '<p class="loading">Loading…</p>';
   try {
@@ -426,6 +437,8 @@ function renderStatusBar(user) {
   syncBtn.className = 'status-sync-btn';
   syncBtn.innerHTML = `${iconHTML('sync', 15)}<span>Sync Now</span>`;
 
+  let syncInProgress = false;
+
   async function refreshConnectionState() {
     const browserOnline = navigator.onLine;
     let apiOk = false;
@@ -451,10 +464,22 @@ function renderStatusBar(user) {
   }
   
   refreshConnectionState();
-  window.addEventListener('online', () => refreshConnectionState());
+  window.addEventListener('online', async () => {
+    await refreshConnectionState();
+    // IndexedDB remains the durable local source of truth while offline.
+    // When connectivity returns, retry the PostgreSQL push/pull cycle without
+    // requiring the user to reopen Settings or press Sync manually.
+    if (syncInProgress) return;
+    const config = await getSchoolConfig(user).catch(() => ({}));
+    if (config.cloudProvider === 'postgres' && !syncInProgress) {
+      syncBtn.click();
+    }
+  });
   window.addEventListener('offline', () => refreshConnectionState());
 
   syncBtn.onclick = async () => {
+    if (syncInProgress) return;
+    syncInProgress = true;
     syncBtn.disabled = true;
     const originalHTML = syncBtn.innerHTML;
     syncBtn.innerHTML = `${iconHTML('sync', 15)}<span>Syncing…</span>`;
@@ -465,9 +490,15 @@ function renderStatusBar(user) {
         showToast('Cloud sync is not enabled — set a provider in Settings.', 'info');
         return;
       }
-      const { fullSync } = provider === 'postgres'
-        ? await import('../sync/postgres-sync.js')
-        : await import('../sync/sync-engine.js');
+      if (provider === 'firebase') {
+        showToast('Firebase sync is disabled until secure Firebase Authentication and school-level Firestore rules are configured. Use PostgreSQL Backend.', 'warning');
+        return;
+      }
+      if (provider !== 'postgres') {
+        showToast('Choose a supported cloud sync provider in Settings.', 'warning');
+        return;
+      }
+      const { fullSync } = await import('../sync/postgres-sync.js');
       const result = await fullSync();
       if (result.status === 'synced') showToast(`Synced ${result.pushed} record(s) to the cloud`, 'success');
       else if (result.status === 'offline') showToast('No connection — sync will resume automatically once online', 'info');
@@ -475,6 +506,7 @@ function renderStatusBar(user) {
     } catch (err) {
       showToast(err.message || 'Cloud sync is not configured for this school yet.', 'danger');
     } finally {
+      syncInProgress = false;
       syncBtn.disabled = !navigator.onLine;
       syncBtn.innerHTML = originalHTML;
     }
@@ -642,12 +674,12 @@ window.addEventListener('message', async (e) => {
     const config = await getSchoolConfig(currentUser);
     const provider = config.cloudProvider || 'none';
 
-    if (provider === 'none') return;
+    // Background sync must obey the same provider allow-list as the
+    // manual control. In particular, old Firebase registrations must not
+    // reactivate the retired Firebase engine after a settings upgrade.
+    if (!isSupportedSyncProvider(provider)) return;
 
-    const syncModule = provider === 'postgres'
-      ? await import('../sync/postgres-sync.js')
-      : await import('../sync/sync-engine.js');
-
+    const syncModule = await import('../sync/postgres-sync.js');
     const result = await syncModule.fullSync();
 
     if (result.status === 'synced') {

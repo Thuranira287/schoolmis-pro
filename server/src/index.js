@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
 
@@ -28,6 +28,11 @@ dotenv.config();
 
 const app = express();
 
+// Render terminates TLS and forwards requests through one trusted proxy hop.
+// Trust exactly that hop so req.ip is derived from the forwarded client IP,
+// without trusting arbitrary client-supplied X-Forwarded-* values.
+app.set('trust proxy', 1);
+
 app.use(helmet());
 const allowedOrigins = new Set(
   (process.env.ALLOWED_ORIGIN || '')
@@ -52,10 +57,19 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '5mb' }));
 
+// Health probes remain active but are omitted from access logs to avoid noisy,
+// repetitive entries from Render's uptime checks.
+export const shouldSkipRequestLog = req =>
+  req.path === '/health' || req.path === '/health/details';
+
 // Request logging
 if (process.env.NODE_ENV !== 'test') {
-  morgan.token('url-safe', req => String(req.originalUrl || req.url).replace(/(\/subscriptions\/daraja\/)[^/]+/i, '$1[REDACTED]'));
-  app.use(morgan(':method :url-safe :status :response-time ms'));
+  // Log only the path: never log query strings or request bodies, which may
+  // contain credentials, session tokens, payment references or personal data.
+  morgan.token('url-safe', req => String(req.path || req.url || '').split('?')[0]);
+  app.use(morgan(':method :url-safe :status :response-time ms', {
+    skip: shouldSkipRequestLog
+  }));
 }
 
 // General API abuse protection
@@ -73,6 +87,25 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts from this address. Try again later.' }
+});
+
+// Sync is authenticated but can be automated by background clients. Keep a
+// tighter per-IP ceiling than ordinary API traffic to protect database capacity.
+const syncLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Sync request limit reached. Wait briefly and retry.' }
+});
+
+// Public onboarding is a higher-cost entry point and should not be a bot target.
+const onboardingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many onboarding requests from this address. Try again later.' }
 });
 
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'school-mis-pro-api', ts: new Date().toISOString() }));
@@ -104,7 +137,7 @@ app.get('/health/details', async (req, res) => {
 });
 
 app.use('/auth', authLimiter, authRoutes);
-app.use('/onboarding', onboardingRoutes);
+app.use('/onboarding', onboardingLimiter, onboardingRoutes);
 app.use('/subscriptions', darajaCallbackRoutes);
 app.use('/subscriptions', subscriptionsRoutes);
 app.use('/schools', schoolsRoutes);
@@ -119,7 +152,7 @@ app.use('/attendance', attendanceRoutes);
 app.use('/payments', paymentsRoutes);
 app.use('/settings', settingsRoutes);
 app.use('/audit-logs', auditLogsRoutes);
-app.use('/sync', syncRoutes);
+app.use('/sync', syncLimiter, syncRoutes);
 
 // Fallback error handler
 app.use((err, req, res, next) => {
@@ -127,7 +160,14 @@ app.use((err, req, res, next) => {
     const isKnec = String(err.constraint || '').includes('knec');
     return res.status(409).json({ error: isKnec ? 'This KNEC assessment number is already registered to a learner in another school or this school.' : 'A record with this unique value already exists.', code: isKnec ? 'KNEC_NUMBER_EXISTS' : 'DUPLICATE_RECORD' });
   }
-  console.error(err);
+  // Never print the raw error object: body-parser and downstream errors can
+  // carry request payloads. Keep operational diagnostics metadata-only.
+  console.error('API request failed', {
+    method: req.method,
+    path: req.path,
+    statusCode: err.statusCode || 500,
+    code: err.code || err.name || 'ERROR'
+  });
   res.status(err.statusCode || 500).json({ error: err.message || 'Internal server error.' });
 });
 
