@@ -69,6 +69,7 @@ function fixture(overrides = {}) {
     AWS_SECRET_ACCESS_KEY: "test-secret-key",
     AWS_CALL_LOG: calls,
     AWS_CAPTURE_MANIFEST: capturedManifest,
+    SCHOOLMIS_AWS_BIN: path.join(bin, "aws"),
     RUNNER_TEMP: dir,
     GITHUB_RUN_ID: "test-run-123",
     GITHUB_RUN_ATTEMPT: "1",
