@@ -1,8 +1,9 @@
 importScripts('/core/service-worker-cache-policy.js', '/sync/background-sync.js');
 
-const CACHE_NAME = 'mis-pro-v6';
+const CACHE_NAME = 'mis-pro-v7';
 const ASSETS = [
   '/', '/index.html', '/manifest.json', '/favicon.svg',
+  '/assets/logo.png',
   '/ui/app.js', '/ui/theme.css', '/ui/print.css',
   '/legal/about.html', '/legal/privacy-policy.html', '/legal/terms-of-service.html', '/legal/contact.html',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/512x512.png', '/icons/icon.ico',
@@ -43,7 +44,7 @@ self.addEventListener('fetch', event => {
 
     try {
       const response = await fetch(request);
-      if (response && response.status === 200 && response.type !== 'opaque') {
+      if (self.SchoolMisCachePolicy.shouldCacheResponse(response)) {
         const cache = await caches.open(CACHE_NAME);
         await cache.put(request, response.clone());
       }
