@@ -1,49 +1,69 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const root = join(__dirname, '..');
-const iconsDir = join(root, 'www', 'icons');
-const STANDARD_SIZES = [72, 96, 192];
-const MASKABLE_SIZE = 512;
-const MASKABLE_SAFE_ZONE_RATIO = 0.8;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const source = join(root, 'www', 'assets', 'logo.png');
+const out = join(root, 'www', 'icons');
 
-async function generateIcons(sourcePath) {
-  if (!existsSync(sourcePath)) {
-    console.error(`No source logo found at ${sourcePath}.`);
-    console.error('Add a square PNG (ideally 512×512 or larger) at www/assets/logo.png, or pass a path: node scripts/generate-icons.js path/to/logo.png');
-    process.exitCode = 1;
-    return;
-  }
+const sizes = [16, 32, 48, 64, 72, 96, 128, 180, 192, 256, 512, 1024];
+const aliases = {
+  'icon-72.png': 72,
+  'icon-96.png': 96,
+  'icon-192.png': 192,
+  'icon-512.png': 512,
+  '512x512.png': 512,
+  'android-chrome-512x512.png': 512,
+  'apple-touch-icon.png': 180,
+  'desktop-icon.png': 512,
+  'favicon-16x16.png': 16,
+  'favicon-32x32.png': 32
+};
 
-  mkdirSync(iconsDir, { recursive: true });
+await mkdir(out, { recursive: true });
 
-  for (const size of STANDARD_SIZES) {
-    const outPath = join(iconsDir, `icon-${size}.png`);
-    await sharp(sourcePath)
-      .resize(size, size, { fit: 'cover' })
-      .png()
-      .toFile(outPath);
-    console.log(`Wrote ${outPath}`);
-  }
-
-  const safeZoneSize = Math.round(MASKABLE_SIZE * MASKABLE_SAFE_ZONE_RATIO);
-  const padding = Math.round((MASKABLE_SIZE - safeZoneSize) / 2);
-  const maskablePath = join(iconsDir, 'icon-512.png');
-
-  await sharp(sourcePath)
-    .resize(safeZoneSize, safeZoneSize, { fit: 'contain', background: { r: 15, g: 52, b: 96, alpha: 1 } }) // matches --primary / theme_color
-    .extend({ top: padding, bottom: padding, left: padding, right: padding, background: { r: 15, g: 52, b: 96, alpha: 1 } })
+const pngs = new Map();
+for (const size of sizes) {
+  const png = await sharp(source)
+    .resize(size, size, { fit: 'contain', background: '#ffffff' })
     .png()
-    .toFile(maskablePath);
-  console.log(`Wrote ${maskablePath} (maskable — logo padded to the 80% safe zone)`);
-
-  console.log(`\nDone. Generated ${STANDARD_SIZES.length + 1} icon(s) in ${iconsDir}`);
+    .toBuffer();
+  pngs.set(size, png);
+  await writeFile(join(out, `${size}x${size}.png`), png);
 }
 
-const sourceArg = process.argv[2];
-const sourcePath = sourceArg ? resolve(sourceArg) : join(root, 'www', 'assets', 'logo.png');
-await generateIcons(sourcePath);
+for (const [filename, size] of Object.entries(aliases)) {
+  const png = pngs.get(size);
+  await writeFile(join(out, filename), png);
+}
+
+// ICO supports embedded PNG payloads; include common Windows shell sizes.
+const icoSizes = [16, 24, 32, 48, 64, 128, 256];
+const entries = icoSizes.map(size => pngs.get(size));
+const header = Buffer.alloc(6 + entries.length * 16);
+header.writeUInt16LE(0, 0); // reserved
+header.writeUInt16LE(1, 2); // ICO resource type
+header.writeUInt16LE(entries.length, 4);
+
+let offset = header.length;
+entries.forEach((png, index) => {
+  const p = 6 + index * 16;
+  const size = icoSizes[index];
+  header.writeUInt8(size === 256 ? 0 : size, p);
+  header.writeUInt8(size === 256 ? 0 : size, p + 1);
+  header.writeUInt8(0, p + 2);
+  header.writeUInt8(0, p + 3);
+  header.writeUInt16LE(1, p + 4);
+  header.writeUInt16LE(32, p + 6);
+  header.writeUInt32LE(png.length, p + 8);
+  header.writeUInt32LE(offset, p + 12);
+  offset += png.length;
+});
+
+const ico = Buffer.concat([header, ...entries]);
+await writeFile(join(out, 'icon.ico'), ico);
+await writeFile(join(out, 'school-mis-pro-desktop.ico'), ico);
+
+console.log(`Generated ${sizes.length + Object.keys(aliases).length + 2} icon assets from ${source}`);
