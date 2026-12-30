@@ -8,8 +8,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = join(root, 'www', 'assets', 'logo.png');
 const out = join(root, 'www', 'icons');
 
-const sizes = [16, 32, 48, 64, 72, 96, 128, 180, 192, 256, 512, 1024];
+const sizes = [16, 24, 32, 48, 64, 72, 96, 128, 180, 192, 256, 512, 1024];
 const aliases = {
+  'icon-24.png': 24,
   'icon-72.png': 72,
   'icon-96.png': 96,
   'icon-192.png': 192,
