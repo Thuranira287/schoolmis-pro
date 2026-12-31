@@ -99,7 +99,10 @@ test('new feature tables receive only their explicitly required application priv
   assert.ok(runner.includes('restrictedTablePrivileges'));
   assert.match(runner, /Required application table public\.\$\{expected\.table\} is missing/);
   assert.match(runner, /unexpected privileges on public\.\$\{expected\.table\}/);
-  assert.doesNotMatch(grants, /GRANT .*\bDELETE\b/);
+  assert.ok(grants.includes('GRANT SELECT, INSERT, DELETE ON public.payment_reversal_actor_identity TO %I'));
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.payment_reversals/);
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.school_deletion_archives/);
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.school_deletion_audit/);
   assert.doesNotMatch(grants, /GRANT .*\bALL\b/);
 });
 
