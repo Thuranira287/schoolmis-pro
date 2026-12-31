@@ -119,7 +119,7 @@ upload_s3_object() {
   export UPLOAD_OBJECT_KEY="$object_key"
   export UPLOAD_CONTENT_TYPE="$content_type"
   python3 <<'PY'
-import json, math, os, subprocess, sys, tempfile
+import json, math, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 endpoint = os.environ["BACKUP_S3_ENDPOINT"]
@@ -142,20 +142,26 @@ common = ["--endpoint-url", endpoint, "--region", region, "--no-cli-pager", "--o
 def call(args):
     command = base + args + common
     if os.name == "nt":
-        # Resolve aws inside Git Bash, which understands both native Windows
-        # PATH entries and extensionless test stubs. Keep the resolved MSYS path
-        # unchanged when handing it back to the same shell.
+        # Use Git for Windows Bash explicitly. The Windows runner's bare
+        # "bash" command may resolve to the WSL launcher, which has no distro.
+        git_bash = shutil.which("bash.exe")
+        if not git_bash:
+            candidate = Path(os.environ.get("ProgramFiles", r"C:\\Program Files")) / "Git" / "bin" / "bash.exe"
+            if candidate.is_file():
+                git_bash = str(candidate)
+        if not git_bash:
+            raise RuntimeError("Git for Windows Bash was not found")
         aws_binary = os.environ.get("SCHOOLMIS_AWS_BIN", "").strip()
         if not aws_binary:
             resolved = subprocess.run(
-                ["bash", "-c", "command -v aws"],
+                [git_bash, "-c", "command -v aws"],
                 text=True, capture_output=True, env=os.environ
             )
             aws_binary = resolved.stdout.strip()
             if resolved.returncode or not aws_binary:
                 raise RuntimeError("AWS CLI executable was not found")
         result = subprocess.run(
-            ["bash", "-c", 'aws_bin="$(cygpath -u "$SCHOOLMIS_AWS_BIN")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; if [[ "$aws_bin" == *.exe || "$aws_bin" == *.cmd || "$aws_bin" == *.bat ]]; then exec "$aws_bin" s3api "${converted[@]}"; else exec bash "$aws_bin" s3api "${converted[@]}"; fi', "schoolmis-aws", *args, *common],
+            [git_bash, "-c", 'aws_bin="$(cygpath -u "$SCHOOLMIS_AWS_BIN")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; if [[ "$aws_bin" == *.exe || "$aws_bin" == *.cmd || "$aws_bin" == *.bat ]]; then exec "$aws_bin" s3api "${converted[@]}"; else exec bash "$aws_bin" s3api "${converted[@]}"; fi', "schoolmis-aws", *args, *common],
             env={**os.environ, "SCHOOLMIS_AWS_BIN": aws_binary},
             text=True, capture_output=True
         )
