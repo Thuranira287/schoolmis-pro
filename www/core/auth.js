@@ -125,7 +125,7 @@ export async function registerUser(actingUser, { email, password, schoolId, role
   });
 
   if (['principal', 'deputy_principal'].includes(role) && schoolId) {
-    const parts = cleanName.split(/\\s+/).filter(Boolean);
+    const parts = cleanName.split(/\s+/).filter(Boolean);
     const existingProfile = (await dbQueryByIndex('teachers', 'email', email)).find(t => t.schoolId === schoolId);
     if (!existingProfile) {
       await dbPut('teachers', {
