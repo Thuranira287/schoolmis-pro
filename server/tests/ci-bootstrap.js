@@ -216,7 +216,7 @@ async function main() {
       ['school_deletion_audit', false, true, false, false],
       ['school_deletion_archives', true, true, true, false],
       ['payment_reversals', true, true, false, false],
-      ['payment_reversal_actor_identity', true, true, false, false]
+      ['payment_reversal_actor_identity', true, true, false, true]
     ];
     for (const [table, select, insert, update, del] of restrictedAclExpectations) {
       const { rows } = await client.query(
