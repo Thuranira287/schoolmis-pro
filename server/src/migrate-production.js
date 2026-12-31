@@ -470,7 +470,7 @@ async function migrateProduction() {
       { table: 'school_deletion_audit', select: false, insert: true, update: false, delete: false },
       { table: 'school_deletion_archives', select: true, insert: true, update: true, delete: false },
       { table: 'payment_reversals', select: true, insert: true, update: false, delete: false },
-      { table: 'payment_reversal_actor_identity', select: true, insert: true, update: false, delete: false }
+      { table: 'payment_reversal_actor_identity', select: true, insert: true, update: false, delete: true }
     ];
 
     for (const expected of restrictedTablePrivileges) {
