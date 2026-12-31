@@ -75,3 +75,30 @@ test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL harden
     assert.ok(!migration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON public.sync_conflicts TO schoolmis_app'));
   }
 });
+
+
+test('new feature tables receive only their explicitly required application privileges', () => {
+  const grants = read('../db/migrations/20270101_application_table_privileges.sql');
+  const expectations = [
+    ['student_activation_codes', 'SELECT, INSERT, UPDATE'],
+    ['school_deletion_requests', 'SELECT, INSERT, UPDATE'],
+    ['platform_notifications', 'SELECT, INSERT, UPDATE'],
+    ['school_deletion_audit', 'INSERT'],
+    ['school_deletion_archives', 'SELECT, INSERT, UPDATE'],
+    ['payment_reversals', 'SELECT, INSERT'],
+    ['payment_reversal_actor_identity', 'SELECT, INSERT']
+  ];
+
+  for (const [table, privileges] of expectations) {
+    assert.ok(
+      grants.includes(`GRANT ${privileges} ON public.${table} TO %I`),
+      `expected narrow grant for ${table}`
+    );
+  }
+
+  assert.ok(runner.includes('restrictedTablePrivileges'));
+  assert.match(runner, /Required application table public\.\$\{expected\.table\} is missing/);
+  assert.match(runner, /unexpected privileges on public\.\$\{expected\.table\}/);
+  assert.doesNotMatch(grants, /GRANT .*\bDELETE\b/);
+  assert.doesNotMatch(grants, /GRANT .*\bALL\b/);
+});
