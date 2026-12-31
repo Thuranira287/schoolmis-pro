@@ -65,7 +65,9 @@ router.post('/:id/activation-code', requirePermission('students', 'edit'), async
   if (!targetSchoolId) throw httpError('A school must be selected.', 400);
   const issued = await withTenantContext(req.tenant, async client => {
     const { rows } = await client.query(
-      'SELECT id, school_id FROM students WHERE id = $1 AND school_id = $2',
+      `SELECT id, school_id FROM students
+        WHERE id = $1 AND school_id = $2
+          AND NOT EXISTS (SELECT 1 FROM archived_students a WHERE a.id = students.id AND a.school_id = students.school_id)`,
       [req.params.id, targetSchoolId]
     );
     if (!rows.length) throw httpError('Student record not found.', 404);
