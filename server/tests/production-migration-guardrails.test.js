@@ -102,3 +102,13 @@ test('new feature tables receive only their explicitly required application priv
   assert.doesNotMatch(grants, /GRANT .*\bDELETE\b/);
   assert.doesNotMatch(grants, /GRANT .*\bALL\b/);
 });
+
+
+test('CI bootstrap reapplies and verifies restricted production-style application ACLs', () => {
+  const bootstrap = read('../tests/ci-bootstrap.js');
+  assert.match(bootstrap, /20270101_application_table_privileges\.sql/);
+  assert.match(bootstrap, /restrictedAclExpectations/);
+  assert.match(bootstrap, /can_truncate/);
+  assert.match(bootstrap, /can_references/);
+  assert.match(bootstrap, /can_trigger/);
+});
