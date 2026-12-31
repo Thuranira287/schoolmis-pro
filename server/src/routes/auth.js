@@ -50,7 +50,7 @@ async function findStudentForSelfRegistration(client, { fullName, studentCode, s
 
   const { rows } = await client.query(
     `SELECT s.id, s.school_id, s.first_name, s.last_name, s.adm_no,
-            s.knec_number, sc.name AS school_name, sc.status AS school_status
+            s.knec_number, sc.name AS school_name, sc.status AS school_status, sc.active AS school_active
        FROM students s
        JOIN schools sc ON sc.admin_key = s.school_id
       WHERE (
@@ -68,7 +68,7 @@ async function findStudentForSelfRegistration(client, { fullName, studentCode, s
   const matches = rows.filter(row =>
     normalizeIdentityName(`${row.first_name || ''} ${row.last_name || ''}`) === normalizedName &&
     normalizeSchoolName(row.school_name) === normalizedSchool &&
-    row.school_status !== 'suspended'
+    row.school_status !== 'suspended' && row.school_active !== false
   );
 
   if (matches.length !== 1) {
