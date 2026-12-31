@@ -206,9 +206,7 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
         ? ['school_id']
         : table === 'payment_reversal_actor_identity'
           ? ['school_id', 'actor_ref']
-          : table === 'admission_number_reservations'
-            ? ['school_id', 'normalized_adm_no']
-            : ['id'];
+          : ['id'];
       if (!conflictColumns.every(column => columns.includes(column))) {
         throw new Error(`Archive identity columns missing for ${table}.`);
       }
@@ -217,16 +215,12 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
         ? 'school_id=$1'
         : table === 'payment_reversal_actor_identity'
           ? 'school_id=$1 AND actor_ref=$2'
-          : table === 'admission_number_reservations'
-            ? 'school_id=$1 AND normalized_adm_no=$2'
-            : 'id=$1';
+          : 'id=$1';
       const identityValues = table === 'school_settings'
         ? [record.school_id]
         : table === 'payment_reversal_actor_identity'
           ? [record.school_id, record.actor_ref]
-          : table === 'admission_number_reservations'
-            ? [record.school_id, record.normalized_adm_no]
-            : [record.id];
+          : [record.id];
 
       // Check existing rows before INSERT: immutable fee-ledger BEFORE INSERT
       // triggers must not re-apply validation to rows that are already present.
