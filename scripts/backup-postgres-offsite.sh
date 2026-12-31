@@ -146,7 +146,7 @@ def call(args):
         # "bash" command may resolve to the WSL launcher, which has no distro.
         git_bash = shutil.which("bash.exe")
         if not git_bash:
-            candidate = Path(os.environ.get("ProgramFiles", r"C:\\Program Files")) / "Git" / "bin" / "bash.exe"
+            candidate = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git" / "bin" / "bash.exe"
             if candidate.is_file():
                 git_bash = str(candidate)
         if not git_bash:
