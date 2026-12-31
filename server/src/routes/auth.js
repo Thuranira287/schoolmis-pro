@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, createHash } from 'node:crypto';
 import { withTenantContext, withSuperAdminContext } from '../db.js';
 import { hashPassword, verifyPassword, generateSalt, validatePasswordStrength } from '../utils/password.js';
 import { checkRateLimit, recordFailedLogin, clearRateLimit } from '../utils/rateLimiter.js';
@@ -120,39 +120,40 @@ router.post('/bootstrap', asyncHandler(async (req, res) => {
 }));
 
 
-// PUBLIC STUDENT IDENTITY VERIFICATION
-router.post('/student-verify', asyncHandler(async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  const student = await withSuperAdminContext(client =>
-    findStudentForSelfRegistration(client, req.body || {})
-  );
-  res.json({
-    verified: true,
-    student: {
-      fullName: `${student.first_name} ${student.last_name}`.trim(),
-      schoolName: student.school_name,
-      admNo: student.adm_no || ''
-    }
-  });
-}));
-
 // PUBLIC STUDENT ACCOUNT REGISTRATION
 router.post('/student-register', asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const { email: rawEmail, password, fullName, studentCode, schoolName } = req.body || {};
+  const { email: rawEmail, password, fullName, studentCode, schoolName, activationCode } = req.body || {};
   const email = String(rawEmail || '').trim().toLowerCase();
+  const normalizedActivationCode = String(activationCode || '').trim().toUpperCase();
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     const err = new Error('Enter a valid email address.');
     err.statusCode = 400;
     throw err;
   }
+  if (!/^[A-Z0-9-]{20,80}$/.test(normalizedActivationCode)) {
+    const err = new Error('Enter the activation code issued by your school.');
+    err.statusCode = 400;
+    throw err;
+  }
   validatePasswordStrength(password);
 
   const created = await withSuperAdminContext(async client => {
-    const student = await findStudentForSelfRegistration(client, {
-      fullName, studentCode, schoolName
-    });
+    const student = await findStudentForSelfRegistration(client, { fullName, studentCode, schoolName });
+    const codeHash = createHash('sha256').update(normalizedActivationCode).digest('hex');
+    const { rows: codes } = await client.query(
+      `SELECT id FROM student_activation_codes
+        WHERE code_hash = $1 AND student_id = $2 AND school_id = $3
+          AND consumed_at IS NULL AND expires_at > now()
+        FOR UPDATE`,
+      [codeHash, student.id, student.school_id]
+    );
+    if (!codes.length) {
+      const err = new Error('This activation code is invalid, expired, or already used. Contact your school for a new code.');
+      err.statusCode = 400;
+      throw err;
+    }
 
     const { rows: existing } = await client.query(
       'SELECT id FROM users WHERE email = $1 OR student_id = $2 LIMIT 1',
@@ -168,16 +169,18 @@ router.post('/student-register', asyncHandler(async (req, res) => {
     const passwordHash = hashPassword(password, salt);
     const { rows } = await client.query(
       `INSERT INTO users (email, password_hash, password_salt, role, school_id, student_id, name, active)
-       VALUES ($1, $2, $3, 'student', $4, $5, $6, true)
-       RETURNING *`,
+       VALUES ($1, $2, $3, 'student', $4, $5, $6, true) RETURNING *`,
       [email, passwordHash, salt, student.school_id, student.id,
         `${student.first_name} ${student.last_name}`.trim()]
     );
-
+    await client.query(
+      'UPDATE student_activation_codes SET consumed_at = now(), consumed_by_user_id = $1 WHERE id = $2 AND consumed_at IS NULL',
+      [rows[0].id, codes[0].id]
+    );
     await client.query(
       'INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1, $2, $3, $4)',
       [student.school_id, rows[0].id, 'student_self_registered',
-        JSON.stringify({ studentId: student.id })]
+        JSON.stringify({ studentId: student.id, activationCodeId: codes[0].id })]
     );
     return rows[0];
   });
