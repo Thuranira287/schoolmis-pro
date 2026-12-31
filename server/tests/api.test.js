@@ -1247,13 +1247,17 @@ describe('School MIS Pro API — end-to-end', () => {
     ]);
     assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
 
+    // The two requests race for the same row lock; either may win. The
+    // invariant is that exactly one succeeds and the recorded reversal equals
+    // that winning request, never the sum of both requests.
+    const winningAmount = results[0].status === 201 ? 4000 : 2000;
     const ledger = await request(app)
       .get('/payments')
       .set('Authorization', `Bearer ${accountantToken}`);
     const row = ledger.body.find(payment => payment.id === created.body.id);
     assert.equal(row.amount, 5000);
-    assert.equal(row.reversed_amount, 4000);
-    assert.equal(row.net_amount, 1000);
+    assert.equal(row.reversed_amount, winningAmount);
+    assert.equal(row.net_amount, 5000 - winningAmount);
   });
 
 
