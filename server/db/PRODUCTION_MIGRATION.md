@@ -97,7 +97,20 @@ Only after migrations complete and the resulting schema has been verified:
 
 The existing `20261219_reservation_acl_hardening.sql` intentionally revokes the migration owner's default table/function grants to the application role. This protects the admission reservation registry.
 
-Consequently, any future migration that creates a new application table or function must explicitly grant only the privileges that object needs to `schoolmis_app`. The `sync_conflicts` queue is a deliberate exception to the general CRUD check: the API receives SELECT, INSERT and UPDATE, but not DELETE, because conflict records are retained for review/audit history. Do not restore broad global default table/function grants merely to make future migrations convenient. The runner checks the expected application role on every run, but only requires the default-ACL discovery grants while the existing ACL-hardening migration is still pending. After migrations, it verifies CRUD access on every public application table (excluding the protected reservation registry and migration history), USAGE/SELECT on public sequences, and confirms that the application role cannot access the reservation registry, execute its trigger function, or read/write migration history. It also verifies forced RLS on the existing core tenant tables; it does not modify RLS policies or settings.
+The `sync_conflicts` queue and the newer feature tables use explicit least-privilege grants rather than general CRUD:
+
+| Table | Application privileges | Reason |
+| --- | --- | --- |
+| `sync_conflicts` | SELECT, INSERT, UPDATE | Retain conflict history; no direct deletion |
+| `student_activation_codes` | SELECT, INSERT, UPDATE | Validate/consume codes and restore archived rows |
+| `school_deletion_requests` | SELECT, INSERT, UPDATE | Manage the request lifecycle; no deletion |
+| `platform_notifications` | SELECT, INSERT, UPDATE | Read and mark notifications; no deletion |
+| `school_deletion_audit` | INSERT | Append audit events only |
+| `school_deletion_archives` | SELECT, INSERT, UPDATE | Create/read archives and mark restoration; no deletion |
+| `payment_reversals` | SELECT, INSERT | Append-only financial reversal ledger |
+| `payment_reversal_actor_identity` | SELECT, INSERT, DELETE | Read/record encrypted actor mapping; deletion is restricted by the super-admin plus transaction-local erasure guard RLS policy; no update |
+
+The migration `20270101_application_table_privileges.sql` applies these grants explicitly. The runner verifies each exact privilege set, including the absence of forbidden UPDATE/DELETE privileges, separately from the CRUD check for ordinary application tables. Row-level security remains an independent row boundary. Do not restore broad global default table/function grants merely to make future migrations convenient. The runner checks the expected application role on every run, but only requires the default-ACL discovery grants while the existing ACL-hardening migration is still pending. It also verifies USAGE/SELECT on public sequences, confirms that the application role cannot access the admission reservation registry, execute its trigger function, or read/write migration history, and checks forced RLS on core tenant tables. It does not modify RLS policies or settings.
 
 ## 5. Important schema correction
 

@@ -202,6 +202,49 @@ async function main() {
     await client.query(syncConflictGrantSql);
     await client.query('REVOKE DELETE ON TABLE public.sync_conflicts FROM ' + qRole);
 
+    // The migration loop ran before the disposable application role existed.
+    // Reapply its idempotent grants now that the role is present.
+    const restrictedAclSql = await readFile(
+      join(migrationsDir, '20270101_application_table_privileges.sql'), 'utf8'
+    );
+    await client.query(restrictedAclSql);
+
+    const restrictedAclExpectations = [
+      ['student_activation_codes', true, true, true, false],
+      ['school_deletion_requests', true, true, true, false],
+      ['platform_notifications', true, true, true, false],
+      ['school_deletion_audit', false, true, false, false],
+      ['school_deletion_archives', true, true, true, false],
+      ['payment_reversals', true, true, false, false],
+      ['payment_reversal_actor_identity', true, true, false, true]
+    ];
+    for (const [table, select, insert, update, del] of restrictedAclExpectations) {
+      const { rows } = await client.query(
+        `SELECT
+           has_table_privilege($1, to_regclass($2), 'SELECT') AS can_select,
+           has_table_privilege($1, to_regclass($2), 'INSERT') AS can_insert,
+           has_table_privilege($1, to_regclass($2), 'UPDATE') AS can_update,
+           has_table_privilege($1, to_regclass($2), 'DELETE') AS can_delete,
+           has_table_privilege($1, to_regclass($2), 'TRUNCATE') AS can_truncate,
+           has_table_privilege($1, to_regclass($2), 'REFERENCES') AS can_references,
+           has_table_privilege($1, to_regclass($2), 'TRIGGER') AS can_trigger`,
+        [roleName, `public.${table}`]
+      );
+      assert.deepEqual(
+        rows[0],
+        {
+          can_select: select,
+          can_insert: insert,
+          can_update: update,
+          can_delete: del,
+          can_truncate: false,
+          can_references: false,
+          can_trigger: false
+        },
+        `Unexpected application ACLs for public.${table}`
+      );
+    }
+
     const protectedCheck = await client.query(
       `SELECT
          has_table_privilege($1, 'public.admission_number_reservations', 'SELECT')
