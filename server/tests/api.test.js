@@ -24,6 +24,8 @@ describe('School MIS Pro API — end-to-end', () => {
   let studentToken;
   let studentAId;
   let schoolAName;
+  let studentAFullName;
+  let studentAAdmissionNo;
 
   before(async () => {
     await resetTestEnvironment();
@@ -148,7 +150,7 @@ describe('School MIS Pro API — end-to-end', () => {
   test('School A creates or reuses its test student', async () => {
     const existing = await withSuperAdminContext(client =>
       client.query(
-        `SELECT id FROM students
+        `SELECT id, first_name, last_name, adm_no FROM students
          WHERE school_id = $1 AND adm_no = $2`,
         [SCHOOL_A, 'API-TEST-A1']
       )
@@ -173,11 +175,18 @@ describe('School MIS Pro API — end-to-end', () => {
     }
 
     assert.ok(studentAId);
-    const school = await withSuperAdminContext(client =>
-      client.query('SELECT name FROM schools WHERE admin_key = $1', [SCHOOL_A])
-    );
+    const [school, learner] = await Promise.all([
+      withSuperAdminContext(client =>
+        client.query('SELECT name FROM schools WHERE admin_key = $1', [SCHOOL_A])
+      ),
+      withSuperAdminContext(client =>
+        client.query('SELECT first_name, last_name, adm_no FROM students WHERE id = $1', [studentAId])
+      )
+    ]);
     schoolAName = school.rows[0]?.name;
-    assert.ok(schoolAName);
+    studentAFullName = `${learner.rows[0]?.first_name || ''} ${learner.rows[0]?.last_name || ''}`.trim();
+    studentAAdmissionNo = learner.rows[0]?.adm_no;
+    assert.ok(schoolAName && studentAFullName && studentAAdmissionNo);
   });
 
   test('create and authenticate representative school roles for API integration coverage', async () => {
@@ -210,8 +219,8 @@ describe('School MIS Pro API — end-to-end', () => {
         .send({
           email: 'student@api.test',
           password: 'Passw0rd1',
-          fullName: 'Alice Anderson',
-          studentCode: 'API-TEST-A1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
           schoolName: schoolAName
         });
       assert.equal(createdStudent.status, 201, JSON.stringify(createdStudent.body));
