@@ -2140,6 +2140,25 @@ describe('School MIS Pro API — end-to-end', () => {
       'DELETE FROM guardians WHERE id=$1 AND school_id=$2',[guardianId,SCHOOL_A]
     ));
 
+    await withSuperAdminContext(client => client.query(
+      `UPDATE school_deletion_requests
+          SET recovery_expires_at=now()-interval '1 second'
+        WHERE id=$1`,
+      [requestId]
+    ));
+    const expiredRestore = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(expiredRestore.status, 410);
+    await withSuperAdminContext(client => client.query(
+      `UPDATE school_deletion_requests r
+          SET recovery_expires_at=a.created_at+interval '1 year'
+         FROM school_deletion_archives a
+        WHERE r.id=$1 AND a.request_id=r.id`,
+      [requestId]
+    ));
+
     const archivedActorMap = await withSuperAdminContext(client => client.query(
       `SELECT actor_ref, actor_user_id_enc
          FROM payment_reversal_actor_identity
