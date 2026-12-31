@@ -25,7 +25,7 @@ BEGIN
     EXECUTE format('GRANT INSERT ON public.school_deletion_audit TO %I', app_role);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public.school_deletion_archives TO %I', app_role);
     EXECUTE format('GRANT SELECT, INSERT ON public.payment_reversals TO %I', app_role);
-    EXECUTE format('GRANT SELECT, INSERT ON public.payment_reversal_actor_identity TO %I', app_role);
+    EXECUTE format('GRANT SELECT, INSERT, DELETE ON public.payment_reversal_actor_identity TO %I', app_role);
   END IF;
 END
 $migration$;
