@@ -480,7 +480,10 @@ async function migrateProduction() {
            COALESCE(has_table_privilege($1, to_regclass($2), 'SELECT'), false) AS can_select,
            COALESCE(has_table_privilege($1, to_regclass($2), 'INSERT'), false) AS can_insert,
            COALESCE(has_table_privilege($1, to_regclass($2), 'UPDATE'), false) AS can_update,
-           COALESCE(has_table_privilege($1, to_regclass($2), 'DELETE'), false) AS can_delete`,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'DELETE'), false) AS can_delete,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'TRUNCATE'), false) AS can_truncate,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'REFERENCES'), false) AS can_references,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'TRIGGER'), false) AS can_trigger`,
         [config.expectedApplicationRole, `public.${expected.table}`]
       );
       const actual = rows[0];
@@ -489,9 +492,12 @@ async function migrateProduction() {
       }
       const mismatches = ['select', 'insert', 'update', 'delete']
         .filter(privilege => actual[`can_${privilege}`] !== expected[privilege]);
-      if (mismatches.length) {
+      const elevatedPrivileges = ['truncate', 'references', 'trigger']
+        .filter(privilege => actual[`can_${privilege}`]);
+      if (mismatches.length || elevatedPrivileges.length) {
+        const details = [...mismatches, ...elevatedPrivileges];
         throw new Error(
-          `Application role has unexpected privileges on public.${expected.table}: ${mismatches.join(', ')}.`
+          `Application role has unexpected privileges on public.${expected.table}: ${details.join(', ')}.`
         );
       }
     }
