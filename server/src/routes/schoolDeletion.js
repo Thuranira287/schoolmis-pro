@@ -123,7 +123,12 @@ router.post('/requests/:id/restore', asyncHandler(async (req, res) => {
   requireSuperAdmin(req);
   const result = await withSuperAdminContext(async client => {
     const { rows } = await client.query(
-      'SELECT * FROM school_deletion_requests WHERE id=$1 FOR UPDATE',
+      `SELECT r.*,
+              EXISTS(SELECT 1 FROM school_deletion_archives a WHERE a.request_id=r.id) AS has_archive,
+              (r.recovery_expires_at IS NULL) AS recovery_deadline_missing,
+              (r.recovery_expires_at <= transaction_timestamp()) AS recovery_expired
+         FROM school_deletion_requests r
+        WHERE r.id=$1 FOR UPDATE`,
       [req.params.id]
     );
     const deletionRequest = rows[0];
@@ -131,9 +136,14 @@ router.post('/requests/:id/restore', asyncHandler(async (req, res) => {
     if (!['notice_period','blocked'].includes(deletionRequest.status)) {
       throw fail('This deletion request cannot be restored.', 409);
     }
-    if (deletionRequest.recovery_expires_at &&
-        new Date(deletionRequest.recovery_expires_at).getTime() <= Date.now()) {
-      throw fail('The recovery period has expired.', 410);
+    if (deletionRequest.has_archive &&
+        (deletionRequest.recovery_deadline_missing || deletionRequest.recovery_expired)) {
+      throw fail(
+        deletionRequest.recovery_expired
+          ? 'The recovery period has expired.'
+          : 'The archive recovery deadline is missing.',
+        deletionRequest.recovery_expired ? 410 : 409
+      );
     }
 
     const archive = await client.query(
