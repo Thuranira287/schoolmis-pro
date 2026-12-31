@@ -193,8 +193,8 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
   const order=['users','students','teachers','guardians','archived_students','school_settings',
     'subscription_payments','fee_assessments','fee_ledger_transactions','marks','attendance',
     'teacher_attendance','payments','payment_reversals','payment_reversal_actor_identity',
-    'fee_ledger_allocations','admission_number_reservations','student_activation_codes',
-    'sync_conflicts','staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
+    'fee_ledger_allocations','sync_conflicts','staff_notices','revision_materials','quizzes',
+    'quiz_attempts','audit_logs'];
   let restoredRows=0;
   for(const table of order){
     for(const record of snapshot.tables[table]||[]){
