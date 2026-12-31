@@ -2030,6 +2030,14 @@ describe('School MIS Pro API — end-to-end', () => {
       [SCHOOL_A]
     ));
 
+    // Authentication middleware may enforce the deadline before the periodic
+    // archive worker runs. That transition must not strand a blocked request.
+    const blockedByAuth = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(blockedByAuth.status, 403);
+    assert.equal(blockedByAuth.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
+
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
 
