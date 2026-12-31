@@ -15,6 +15,71 @@ function toSafeUser(row) {
   return safe;
 }
 
+function normalizeIdentityName(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\\s]/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim();
+}
+
+function normalizeSchoolName(value) {
+  return normalizeIdentityName(value)
+    .replace(/\\b(secondary|senior|primary|school|high|academy|the)\\b/g, '')
+    .replace(/\\s+/g, ' ')
+    .trim();
+}
+
+async function findStudentForSelfRegistration(client, { fullName, studentCode, schoolName }) {
+  const normalizedName = normalizeIdentityName(fullName);
+  const normalizedSchool = normalizeSchoolName(schoolName);
+  const normalizedCode = String(studentCode || '').trim().toUpperCase().replace(/\\s+/g, '');
+
+  if (!normalizedName || normalizedName.split(' ').length < 2) {
+    const err = new Error('Enter the learner’s full name as recorded by the school.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!normalizedSchool || !normalizedCode || normalizedCode.length > 40) {
+    const err = new Error('Enter the school name and a valid admission or assessment number.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { rows } = await client.query(
+    `SELECT s.id, s.school_id, s.first_name, s.last_name, s.adm_no,
+            s.knec_number, sc.name AS school_name, sc.status AS school_status
+       FROM students s
+       JOIN schools sc ON sc.admin_key = s.school_id
+      WHERE (
+        UPPER(REGEXP_REPLACE(BTRIM(s.adm_no), '\\s+', '', 'g')) = $1
+        OR UPPER(REGEXP_REPLACE(BTRIM(COALESCE(s.knec_number, '')), '\\s+', '', 'g')) = $1
+      )
+        AND NOT EXISTS (
+          SELECT 1 FROM archived_students a
+           WHERE a.id = s.id AND a.school_id = s.school_id
+        )
+      FOR UPDATE OF s`,
+    [normalizedCode]
+  );
+
+  const matches = rows.filter(row =>
+    normalizeIdentityName(`${row.first_name || ''} ${row.last_name || ''}`) === normalizedName &&
+    normalizeSchoolName(row.school_name) === normalizedSchool &&
+    row.school_status !== 'suspended'
+  );
+
+  if (matches.length !== 1) {
+    const err = new Error('We could not verify these details. Check them against the school register or contact your school.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  return matches[0];
+}
+
 // BOOTSTRAP
 router.post('/bootstrap', asyncHandler(async (req, res) => {
   const configuredSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
@@ -54,6 +119,72 @@ router.post('/bootstrap', asyncHandler(async (req, res) => {
   res.status(201).json(toSafeUser(result));
 }));
 
+
+// PUBLIC STUDENT IDENTITY VERIFICATION
+router.post('/student-verify', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const student = await withSuperAdminContext(client =>
+    findStudentForSelfRegistration(client, req.body || {})
+  );
+  res.json({
+    verified: true,
+    student: {
+      fullName: `${student.first_name} ${student.last_name}`.trim(),
+      schoolName: student.school_name,
+      admNo: student.adm_no || ''
+    }
+  });
+}));
+
+// PUBLIC STUDENT ACCOUNT REGISTRATION
+router.post('/student-register', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { email: rawEmail, password, fullName, studentCode, schoolName } = req.body || {};
+  const email = String(rawEmail || '').trim().toLowerCase();
+
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+    const err = new Error('Enter a valid email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+  validatePasswordStrength(password);
+
+  const created = await withSuperAdminContext(async client => {
+    const student = await findStudentForSelfRegistration(client, {
+      fullName, studentCode, schoolName
+    });
+
+    const { rows: existing } = await client.query(
+      'SELECT id FROM users WHERE email = $1 OR student_id = $2 LIMIT 1',
+      [email, student.id]
+    );
+    if (existing.length) {
+      const err = new Error('An account already exists for this learner or email address. Use Student login or contact your school.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const salt = generateSalt();
+    const passwordHash = hashPassword(password, salt);
+    const { rows } = await client.query(
+      `INSERT INTO users (email, password_hash, password_salt, role, school_id, student_id, name, active)
+       VALUES ($1, $2, $3, 'student', $4, $5, $6, true)
+       RETURNING *`,
+      [email, passwordHash, salt, student.school_id, student.id,
+        `${student.first_name} ${student.last_name}`.trim()]
+    );
+
+    await client.query(
+      'INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1, $2, $3, $4)',
+      [student.school_id, rows[0].id, 'student_self_registered',
+        JSON.stringify({ studentId: student.id })]
+    );
+    return rows[0];
+  });
+
+  res.status(201).json({ user: toSafeUser(created) });
+}));
+
 // LOGIN
 router.post('/login', asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -67,7 +198,24 @@ router.post('/login', asyncHandler(async (req, res) => {
     return rows[0] || null;
   });
 
-  const schoolMatches = user?.role === 'super_admin' || user?.school_id === (schoolId || '');
+  const studentLinked = user?.role !== 'student' || await withSuperAdminContext(async client => {
+    const { rows } = await client.query(
+      `SELECT 1
+         FROM students s
+        WHERE s.id = $1
+          AND s.school_id = $2
+          AND NOT EXISTS (
+            SELECT 1 FROM archived_students a
+             WHERE a.id = s.id AND a.school_id = s.school_id
+          )
+        LIMIT 1`,
+      [user.student_id, user.school_id]
+    );
+    return rows.length > 0;
+  });
+  const schoolMatches = user?.role === 'super_admin' ||
+    user?.role === 'student' ||
+    user?.school_id === (schoolId || '');
   if (!user || !schoolMatches) {
     recordFailedLogin(normalizedEmail);
     return res.status(401).json({ error: 'Invalid email, password, or Admin Key.' });
@@ -120,7 +268,13 @@ router.post('/login', asyncHandler(async (req, res) => {
 // REGISTER
 router.post('/register', requireAuth, applyTenant, requirePermission('users', 'create'), asyncHandler(async (req, res) => {
   let { email, password, role, schoolId, name } = req.body;
-  email = String(email || '').toLowerCase();
+  email = String(email || '').trim().toLowerCase();
+
+  if (role === 'student') {
+    const err = new Error('Student accounts must be created through the Student portal.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   if (req.user.role !== 'super_admin') {
     if (['super_admin', 'admin'].includes(role)) {
