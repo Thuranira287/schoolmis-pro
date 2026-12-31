@@ -2264,6 +2264,11 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(recoveredGuardian.rows[0].name,'Archive Recovery Fixture');
     assert.equal(recoveredGuardian.rows[0].phone,'+254700009991');
 
+    const staleSession = await request(app)
+      .get('/schools')
+      .set('Authorization', `Bearer ${adminAToken}`);
+    assert.equal(staleSession.status, 401, 'pre-closure sessions must be revoked on restoration');
+
     const login = await request(app)
       .post('/auth/login')
       .send({ email: 'admina@api.test', password: 'Passw0rd1', schoolId: SCHOOL_A });
