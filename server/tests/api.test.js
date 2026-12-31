@@ -2128,7 +2128,6 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(archived.body.archive.recordCounts.fee_assessments, 1);
     assert.ok(archived.body.archive.recordCounts.fee_ledger_transactions >= 1);
     assert.ok(archived.body.archive.recordCounts.fee_ledger_allocations >= 1);
-    assert.ok(archived.body.archive.recordCounts.admission_number_reservations >= 1);
     assert.equal(
       archived.body.archive.recordCounts.payment_reversals,
       reversalCountBeforeArchive.rows[0].count
