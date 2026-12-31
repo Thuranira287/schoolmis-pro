@@ -2030,13 +2030,18 @@ describe('School MIS Pro API — end-to-end', () => {
       [SCHOOL_A]
     ));
 
-    // Authentication middleware may enforce the deadline before the periodic
-    // archive worker runs. That transition must not strand a blocked request.
+    // Authentication enforces the due deadline without mutating workflow state;
+    // the worker owns the atomic blocked-and-archive transition.
     const blockedByAuth = await request(app)
       .get('/schools')
       .set('Authorization', `Bearer ${adminAToken}`);
     assert.equal(blockedByAuth.status, 403);
     assert.equal(blockedByAuth.body.code, 'SCHOOL_DELETION_ACCESS_BLOCKED');
+    const beforeWorker = await withSuperAdminContext(client => client.query(
+      'SELECT status FROM school_deletion_requests WHERE id=$1',
+      [requestId]
+    ));
+    assert.equal(beforeWorker.rows[0].status, 'notice_period');
 
     const workerResult = await processDueSchoolArchives();
     assert.equal(workerResult.archived, 1);
