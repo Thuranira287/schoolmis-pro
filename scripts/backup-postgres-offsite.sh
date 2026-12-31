@@ -155,13 +155,7 @@ def call(args):
             if resolved.returncode or not aws_binary:
                 raise RuntimeError("AWS CLI executable was not found")
         result = subprocess.run(
-            ["bash", "-c", 'aws_bin="$(cygpath -u "$SCHOOLMIS_AWS_BIN")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; if [[ "$aws_bin" == *.exe || "$aws_bin" == *.cmd || "$aws_bin" == *.bat ]]; then
-    exec "$aws_bin" s3api "${converted[@]}"
-  else
-    # Git Bash cannot reliably exec extensionless test shims on Windows.
-    # Invoke those shims through Bash; real AWS CLI executables retain direct exec.
-    exec bash "$aws_bin" s3api "${converted[@]}"
-  fi', "schoolmis-aws", *args, *common],
+            ["bash", "-c", 'aws_bin="$(cygpath -u "$SCHOOLMIS_AWS_BIN")"; for name in AWS_CALL_LOG AWS_CAPTURE_MANIFEST; do if [[ -n "${!name:-}" ]]; then printf -v "$name" "%s" "$(cygpath -u "${!name}")"; export "$name"; fi; done; converted=(); while (($#)); do case "$1" in --body) converted+=("$1" "$(cygpath -u "$2")"); shift 2 ;; --multipart-upload) converted+=("$1" "file://$(cygpath -u "${2#file://}")"); shift 2 ;; *) converted+=("$1"); shift ;; esac; done; if [[ "$aws_bin" == *.exe || "$aws_bin" == *.cmd || "$aws_bin" == *.bat ]]; then exec "$aws_bin" s3api "${converted[@]}"; else exec bash "$aws_bin" s3api "${converted[@]}"; fi', "schoolmis-aws", *args, *common],
             env={**os.environ, "SCHOOLMIS_AWS_BIN": aws_binary},
             text=True, capture_output=True
         )
