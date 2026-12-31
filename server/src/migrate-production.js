@@ -438,7 +438,14 @@ async function migrateProduction() {
          AND c.relname NOT IN (
            'schema_migrations',
            'admission_number_reservations',
-           'sync_conflicts'
+           'sync_conflicts',
+           'student_activation_codes',
+           'school_deletion_requests',
+           'platform_notifications',
+           'school_deletion_audit',
+           'school_deletion_archives',
+           'payment_reversals',
+           'payment_reversal_actor_identity'
          )`,
       [config.expectedApplicationRole]
     );
@@ -452,24 +459,41 @@ async function migrateProduction() {
       );
     }
 
-    const conflictAccess = await client.query(
-      `SELECT
-         has_table_privilege($1, 'public.sync_conflicts', 'SELECT') AS can_select,
-         has_table_privilege($1, 'public.sync_conflicts', 'INSERT') AS can_insert,
-         has_table_privilege($1, 'public.sync_conflicts', 'UPDATE') AS can_update,
-         has_table_privilege($1, 'public.sync_conflicts', 'DELETE') AS can_delete`,
-      [config.expectedApplicationRole]
-    );
-    const conflictPrivileges = conflictAccess.rows[0];
-    if (
-      !conflictPrivileges.can_select ||
-      !conflictPrivileges.can_insert ||
-      !conflictPrivileges.can_update ||
-      conflictPrivileges.can_delete
-    ) {
-      throw new Error(
-        'Application role must have SELECT/INSERT/UPDATE, but not DELETE, on public.sync_conflicts.'
+    // Newer feature tables have deliberately narrower ACLs than ordinary
+    // tenant CRUD tables. RLS still scopes rows; SQL grants additionally limit
+    // which operations the API role can perform on each object.
+    const restrictedTablePrivileges = [
+      { table: 'sync_conflicts', select: true, insert: true, update: true, delete: false },
+      { table: 'student_activation_codes', select: true, insert: true, update: true, delete: false },
+      { table: 'school_deletion_requests', select: true, insert: true, update: true, delete: false },
+      { table: 'platform_notifications', select: true, insert: true, update: true, delete: false },
+      { table: 'school_deletion_audit', select: false, insert: true, update: false, delete: false },
+      { table: 'school_deletion_archives', select: true, insert: true, update: true, delete: false },
+      { table: 'payment_reversals', select: true, insert: true, update: false, delete: false },
+      { table: 'payment_reversal_actor_identity', select: true, insert: true, update: false, delete: false }
+    ];
+
+    for (const expected of restrictedTablePrivileges) {
+      const { rows } = await client.query(
+        `SELECT
+           to_regclass($2) IS NOT NULL AS table_exists,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'SELECT'), false) AS can_select,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'INSERT'), false) AS can_insert,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'UPDATE'), false) AS can_update,
+           COALESCE(has_table_privilege($1, to_regclass($2), 'DELETE'), false) AS can_delete`,
+        [config.expectedApplicationRole, `public.${expected.table}`]
       );
+      const actual = rows[0];
+      if (!actual.table_exists) {
+        throw new Error(`Required application table public.${expected.table} is missing.`);
+      }
+      const mismatches = ['select', 'insert', 'update', 'delete']
+        .filter(privilege => actual[`can_${privilege}`] !== expected[privilege]);
+      if (mismatches.length) {
+        throw new Error(
+          `Application role has unexpected privileges on public.${expected.table}: ${mismatches.join(', ')}.`
+        );
+      }
     }
 
     const sequenceAccess = await client.query(
