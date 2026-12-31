@@ -180,13 +180,41 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
     throw error;
   }
   const snapshot=decryptSnapshot(archive);
-  if (snapshot.schoolId !== archive.school_id ||
+  if (archive.format_version !== 1 || archive.algorithm !== 'aes-256-gcm' ||
+      snapshot.schoolId !== archive.school_id ||
       snapshot.requestId !== requestId ||
-      snapshot.formatVersion !== 1) {
+      snapshot.formatVersion !== 1 ||
+      !snapshot.tables || typeof snapshot.tables !== 'object' ||
+      Array.isArray(snapshot.tables) ||
+      !archive.record_counts || typeof archive.record_counts !== 'object' ||
+      Array.isArray(archive.record_counts)) {
     const error = new Error('Archive identity or format validation failed.');
     error.code = 'ARCHIVE_IDENTITY_INVALID';
     error.statusCode = 500;
     throw error;
+  }
+
+  const tableNames = Object.keys(snapshot.tables);
+  const countNames = Object.keys(archive.record_counts);
+  if (tableNames.length !== countNames.length ||
+      tableNames.some(table => !TABLES.includes(table) ||
+        !Object.prototype.hasOwnProperty.call(archive.record_counts, table))) {
+    const error = new Error('Archive table inventory validation failed.');
+    error.code = 'ARCHIVE_INVENTORY_INVALID';
+    error.statusCode = 500;
+    throw error;
+  }
+  for (const table of tableNames) {
+    const records = snapshot.tables[table];
+    if (!Array.isArray(records) ||
+        Number(archive.record_counts[table]) !== records.length ||
+        records.some(record => !record || typeof record !== 'object' ||
+          Array.isArray(record) || record.school_id !== archive.school_id)) {
+      const error = new Error('Archive record count or tenant validation failed.');
+      error.code = 'ARCHIVE_RECORDS_INVALID';
+      error.statusCode = 500;
+      throw error;
+    }
   }
 
   // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
