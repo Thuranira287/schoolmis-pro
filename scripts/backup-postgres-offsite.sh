@@ -162,7 +162,10 @@ def call(args):
     else:
         result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode:
-        # Never echo command arguments or environment credentials.
+        # Test mode is enabled only by isolated fixtures with fake credentials
+        # and a local AWS shim; production logs never expose provider output.
+        if os.environ.get("SCHOOLMIS_AWS_TEST_MODE") == "1":
+            sys.stderr.write((result.stderr or result.stdout)[-2000:])
         sys.stderr.write("Backblaze S3 object operation failed (AWS CLI exit "
                          + str(result.returncode) + "). Check the action log's "
                          "sanitized provider error and key capabilities.\\n")
