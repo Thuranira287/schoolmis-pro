@@ -1,7 +1,6 @@
 import {
   dbPut,
   dbGet,
-  dbDelete,
   dbQueryByIndex,
   dbGetAllForSchool,
   dbGetAll
@@ -16,6 +15,7 @@ import {
   decryptForSchool
 } from '../security/tenant-encryption.js';
 import { verifyPassword } from '../core/auth.js';
+import { apiFetch, isConfigured } from '../sync/postgres-client.js';
 
 const METHODS = ['mpesa', 'cash', 'bank'];
 const PAYMENT_MANAGERS = new Set(['principal', 'accountant']);
@@ -54,17 +54,21 @@ async function sealPayment(schoolId, { amount, reference, ...rest }) {
 }
 
 async function unsealPayment(record) {
-  const [amount, reference] = await Promise.all([
-    decryptForSchool(record.schoolId, record.amountEnc),
-    decryptForSchool(record.schoolId, record.referenceEnc)
-  ]);
+  const isAnonymized = Boolean(record.anonymizedAt || record.anonymized_at || record.is_anonymized);
+  const [amount, reference] = isAnonymized
+    ? [await decryptForSchool(record.schoolId, record.amountEnc), '']
+    : await Promise.all([
+        decryptForSchool(record.schoolId, record.amountEnc),
+        decryptForSchool(record.schoolId, record.referenceEnc)
+      ]);
 
   const { amountEnc, referenceEnc, ...rest } = record;
 
   return {
     ...rest,
     amount: Number(amount),
-    reference
+    reference,
+    isAnonymized
   };
 }
 
@@ -231,6 +235,21 @@ export async function updatePayment(user, id, changes) {
 
   assertSameSchool(existing, user);
 
+  if (existing.anonymizedAt || existing.anonymized_at || existing.is_anonymized) {
+    throw new Error('Anonymised financial ledger entries are immutable.');
+  }
+  if (existing.correctsPaymentId || existing.corrects_payment_id) {
+    throw new Error('A corrected replacement receipt is linked to its source reversal and cannot be edited.');
+  }
+
+  if (
+    (Array.isArray(existing.reversals) && existing.reversals.length > 0) ||
+    Number(existing.reversedAmount ?? existing.reversed_amount ?? 0) > 0 ||
+    existing.pendingReversalRequest
+  ) {
+    throw new Error('A payment with a reversal or pending reversal request cannot be edited. Use an authorised compensating reversal instead.');
+  }
+
   if (changes.method && !METHODS.includes(changes.method)) {
     throw new Error(`Method must be one of: ${METHODS.join(', ')}`);
   }
@@ -284,6 +303,151 @@ export async function updatePayment(user, id, changes) {
   return unsealPayment(saved);
 }
 
+
+/**
+ * Record a server-authoritative reversal. This operation is deliberately
+ * online-only: the API locks the canonical payment row and enforces the
+ * remaining balance across all devices.
+ */
+export async function reversePayment(user, id, {
+  amount, reversalType, reasonCode, replacementPayment, confirmPassword, idempotencyKey
+}) {
+  await requirePermission(user, 'payments', 'reverse');
+  requirePaymentManager(user);
+
+  if (!isConfigured()) {
+    throw new Error('Payment reversals require an active cloud connection. Connect this account in Settings before continuing.');
+  }
+
+  const numericAmount = validateAmount(amount);
+  if (Math.abs(numericAmount * 100 - Math.round(numericAmount * 100)) > 0.000001) {
+    throw new Error('Reversal amounts may contain no more than two decimal places.');
+  }
+
+  const localPayment = await dbGet('payments', id);
+  if (!localPayment) throw new Error('Payment is not available in this device register.');
+  assertSameSchool(localPayment, user);
+
+  const verified = await verifyPassword(user.id, confirmPassword || '');
+  if (!verified) {
+    await writeAuditLog(user.id, 'payment_reversal_reauth_failed', { paymentId: id });
+    throw new Error('Password confirmation failed — no reversal was recorded.');
+  }
+
+  const session = await apiFetch('/auth/me');
+  const cloudUser = session?.user;
+  if (
+    !cloudUser ||
+    String(cloudUser.id) !== String(user.id) ||
+    String(cloudUser.schoolId || '') !== String(user.schoolId || '') ||
+    cloudUser.role !== user.role
+  ) {
+    throw new Error('The connected cloud account does not match your current School MIS Pro session. Reconnect using the same account and school.');
+  }
+
+  const normalizedReplacement = reversalType === 'correction'
+    ? {
+        amount: validateAmount(replacementPayment?.amount),
+        method: replacementPayment?.method,
+        reference: String(replacementPayment?.reference || ''),
+        term: String(replacementPayment?.term || '').trim()
+      }
+    : null;
+  const requested = {
+    amount: numericAmount,
+    reversalType,
+    reasonCode,
+    replacementPayment: normalizedReplacement
+  };
+  const pending = localPayment.pendingReversalRequest;
+  if (pending && (
+    Number(pending.amount) !== numericAmount ||
+    pending.reversalType !== reversalType ||
+    pending.reasonCode !== reasonCode ||
+    JSON.stringify(pending.replacementPayment || null) !== JSON.stringify(normalizedReplacement)
+  )) {
+    throw new Error('This receipt has an unfinished reversal request. Retry that same request first; do not start another reversal.');
+  }
+
+  const requestKey = pending?.idempotencyKey || idempotencyKey;
+  if (typeof requestKey !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) {
+    throw new Error('A valid reversal request ID is required.');
+  }
+
+  if (!pending) {
+    await dbPut('payments', {
+      ...localPayment,
+      pendingReversalRequest: { ...requested, idempotencyKey: requestKey }
+    });
+  }
+
+  let result;
+  try {
+    result = await apiFetch(`/payments/${encodeURIComponent(id)}/reversals`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...requested,
+        confirmPassword,
+        idempotencyKey: requestKey
+      })
+    });
+  } catch (error) {
+    // Definite HTTP rejection means the server did not commit the request.
+    // Network/5xx failures keep the same key so retries cannot duplicate it.
+    if (Number.isInteger(error.status) && error.status < 500) {
+      const latest = await dbGet('payments', id);
+      if (latest) {
+        const { pendingReversalRequest: _pending, ...withoutPending } = latest;
+        await dbPut('payments', withoutPending);
+      }
+    }
+    throw error;
+  }
+
+  // The server has committed the reversal. Clear the pending marker even if
+  // refreshing the server-derived summary cache subsequently fails.
+  const latest = await dbGet('payments', id) || localPayment;
+  const { pendingReversalRequest: _pending, ...withoutPending } = latest;
+  try {
+    const serverPayments = await apiFetch('/payments');
+    const serverPayment = serverPayments.find(payment => String(payment.id) === String(id));
+    await dbPut('payments', {
+      ...withoutPending,
+      ...(serverPayment ? {
+        reversals: serverPayment.reversals || [],
+        reversedAmount: Number(serverPayment.reversed_amount || 0),
+        netAmount: Number(serverPayment.net_amount ?? serverPayment.amount ?? 0)
+      } : {})
+    });
+
+    if (result.replacementPayment?.id) {
+      const serverReplacement = serverPayments.find(
+        payment => String(payment.id) === String(result.replacementPayment.id)
+      );
+      if (serverReplacement) {
+        const replacementLocal = await sealPayment(serverReplacement.school_id, {
+          id: serverReplacement.id,
+          schoolId: serverReplacement.school_id,
+          studentId: serverReplacement.student_id,
+          amount: Number(serverReplacement.amount),
+          reference: serverReplacement.reference || '',
+          method: serverReplacement.method,
+          term: serverReplacement.term,
+          paidAt: serverReplacement.paid_at,
+          recordedBy: serverReplacement.recorded_by,
+          correctsPaymentId: serverReplacement.corrects_payment_id
+        });
+        await dbPut('payments', replacementLocal);
+      }
+    }
+  } catch {
+    await dbPut('payments', withoutPending).catch(() => {});
+  }
+
+  return result;
+}
+
 export async function deletePayment(user, id, confirmPassword) {
   await requirePermission(user, 'payments', 'delete');
   requirePaymentManager(user);
@@ -311,11 +475,12 @@ export async function deletePayment(user, id, confirmPassword) {
 
   assertSameSchool(existing, user);
 
-  await dbDelete('payments', id);
-
-  await writeAuditLog(user.id, 'payment_deleted', {
-    paymentId: id
+  await writeAuditLog(user.id, 'payment_delete_blocked', {
+    paymentId: id,
+    reason: 'financial_retention'
   });
 
-  return true;
+  throw new Error(
+    'Payment deletion is disabled to preserve the school financial ledger. Use an authorised correction or reversal process instead.'
+  );
 }
