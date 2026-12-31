@@ -68,10 +68,58 @@ test('backup-reader table-only defaults are not mistaken for the application rol
 test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL hardening', () => {
   const conflictMigration = read('../db/migrations/20261228_sync_conflict_review.sql');
   const followupMigration = read('../db/migrations/20261229_sync_conflicts_app_grants.sql');
-  assert.ok(runner.includes("public.sync_conflicts"));
-  assert.ok(runner.includes('must have SELECT/INSERT/UPDATE, but not DELETE'));
+  assert.ok(runner.includes("table: 'sync_conflicts'"));
+  assert.ok(runner.includes("{ table: 'sync_conflicts', select: true, insert: true, update: true, delete: false }"));
   for (const migration of [conflictMigration, followupMigration]) {
     assert.ok(migration.includes('GRANT SELECT, INSERT, UPDATE ON public.sync_conflicts TO schoolmis_app'));
     assert.ok(!migration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON public.sync_conflicts TO schoolmis_app'));
   }
+});
+
+
+test('new feature tables receive only their explicitly required application privileges', () => {
+  const grants = read('../db/migrations/20270101_application_table_privileges.sql');
+  const expectations = [
+    ['student_activation_codes', 'SELECT, INSERT, UPDATE'],
+    ['school_deletion_requests', 'SELECT, INSERT, UPDATE'],
+    ['platform_notifications', 'SELECT, INSERT, UPDATE'],
+    ['school_deletion_audit', 'INSERT'],
+    ['school_deletion_archives', 'SELECT, INSERT, UPDATE'],
+    ['payment_reversals', 'SELECT, INSERT'],
+    ['payment_reversal_actor_identity', 'SELECT, INSERT, DELETE']
+  ];
+
+  for (const [table, privileges] of expectations) {
+    assert.ok(
+      grants.includes(`GRANT ${privileges} ON public.${table} TO %I`),
+      `expected narrow grant for ${table}`
+    );
+  }
+
+  assert.ok(runner.includes('restrictedTablePrivileges'));
+  assert.match(runner, /Required application table public\.\$\{expected\.table\} is missing/);
+  assert.match(runner, /unexpected privileges on public\.\$\{expected\.table\}/);
+  assert.ok(grants.includes('GRANT SELECT, INSERT, DELETE ON public.payment_reversal_actor_identity TO %I'));
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.payment_reversals/);
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.school_deletion_archives/);
+  assert.doesNotMatch(grants, /GRANT .*DELETE.*public\.school_deletion_audit/);
+  assert.doesNotMatch(grants, /GRANT .*\bALL\b/);
+});
+
+
+test('CI bootstrap reapplies and verifies restricted production-style application ACLs', () => {
+  const bootstrap = read('../tests/ci-bootstrap.js');
+  assert.match(bootstrap, /20270101_application_table_privileges\.sql/);
+  assert.match(bootstrap, /restrictedAclExpectations/);
+  assert.match(bootstrap, /can_truncate/);
+  assert.match(bootstrap, /can_references/);
+  assert.match(bootstrap, /can_trigger/);
+});
+
+
+test('archive restore does not require UPDATE privileges on immutable payment ledgers', () => {
+  const archiveService = read('../src/services/schoolArchive.js');
+  assert.match(archiveService, /\['payment_reversals', 'payment_reversal_actor_identity'\]/);
+  assert.match(archiveService, /Immutable ledgers intentionally do not grant UPDATE/);
+  assert.match(archiveService, /WHERE \$\{identityWhere\}\$\{lockClause\}/);
 });
