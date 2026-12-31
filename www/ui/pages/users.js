@@ -30,8 +30,8 @@ export async function renderUsersPage(user) {
     const form = document.createElement('form');
     form.className = 'inline-form';
     const roleOptions = user.role === 'super_admin'
-      ? ['super_admin', 'admin', 'principal', 'deputy_principal', 'teacher', 'accountant', 'student']
-      : ['principal', 'deputy_principal', 'teacher', 'accountant', 'student'];
+      ? ['super_admin', 'admin', 'principal', 'deputy_principal', 'teacher', 'accountant']
+      : ['principal', 'deputy_principal', 'teacher', 'accountant'];
     form.innerHTML = `
       <label><span class="field-label">Full Name</span>
         <input name="name" placeholder="Full name" required></label>

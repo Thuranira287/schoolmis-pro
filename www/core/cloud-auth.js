@@ -1,4 +1,4 @@
-import { dbPut, dbQueryByIndex } from './db.js';
+import { dbPut, dbDelete, dbQueryByIndex } from './db.js';
 import {
   login as localLogin,
   hashPassword,
@@ -40,22 +40,25 @@ async function mirrorCloudUserLocally(cloudUser, password) {
     role: cloudUser.role,
     schoolId: cloudUser.school_id || cloudUser.schoolId || null,
     name: cloudUser.name || '',
+    studentId: cloudUser.student_id || cloudUser.studentId || null,
     active: cloudUser.active !== false
   };
 
   const salt = generateSalt();
   const passwordHash = await hashPassword(password, salt);
   const existing = (await dbQueryByIndex('users', 'email', local.email))[0];
+  if (existing && existing.id !== local.id) await dbDelete('users', existing.id);
 
   const record = {
     ...(existing || {}),
-    id: existing?.id || local.id,
+    id: local.id,
     email: local.email,
     passwordHash,
     passwordSalt: salt,
     schoolId: local.schoolId,
     role: local.role,
     name: local.name,
+    studentId: local.studentId,
     active: local.active,
     source: 'cloud'
   };
@@ -97,7 +100,7 @@ export async function dualLogin(email, password, schoolId) {
           throw new Error('Cloud API did not return an authenticated user.');
         }
 
-        if (body.token) setToken(body.token);
+        if (body.token) setToken(body.token, body.user);
         setApiUrl(apiUrl);
 
         const mirrored = await mirrorCloudUserLocally(body.user, password);

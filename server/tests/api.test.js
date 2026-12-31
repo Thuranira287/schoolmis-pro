@@ -23,6 +23,9 @@ describe('School MIS Pro API — end-to-end', () => {
   let teacherToken;
   let studentToken;
   let studentAId;
+  let schoolAName;
+  let studentAFullName;
+  let studentAAdmissionNo;
 
   before(async () => {
     await resetTestEnvironment();
@@ -147,7 +150,7 @@ describe('School MIS Pro API — end-to-end', () => {
   test('School A creates or reuses its test student', async () => {
     const existing = await withSuperAdminContext(client =>
       client.query(
-        `SELECT id FROM students
+        `SELECT id, first_name, last_name, adm_no FROM students
          WHERE school_id = $1 AND adm_no = $2`,
         [SCHOOL_A, 'API-TEST-A1']
       )
@@ -172,6 +175,18 @@ describe('School MIS Pro API — end-to-end', () => {
     }
 
     assert.ok(studentAId);
+    const [school, learner] = await Promise.all([
+      withSuperAdminContext(client =>
+        client.query('SELECT name FROM schools WHERE admin_key = $1', [SCHOOL_A])
+      ),
+      withSuperAdminContext(client =>
+        client.query('SELECT first_name, last_name, adm_no FROM students WHERE id = $1', [studentAId])
+      )
+    ]);
+    schoolAName = school.rows[0]?.name;
+    studentAFullName = `${learner.rows[0]?.first_name || ''} ${learner.rows[0]?.last_name || ''}`.trim();
+    studentAAdmissionNo = learner.rows[0]?.adm_no;
+    assert.ok(schoolAName && studentAFullName && studentAAdmissionNo);
   });
 
   test('create and authenticate representative school roles for API integration coverage', async () => {
@@ -179,8 +194,7 @@ describe('School MIS Pro API — end-to-end', () => {
       ['principal@api.test', 'principal', 'API Test Principal'],
       ['deputy@api.test', 'deputy_principal', 'API Test Deputy'],
       ['teacher@api.test', 'teacher', 'API Test Teacher'],
-      ['accountant@api.test', 'accountant', 'API Test Accountant'],
-      ['student@api.test', 'student', 'API Test Student']
+      ['accountant@api.test', 'accountant', 'API Test Accountant']
     ];
 
     for (const [email, role, name] of accounts) {
@@ -196,10 +210,56 @@ describe('School MIS Pro API — end-to-end', () => {
       }
     }
 
-    await withSuperAdminContext(client => client.query(
-      'UPDATE users SET student_id = $1 WHERE email = $2 AND school_id = $3',
-      [studentAId, 'student@api.test', SCHOOL_A]
-    ));
+    const existingStudent = await withSuperAdminContext(client =>
+      client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', ['student@api.test'])
+    );
+    if (!existingStudent.rows.length) {
+      const issuedCode = await request(app)
+        .post(`/students/${studentAId}/activation-code`)
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({ expiresInHours: 24 });
+      assert.equal(issuedCode.status, 201, JSON.stringify(issuedCode.body));
+      assert.match(issuedCode.body.code, /^[A-F0-9]{48}$/);
+
+      const missingCode = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student-no-code@api.test',
+          password: 'Passw0rd1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
+          schoolName: schoolAName
+        });
+      assert.equal(missingCode.status, 400);
+
+      const createdStudent = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student@api.test',
+          password: 'Passw0rd1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
+          schoolName: schoolAName,
+          activationCode: issuedCode.body.code
+        });
+      assert.equal(createdStudent.status, 201, JSON.stringify(createdStudent.body));
+      const reusedCode = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student-reuse@api.test',
+          password: 'Passw0rd1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
+          schoolName: schoolAName,
+          activationCode: issuedCode.body.code
+        });
+      assert.equal(reusedCode.status, 400, 'activation code must be single-use');
+    } else {
+      await withSuperAdminContext(client => client.query(
+        "UPDATE users SET role = 'student', school_id = $1, student_id = $2 WHERE email = $3",
+        [SCHOOL_A, studentAId, 'student@api.test']
+      ));
+    }
 
     const loginRole = async email => {
       const response = await request(app).post('/auth/login').send({
@@ -209,10 +269,16 @@ describe('School MIS Pro API — end-to-end', () => {
       return response.body.token;
     };
 
+    const studentLogin = await request(app).post('/auth/login').send({
+      email: 'student@api.test',
+      password: 'Passw0rd1'
+    });
+    assert.equal(studentLogin.status, 200, JSON.stringify(studentLogin.body));
+    studentToken = studentLogin.body.token;
+
     principalToken = await loginRole('principal@api.test');
     deputyToken = await loginRole('deputy@api.test');
     teacherToken = await loginRole('teacher@api.test');
-    studentToken = await loginRole('student@api.test');
     accountantToken = await loginRole('accountant@api.test');
   });
 

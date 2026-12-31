@@ -5,7 +5,7 @@ import { writeAuditLog } from './audit.js';
 import { requirePermission } from './rbac.js';
 import { assertSameSchool } from './tenant.js';
 import { setCookie, getCookie, deleteCookie } from '../security/cookies.js';
-import { getToken, getTokenIdentity, clearConnection } from '../sync/postgres-client.js';
+import { getToken, getTokenIdentity, clearConnection, apiFetch, resolveApiUrl, isApiReachable } from '../sync/postgres-client.js';
 
 const SESSION_COOKIE = 'mis_session';
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60; 
@@ -70,37 +70,122 @@ export async function bootstrapFirstSuperAdmin({ email, password, name }) {
 export async function registerUser(actingUser, { email, password, schoolId, role, name }) {
   await requirePermission(actingUser, 'users', 'create');
 
+  if (role === 'student') {
+    throw new Error('Student accounts must be created through the Student portal.');
+  }
   if (actingUser.role !== 'super_admin') {
     if (['super_admin', 'admin'].includes(role)) {
       throw new Error('Only super_admin can create admin or super_admin accounts.');
     }
-    schoolId = actingUser.schoolId; 
+    schoolId = actingUser.schoolId;
   } else {
     schoolId = role === 'super_admin' ? null : sanitize(schoolId);
   }
 
   email = sanitize(email).toLowerCase();
   validatePasswordStrength(password);
+  const cleanName = sanitize(name);
+  const apiUrl = resolveApiUrl();
+  const cloudAvailable = !!(apiUrl && await isApiReachable(apiUrl));
 
-  const existing = await dbQueryByIndex('users', 'email', email);
-  if (existing.length) throw new Error('An account with this email already exists.');
+  if (!cloudAvailable) {
+    const existing = await dbQueryByIndex('users', 'email', email);
+    if (existing.length) throw new Error('An account with this email already exists.');
+
+    const salt = generateSalt();
+    const passwordHash = await hashPassword(password, salt);
+    const localUser = await dbPut('users', {
+      email,
+      passwordHash,
+      passwordSalt: salt,
+      schoolId,
+      role,
+      name: cleanName,
+      active: true,
+      source: 'local'
+    });
+
+    if (['principal', 'deputy_principal'].includes(role) && schoolId) {
+      const parts = cleanName.split(/\\s+/).filter(Boolean);
+      const existingProfile = (await dbQueryByIndex('teachers', 'email', email)).find(t => t.schoolId === schoolId);
+      if (!existingProfile) {
+        await dbPut('teachers', {
+          schoolId,
+          email,
+          firstName: parts[0] || cleanName,
+          lastName: parts.slice(1).join(' '),
+          subjects: [],
+          classesTaught: [],
+          position: role
+        });
+      }
+    }
+
+    await writeAuditLog(actingUser.id, 'user_created', { targetEmail: email, role, schoolId });
+    const { passwordHash: _, passwordSalt: __, ...safeLocalUser } = localUser;
+    return safeLocalUser;
+  }
+
+  if (!getToken()) {
+    throw new Error('Sign in to the Cloud API before creating staff accounts.');
+  }
+
+  const cloudUser = await apiFetch('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      email,
+      password,
+      role,
+      schoolId,
+      name: cleanName
+    })
+  });
+
+  if (!cloudUser?.id || !cloudUser?.email) {
+    throw new Error('Cloud API did not return the created account.');
+  }
 
   const salt = generateSalt();
   const passwordHash = await hashPassword(password, salt);
-
-  const cleanName = sanitize(name);
-  const user = await dbPut('users', {
-    email, passwordHash, passwordSalt: salt, schoolId, role, name: cleanName,
-    active: true
-  });
-  if (['principal', 'deputy_principal'].includes(role) && schoolId) {
-    const parts = cleanName.split(/\s+/).filter(Boolean);
-    const { dbQueryByIndex } = await import('./db.js');
-    const existingProfile = (await dbQueryByIndex('teachers', 'email', email)).find(t => t.schoolId === schoolId);
-    if (!existingProfile) await dbPut('teachers', { schoolId, email, firstName: parts[0] || cleanName, lastName: parts.slice(1).join(' '), subjects: [], classesTaught: [], position: role });
+  const existing = (await dbQueryByIndex('users', 'email', email))[0];
+  if (existing && existing.id !== cloudUser.id) {
+    await dbDelete('users', existing.id);
   }
 
-  await writeAuditLog(actingUser.id, 'user_created', { targetEmail: email, role, schoolId });
+  const user = await dbPut('users', {
+    id: cloudUser.id,
+    email: cloudUser.email,
+    passwordHash,
+    passwordSalt: salt,
+    schoolId: cloudUser.school_id || cloudUser.schoolId || schoolId || null,
+    role: cloudUser.role,
+    name: cloudUser.name || cleanName,
+    active: cloudUser.active !== false,
+    source: 'cloud'
+  });
+
+  if (['principal', 'deputy_principal'].includes(role) && schoolId) {
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    const existingProfile = (await dbQueryByIndex('teachers', 'email', email)).find(t => t.schoolId === schoolId);
+    if (!existingProfile) {
+      await dbPut('teachers', {
+        schoolId,
+        email,
+        firstName: parts[0] || cleanName,
+        lastName: parts.slice(1).join(' '),
+        subjects: [],
+        classesTaught: [],
+        position: role
+      });
+    }
+  }
+
+  await writeAuditLog(actingUser.id, 'user_created', {
+    targetEmail: email,
+    role,
+    schoolId: cloudUser.school_id || schoolId
+  });
+
   const { passwordHash: _, passwordSalt: __, ...safeUser } = user;
   return safeUser;
 }
