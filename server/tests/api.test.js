@@ -2163,6 +2163,22 @@ describe('School MIS Pro API — end-to-end', () => {
       [originalCiphertext,requestId]
     ));
 
+    const originalCounts = archiveRecord.rows[0].record_counts;
+    const tamperedCounts = { ...originalCounts, students: 0 };
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET record_counts=$1::jsonb WHERE request_id=$2',
+      [JSON.stringify(tamperedCounts),requestId]
+    ));
+    const tamperedInventoryRestore = await request(app)
+      .post(`/school-deletion/requests/${requestId}/restore`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({});
+    assert.equal(tamperedInventoryRestore.status, 500);
+    await withSuperAdminContext(client => client.query(
+      'UPDATE school_deletion_archives SET record_counts=$1::jsonb WHERE request_id=$2',
+      [JSON.stringify(originalCounts),requestId]
+    ));
+
     const archiveMetadata = await withSuperAdminContext(client => client.query(
       `SELECT octet_length(iv) AS iv_length, octet_length(auth_tag) AS tag_length,
               octet_length(ciphertext) AS ciphertext_length, record_counts
