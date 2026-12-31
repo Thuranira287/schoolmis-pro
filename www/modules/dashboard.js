@@ -68,7 +68,7 @@ function appendSchoolMetrics(container, snapshot, isPlatform) {
   const stats = document.createElement('div'); stats.className = 'stats-row dashboard-stats';
   const present = snapshot.today.filter(a => a.status === 'present').length;
   const absent = snapshot.today.filter(a => a.status === 'absent').length;
-  const collected = snapshot.payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const collected = snapshot.payments.reduce((sum, p) => sum + Number(p.net_amount ?? p.netAmount ?? p.amount ?? 0), 0);
   stats.append(
     statCard('Learners', safeCount(snapshot.students.length), 'primary'),
     statCard('Teachers', safeCount(snapshot.teachers.length), 'purple'),
@@ -193,7 +193,7 @@ export async function renderDashboard(user) {
       dbGetAll('marks'), dbGetAll('attendance'), dbGetAll('sba_assessments')
     ]);
     const platformPayments = (await Promise.all(schools.map(s => getPaymentsForSchool(user, s.adminKey).catch(() => [])))).flat();
-    const totalCollected = platformPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const totalCollected = platformPayments.reduce((sum, payment) => sum + Number(payment.net_amount ?? payment.netAmount ?? payment.amount ?? 0), 0);
     const activeSchools = schools.filter(s => s.active !== false);
     const activeUsers = allUsers.filter(u => u.active !== false);
     const today = attendance.filter(a => a.date === todayISO());
@@ -221,7 +221,7 @@ export async function renderDashboard(user) {
         dbGetAllForSchool('attendance', sid), getPaymentsForSchool(user, sid).catch(() => [])
       ]);
       const present = schoolAttendance.filter(record => record.date === todayISO() && record.status === 'present').length;
-      const collected = schoolPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const collected = schoolPayments.reduce((sum, payment) => sum + Number(payment.net_amount ?? payment.netAmount ?? payment.amount ?? 0), 0);
       return [school.name || sid, school.active === false ? 'Inactive' : 'Active', schoolStudents.length, schoolTeachers.length, schoolUsers.length, schoolMarks.length, present, money(collected)];
     }));
     const schoolSection = section('School performance overview', 'A platform-wide comparison. Select a school from the Schools page to manage its records.');
