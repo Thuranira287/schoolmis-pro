@@ -3,7 +3,7 @@ const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform(
 
 export async function sendLocalNotification(title, body) {
   if (!isNative) {
-    // Browser / Electron without Capacitor — optional Notification API
+    // Browser / Electron without Capacitor Notification API
     try {
       if (typeof Notification !== 'undefined') {
         if (Notification.permission === 'default') await Notification.requestPermission();

@@ -122,7 +122,6 @@ router.get('/licence', asyncHandler(async (req, res) => {
     });
   }
 
-  // Check entitlement before signing a new offline licence.
   const access = getSubscriptionAccess(school);
 
   if (!access.allowed) {

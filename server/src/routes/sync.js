@@ -47,9 +47,6 @@ async function persistSyncConflict(client, req, { store, record, deviceId, baseV
   if (base === current) return null;
   const currentTime = currentRow.snapshot?.synced_at || null;
   const currentDevice = currentRow.snapshot?.sync_device_id || '';
-  // Only quarantine a stale-base edit when its logical tuple would otherwise
-  // replace the current cloud value. Older/equal snapshots are safely ignored
-  // by the existing deterministic ordering and must not create false conflicts.
   if (compareSyncTuple(incomingTime, deviceId, currentTime, currentDevice) <= 0) return null;
 
   const schoolId = req.tenant.schoolId;
@@ -128,7 +125,6 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
     const schoolId = req.tenant.schoolId;
 
     const synced = await withTenantContext(req.tenant, async (client) => {
-      // A per-school transaction lock keeps allocated sync revisions in commit order.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 88442211))', [schoolId]);
       if (['students', 'teachers'].includes(store)) {
         const { rows: schoolRows } = await client.query('SELECT plan,status,trial_ends_at FROM schools WHERE admin_key=$1', [schoolId]);
@@ -260,11 +256,6 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
             }
           }
 
-          // Active/archive are one logical learner state. A stale device must
-          // not resurrect an archived learner or re-archive a restored one.
-          // Restore is explicit: the client stamps restoredAt when the admin
-          // performs the restore action. Compare transitions against the
-          // opposite store's server timestamp before changing either state.
           if (store === 'students') {
             const { rows: archivedRows } = await client.query(
               'SELECT synced_at, sync_device_id FROM archived_students WHERE id = $1 AND school_id = $2 LIMIT 1',
@@ -315,12 +306,7 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
           );
           count += result.rowCount;
 
-          // Active and archived learner rows represent one logical learner.
-          // The server transaction must move the row between the two tables,
-          // never leave both copies active in parallel.
           if (result.rowCount > 0 && store === 'students') {
-            // Restore the active listing but retain the canonical students row
-            // because marks, attendance and payments reference it by foreign key.
             await client.query(
               'DELETE FROM archived_students WHERE id = $1 AND school_id = $2',
               [record.id, schoolId]
@@ -330,8 +316,6 @@ router.post('/push/:store', asyncHandler(async (req, res, next) => {
               [record.id, schoolId]
             );
           } else if (result.rowCount > 0 && store === 'archived_students') {
-            // Keep the students parent row for historical FK integrity. The
-            // archive table controls active visibility; disable the portal login.
             await client.query(
               "UPDATE users SET active = false WHERE student_id = $1 AND school_id = $2 AND role = 'student'",
               [record.id, schoolId]

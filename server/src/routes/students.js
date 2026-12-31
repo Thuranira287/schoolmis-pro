@@ -161,7 +161,6 @@ router.post(
             ? 'trial'
             : school.plan;
 
-        // Count only this school's students, not the platform total.
         const { rows: countRows } = await client.query(
           `SELECT COUNT(*)::int AS count FROM students s
             WHERE s.school_id = $1
@@ -171,8 +170,6 @@ router.post(
 
         assertWithinLimit(plan, 'maxStudents', countRows[0].count);
 
-        // Friendly pre-check; the admission registry migration also enforces
-        // this invariant atomically for concurrent requests and offline sync.
         const normalizedAdmNo = String(admNo).trim().replace(/\s+/g, '').toUpperCase();
         const { rows: archivedMatches } = await client.query(
           `SELECT id, adm_no

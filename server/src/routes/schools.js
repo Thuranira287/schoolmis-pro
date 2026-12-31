@@ -95,7 +95,6 @@ router.post(
         ]
       );
 
-      // Sign before committing so a signing failure rolls back creation.
       const licence = issueLicenceForSchool(school);
 
       return {
@@ -322,7 +321,6 @@ router.patch(
     const result = await withTenantContext(
       req.tenant,
       async (client) => {
-        // Lock the school row while validating and changing its status.
         const { rows: schoolRows } = await client.query(
           `SELECT *
            FROM schools
@@ -339,7 +337,6 @@ router.patch(
           throw err;
         }
 
-        // An expired-trial status is only valid for trial subscriptions.
         if (status === 'trial_expired' && school.plan !== 'trial') {
           const err = new Error(
             'The trial_expired status can only be assigned to trial schools.'
@@ -366,7 +363,6 @@ router.patch(
           );
 
         if (!passwordValid) {
-          // Return normally so withTenantContext commits this audit record.
           await client.query(
             `INSERT INTO audit_logs
                (school_id, user_id, action, meta)
