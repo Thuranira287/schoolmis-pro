@@ -65,7 +65,7 @@ PREFIX="${PREFIX#/}"; PREFIX="${PREFIX%/}"
 OBJECT_BASE="$PREFIX/$(date -u +%Y/%m/%d)/schoolmis-${BACKUP_EXPECTED_DATABASE}-${STAMP}-${RUN_ID}"
 OBJECT_KEY="${OBJECT_BASE}.dump.age"
 MANIFEST_KEY="${OBJECT_BASE}.manifest.json"
-TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/schoolmis-offsite-backup.XXXXXX")"
+TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/schoolmis-offsite-backup.XXXXXX" | tr -d '\r')"
 cleanup() { rm -rf -- "$TMP_DIR"; }
 trap cleanup EXIT INT TERM
 PLAIN_DUMP="$TMP_DIR/database.dump"
