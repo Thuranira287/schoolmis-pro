@@ -88,6 +88,47 @@ export async function requireAuth(req, res, next) {
     return unauthorized(res);
   }
 
+  // Deletion restrictions are independent of subscription entitlement.
+  if (user.role !== 'super_admin' && user.school_id) {
+    try {
+      const deletionState = await withSuperAdminContext(async (client) => {
+        const { rows } = await client.query(
+          `SELECT deletion_status, deletion_blocked_at,
+                  (deletion_blocked_at <= transaction_timestamp()) AS deletion_deadline_reached
+           FROM schools WHERE admin_key = $1 LIMIT 1`,
+          [user.school_id]
+        );
+        const school = rows[0];
+        if (!school) return { blocked: true, reason: 'school_not_found' };
+        // Authentication enforces the deadline but does not mutate the workflow.
+        // The archive worker owns the atomic blocked+encrypted-archive transition.
+        if (
+          school.deletion_status === 'notice_period' &&
+          school.deletion_deadline_reached === true
+        ) {
+          return { blocked: true, reason: 'deletion_deadline_reached' };
+        }
+        return {
+          blocked: school.deletion_status === 'blocked' ||
+            school.deletion_status === 'purged',
+          reason: school.deletion_status
+        };
+      });
+      if (deletionState.blocked) {
+        return res.status(403).json({
+          error: 'Access to this school has been disabled under an approved data deletion request. Contact Almark Tech Solutions support.',
+          code: 'SCHOOL_DELETION_ACCESS_BLOCKED',
+          deletionStatus: deletionState.reason
+        });
+      }
+    } catch (error) {
+      console.error('School deletion access validation failed:', error);
+      return res.status(503).json({
+        error: 'School access validation is temporarily unavailable.'
+      });
+    }
+  }
+
   if (
     decoded.role !== user.role ||
     Number(decoded.tokenVersion ?? 0) !== Number(user.token_version ?? 0) ||

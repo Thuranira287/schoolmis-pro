@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import authRoutes from './routes/auth.js';
 import schoolsRoutes from './routes/schools.js';
+import schoolDeletionRoutes from './routes/schoolDeletion.js';
 import usersRoutes from './routes/users.js';
 import studentsRoutes from './routes/students.js';
 import revisionRoutes from './routes/revision.js';
@@ -23,6 +24,7 @@ import syncRoutes from './routes/sync.js';
 import onboardingRoutes from './routes/onboarding.js';
 import subscriptionsRoutes, { callbackRouter as darajaCallbackRoutes } from './routes/subscriptions.js';
 import { closePool } from './db.js';
+import { processDueSchoolArchives } from './workers/schoolDeletionArchive.js';
 
 dotenv.config();
 
@@ -133,6 +135,7 @@ app.use('/onboarding', onboardingLimiter, onboardingRoutes);
 app.use('/subscriptions', darajaCallbackRoutes);
 app.use('/subscriptions', subscriptionsRoutes);
 app.use('/schools', schoolsRoutes);
+app.use('/school-deletion', schoolDeletionRoutes);
 app.use('/users', usersRoutes);
 app.use('/students', studentsRoutes);
 app.use('/revision', revisionRoutes);
@@ -169,9 +172,19 @@ const isMainModule =
 if (isMainModule) {
   const server = app.listen(PORT, () => console.log(`School MIS Pro API listening on port ${PORT}`));
 
+  // Process elapsed school-deletion notices and create encrypted recovery archives.
+  // PostgreSQL advisory locking prevents duplicate processing across API instances.
+  const runArchiveWorker = () => processDueSchoolArchives().catch(error => {
+    console.error('School deletion archive worker failed:', error);
+  });
+  void runArchiveWorker();
+  const archiveWorkerTimer = setInterval(runArchiveWorker, 60_000);
+  archiveWorkerTimer.unref();
+
   // Graceful shutdown
   const shutdown = (signal) => {
     console.log(`${signal} received, shutting down gracefully...`);
+    clearInterval(archiveWorkerTimer);
     server.close(async () => {
       await closePool();
       process.exit(0);
