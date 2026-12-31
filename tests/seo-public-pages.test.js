@@ -52,10 +52,12 @@ test('public legal pages are crawlable and use the shared product logo', () => {
   }
 });
 
-test('application login uses the shared product logo', async () => {
+test('application login uses the packaged relative product logo', async () => {
   const app = await readFile(new URL('../www/ui/app.js', import.meta.url), 'utf8');
-  assert.ok(app.includes('src="/assets/logo.png"'));
-  assert.ok(!app.includes('icons/icon-192.png'));
+  const logoUrl = new URL('assets/logo.png', new URL('../www/index.html', import.meta.url));
+  await readFile(logoUrl);
+  assert.ok(app.includes('src="assets/logo.png"'));
+  assert.ok(!app.includes('src="/assets/logo.png"'));
   assert.ok(!app.includes('login-mark'));
 });
 
