@@ -61,14 +61,16 @@ async function getLinkedStudent(client, user) {
 // Issue a single-use student activation code. The plaintext is returned only once.
 router.post('/:id/activation-code', requirePermission('students', 'edit'), asyncHandler(async (req, res) => {
   const expiresInHours = Math.min(72, Math.max(1, Number(req.body?.expiresInHours) || 24));
+  const targetSchoolId = req.tenant.isSuperAdmin ? String(req.body?.schoolId || '') : req.tenant.schoolId;
+  if (!targetSchoolId) throw httpError('A school must be selected.', 400);
   const issued = await withTenantContext(req.tenant, async client => {
     const { rows } = await client.query(
       'SELECT id, school_id FROM students WHERE id = $1 AND school_id = $2',
-      [req.params.id, req.tenant.schoolId]
+      [req.params.id, targetSchoolId]
     );
     if (!rows.length) throw httpError('Student record not found.', 404);
     const student = rows[0];
-    const code = randomBytes(24).toString('base64url').toUpperCase();
+    const code = randomBytes(24).toString('hex').toUpperCase();
     const codeHash = createHash('sha256').update(code).digest('hex');
     const { rows: saved } = await client.query(
       `INSERT INTO student_activation_codes (school_id, student_id, code_hash, expires_at, issued_by_user_id)
