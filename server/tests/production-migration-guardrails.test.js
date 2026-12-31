@@ -69,7 +69,7 @@ test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL harden
   const conflictMigration = read('../db/migrations/20261228_sync_conflict_review.sql');
   const followupMigration = read('../db/migrations/20261229_sync_conflicts_app_grants.sql');
   assert.ok(runner.includes("public.sync_conflicts"));
-  assert.ok(runner.includes('must have SELECT/INSERT/UPDATE, but not DELETE'));
+  assert.ok(runner.includes("{ table: 'sync_conflicts', select: true, insert: true, update: true, delete: false }"));
   for (const migration of [conflictMigration, followupMigration]) {
     assert.ok(migration.includes('GRANT SELECT, INSERT, UPDATE ON public.sync_conflicts TO schoolmis_app'));
     assert.ok(!migration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON public.sync_conflicts TO schoolmis_app'));
