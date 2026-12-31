@@ -1,4 +1,4 @@
-name: Deploy Web (Development Preview)
+name: Deploy Web (Cloudflare Pages Development Preview)
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: schoolmis-pro-development-web-preview
+  group: schoolmis-pro-cloudflare-development-preview
   cancel-in-progress: true
 
 jobs:
@@ -23,15 +23,18 @@ jobs:
     steps:
       - name: Check out development branch
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Deploy a non-production Netlify preview
+      - name: Verify Cloudflare deployment credentials are configured
+        shell: bash
         env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          test -n "$NETLIFY_AUTH_TOKEN"
-          test -n "$NETLIFY_SITE_ID"
-          npx --yes netlify-cli deploy --dir=www --alias=development --message="Development preview ${GITHUB_SHA}" --auth="$NETLIFY_AUTH_TOKEN" --site="$NETLIFY_SITE_ID"
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN in repository Actions secrets."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID in repository Actions secrets."; exit 1; }
+      - name: Deploy a non-production Cloudflare Pages preview
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "3.90.0"
+          command: pages deploy www --project-name=schoolmis-pro --branch=v2-19-development
