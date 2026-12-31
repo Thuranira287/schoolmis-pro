@@ -14,9 +14,13 @@ export async function processDueSchoolArchives() {
     const due = await client.query(
       `SELECT id, school_id
        FROM school_deletion_requests
-       WHERE status='notice_period'
+       WHERE status IN ('notice_period','blocked')
          AND access_blocked_at IS NOT NULL
          AND access_blocked_at <= now()
+         AND NOT EXISTS (
+           SELECT 1 FROM school_deletion_archives a
+           WHERE a.request_id = school_deletion_requests.id
+         )
        ORDER BY access_blocked_at ASC
        FOR UPDATE SKIP LOCKED
        LIMIT 25`
