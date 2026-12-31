@@ -18,24 +18,24 @@ function toSafeUser(row) {
 function normalizeIdentityName(value) {
   return String(value || '')
     .normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9\\s]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
 function normalizeSchoolName(value) {
   return normalizeIdentityName(value)
-    .replace(/\\b(secondary|senior|primary|school|high|academy|the)\\b/g, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/\b(secondary|senior|primary|school|high|academy|the)\b/g, '')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
 async function findStudentForSelfRegistration(client, { fullName, studentCode, schoolName }) {
   const normalizedName = normalizeIdentityName(fullName);
   const normalizedSchool = normalizeSchoolName(schoolName);
-  const normalizedCode = String(studentCode || '').trim().toUpperCase().replace(/\\s+/g, '');
+  const normalizedCode = String(studentCode || '').trim().toUpperCase().replace(/\s+/g, '');
 
   if (!normalizedName || normalizedName.split(' ').length < 2) {
     const err = new Error('Enter the learner’s full name as recorded by the school.');
@@ -142,7 +142,7 @@ router.post('/student-register', asyncHandler(async (req, res) => {
   const { email: rawEmail, password, fullName, studentCode, schoolName } = req.body || {};
   const email = String(rawEmail || '').trim().toLowerCase();
 
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     const err = new Error('Enter a valid email address.');
     err.statusCode = 400;
     throw err;
