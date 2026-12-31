@@ -162,6 +162,12 @@ router.post('/requests/:id/restore', asyncHandler(async (req, res) => {
       "UPDATE schools SET deletion_status='restored', deletion_blocked_at=NULL, deletion_recovery_expires_at=NULL, updated_at=now() WHERE admin_key=$1",
       [deletionRequest.school_id]
     );
+    // A restored school must re-authenticate every user; pre-closure JWTs
+    // must not become valid again when the school restriction is lifted.
+    await client.query(
+      'UPDATE users SET token_version=COALESCE(token_version,0)+1, updated_at=now() WHERE school_id=$1',
+      [deletionRequest.school_id]
+    );
     await client.query(
       "INSERT INTO platform_notifications(school_id,recipient_scope,notification_type,title,message,reference_id) VALUES($1,'school_admin','school_deletion_restored',$2,$3,$4)",
       [deletionRequest.school_id, 'School deletion cancelled', 'The platform administrator has restored your school account. Subscription eligibility still applies.', deletionRequest.id]
