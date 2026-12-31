@@ -93,28 +93,19 @@ export async function requireAuth(req, res, next) {
     try {
       const deletionState = await withSuperAdminContext(async (client) => {
         const { rows } = await client.query(
-          `SELECT deletion_status, deletion_blocked_at
+          `SELECT deletion_status, deletion_blocked_at,
+                  (deletion_blocked_at <= transaction_timestamp()) AS deletion_deadline_reached
            FROM schools WHERE admin_key = $1 LIMIT 1`,
           [user.school_id]
         );
         const school = rows[0];
         if (!school) return { blocked: true, reason: 'school_not_found' };
+        // Authentication enforces the deadline but does not mutate the workflow.
+        // The archive worker owns the atomic blocked+encrypted-archive transition.
         if (
           school.deletion_status === 'notice_period' &&
-          school.deletion_blocked_at &&
-          new Date(school.deletion_blocked_at).getTime() <= Date.now()
+          school.deletion_deadline_reached === true
         ) {
-          await client.query(
-            `UPDATE schools SET deletion_status='blocked', updated_at=now()
-             WHERE admin_key=$1 AND deletion_status='notice_period'`,
-            [user.school_id]
-          );
-          await client.query(
-            `UPDATE school_deletion_requests
-             SET status='blocked', access_blocked_at=COALESCE(access_blocked_at,now()), updated_at=now()
-             WHERE school_id=$1 AND status='notice_period'`,
-            [user.school_id]
-          );
           return { blocked: true, reason: 'deletion_deadline_reached' };
         }
         return {
