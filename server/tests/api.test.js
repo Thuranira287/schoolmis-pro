@@ -23,6 +23,7 @@ describe('School MIS Pro API — end-to-end', () => {
   let teacherToken;
   let studentToken;
   let studentAId;
+  let schoolAName;
 
   before(async () => {
     await resetTestEnvironment();
@@ -172,6 +173,11 @@ describe('School MIS Pro API — end-to-end', () => {
     }
 
     assert.ok(studentAId);
+    const school = await withSuperAdminContext(client =>
+      client.query('SELECT name FROM schools WHERE admin_key = $1', [SCHOOL_A])
+    );
+    schoolAName = school.rows[0]?.name;
+    assert.ok(schoolAName);
   });
 
   test('create and authenticate representative school roles for API integration coverage', async () => {
@@ -179,8 +185,7 @@ describe('School MIS Pro API — end-to-end', () => {
       ['principal@api.test', 'principal', 'API Test Principal'],
       ['deputy@api.test', 'deputy_principal', 'API Test Deputy'],
       ['teacher@api.test', 'teacher', 'API Test Teacher'],
-      ['accountant@api.test', 'accountant', 'API Test Accountant'],
-      ['student@api.test', 'student', 'API Test Student']
+      ['accountant@api.test', 'accountant', 'API Test Accountant']
     ];
 
     for (const [email, role, name] of accounts) {
@@ -196,10 +201,26 @@ describe('School MIS Pro API — end-to-end', () => {
       }
     }
 
-    await withSuperAdminContext(client => client.query(
-      'UPDATE users SET student_id = $1 WHERE email = $2 AND school_id = $3',
-      [studentAId, 'student@api.test', SCHOOL_A]
-    ));
+    const existingStudent = await withSuperAdminContext(client =>
+      client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', ['student@api.test'])
+    );
+    if (!existingStudent.rows.length) {
+      const createdStudent = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student@api.test',
+          password: 'Passw0rd1',
+          fullName: 'Alice Anderson',
+          studentCode: 'API-TEST-A1',
+          schoolName: schoolAName
+        });
+      assert.equal(createdStudent.status, 201, JSON.stringify(createdStudent.body));
+    } else {
+      await withSuperAdminContext(client => client.query(
+        "UPDATE users SET role = 'student', school_id = $1, student_id = $2 WHERE email = $3",
+        [SCHOOL_A, studentAId, 'student@api.test']
+      ));
+    }
 
     const loginRole = async email => {
       const response = await request(app).post('/auth/login').send({
@@ -209,10 +230,16 @@ describe('School MIS Pro API — end-to-end', () => {
       return response.body.token;
     };
 
+    const studentLogin = await request(app).post('/auth/login').send({
+      email: 'student@api.test',
+      password: 'Passw0rd1'
+    });
+    assert.equal(studentLogin.status, 200, JSON.stringify(studentLogin.body));
+    studentToken = studentLogin.body.token;
+
     principalToken = await loginRole('principal@api.test');
     deputyToken = await loginRole('deputy@api.test');
     teacherToken = await loginRole('teacher@api.test');
-    studentToken = await loginRole('student@api.test');
     accountantToken = await loginRole('accountant@api.test');
   });
 
