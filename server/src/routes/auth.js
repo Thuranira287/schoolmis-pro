@@ -17,8 +17,6 @@ function toSafeUser(row) {
 
 // BOOTSTRAP
 router.post('/bootstrap', asyncHandler(async (req, res) => {
-  // First-admin creation is disabled unless an operator configures a dedicated
-  // one-time capability in the server environment. Never accept it in a URL.
   const configuredSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
   if (typeof configuredSecret !== 'string' || configuredSecret.length < 32) {
     return res.status(503).json({ error: 'Initial administrator setup is not enabled.' });
@@ -32,7 +30,6 @@ router.post('/bootstrap', asyncHandler(async (req, res) => {
 
   const { email, password, name } = req.body;
   const result = await withSuperAdminContext(async (client) => {
-    // Serialize concurrent first-admin attempts within this transaction.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('schoolmis:first-super-admin-bootstrap'))");
     const { rows: existing } = await client.query('SELECT 1 FROM users LIMIT 1');
     if (existing.length) {

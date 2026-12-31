@@ -34,7 +34,6 @@ router.get('/materials', asyncHandler(async (req, res) => {
        ORDER BY created_at DESC LIMIT 500`,
       params
     );
-    // Omit large file_data from list for bandwidth
     return rows;
   });
   res.json(rows);

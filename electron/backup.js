@@ -31,7 +31,6 @@ async function writeBackup(mainWindow) {
 function scheduleBackup(mainWindow) {
   if (timer) clearInterval(timer);
   if (initialTimer) clearTimeout(initialTimer);
-  // First backup after a short startup grace period, then every 24 hours.
   initialTimer = setTimeout(() => writeBackup(mainWindow), 5 * 60 * 1000);
   timer = setInterval(() => writeBackup(mainWindow), DAY_MS);
   timer.unref?.();

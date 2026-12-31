@@ -218,7 +218,7 @@ export async function renderStudentPortalPage(user) {
 
   const sbaSection = document.createElement('section');
   sbaSection.className = 'card';
-  sbaSection.innerHTML = '<h3>My SBA results</h3><p class="hint">Only finalized results linked to your own learner account are shown here. School-recorded evidence is recorded by your school and is not an official KNEC-issued result. Official KNEC results are imported from KNEC releases.</p>';
+  sbaSection.innerHTML = '<h3>My SBA results</h3><p class="hint">Only finalized results linked to your own learner account are shown here. Official KNEC results are imported from KNEC releases.</p>';
   try {
     const sbaRows = await listMySbaResults(user);
     if (sbaRows.length) {

@@ -35,7 +35,6 @@ async function resolveSettingsSchool(req, res) {
     return null;
   }
 
-  // Super-admin selection must refer to a real school.
   if (isSuperAdmin) {
     const exists = await withSuperAdminContext(async (client) => {
       const result = await client.query(

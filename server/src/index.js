@@ -28,9 +28,6 @@ dotenv.config();
 
 const app = express();
 
-// Render terminates TLS and forwards requests through one trusted proxy hop.
-// Trust exactly that hop so req.ip is derived from the forwarded client IP,
-// without trusting arbitrary client-supplied X-Forwarded-* values.
 app.set('trust proxy', 1);
 
 app.use(helmet());
@@ -57,15 +54,11 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '5mb' }));
 
-// Health probes remain active but are omitted from access logs to avoid noisy,
-// repetitive entries from Render's uptime checks.
 export const shouldSkipRequestLog = req =>
   req.path === '/health' || req.path === '/health/details';
 
 // Request logging
 if (process.env.NODE_ENV !== 'test') {
-  // Log only the path: never log query strings or request bodies, which may
-  // contain credentials, session tokens, payment references or personal data.
   morgan.token('url-safe', req => String(req.path || req.url || '').split('?')[0]);
   app.use(morgan(':method :url-safe :status :response-time ms', {
     skip: shouldSkipRequestLog
@@ -89,8 +82,7 @@ const authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts from this address. Try again later.' }
 });
 
-// Sync is authenticated but can be automated by background clients. Keep a
-// tighter per-IP ceiling than ordinary API traffic to protect database capacity.
+// Sync
 const syncLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 90,
@@ -99,7 +91,7 @@ const syncLimiter = rateLimit({
   message: { error: 'Sync request limit reached. Wait briefly and retry.' }
 });
 
-// Public onboarding is a higher-cost entry point and should not be a bot target.
+// Public onboarding
 const onboardingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -159,9 +151,7 @@ app.use((err, req, res, next) => {
   if (err.code === '23505') {
     const isKnec = String(err.constraint || '').includes('knec');
     return res.status(409).json({ error: isKnec ? 'This KNEC assessment number is already registered to a learner in another school or this school.' : 'A record with this unique value already exists.', code: isKnec ? 'KNEC_NUMBER_EXISTS' : 'DUPLICATE_RECORD' });
-  }
-  // Never print the raw error object: body-parser and downstream errors can
-  // carry request payloads. Keep operational diagnostics metadata-only.
+  } 
   console.error('API request failed', {
     method: req.method,
     path: req.path,

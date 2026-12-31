@@ -24,8 +24,6 @@ describe('School MIS Pro API — end-to-end', () => {
   let studentToken;
   let studentAId;
 
-  // Fixtures are persistent because append-only subscription audit
-  // events reference their users and schools. Never delete them here.
   before(async () => {
     await resetTestEnvironment();
   });
@@ -117,8 +115,6 @@ describe('School MIS Pro API — end-to-end', () => {
   });
 
   test('different accounts remain independently authenticated on separate devices', async () => {
-    // Each device has its own client-side session store. The API must not
-    // invalidate one account merely because another device signs in.
     const [meA, meB] = await Promise.all([
       request(app).get('/users/me').set('Authorization', `Bearer ${adminAToken}`),
       request(app).get('/users/me').set('Authorization', `Bearer ${adminBToken}`)

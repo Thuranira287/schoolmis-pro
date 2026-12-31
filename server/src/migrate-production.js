@@ -182,9 +182,6 @@ async function assertApplicationRole(client, config, aclMigrationPending) {
     );
   }
 
-  // The existing 20261219 migration discovers the app role from the
-  // migration owner's default ACLs. Once applied, it intentionally removes
-  // those defaults, so this check must only run while that migration is pending.
   if (!aclMigrationPending) return;
 
   const defaults = await client.query(

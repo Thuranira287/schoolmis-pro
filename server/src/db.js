@@ -15,7 +15,6 @@ function resolveDatabaseUrl() {
     return process.env.DATABASE_URL;
   }
 
-  // Never fall back to DATABASE_URL during tests.
   const testUrl = process.env.TEST_DATABASE_URL;
 
   if (!testUrl) {
@@ -42,7 +41,6 @@ function resolveDatabaseUrl() {
     testDatabase.pathname.replace(/^\/+/, '')
   );
 
-  // Require a clearly named, dedicated test database.
   if (!/(^|[-_])test($|[-_])/i.test(databaseName)) {
     throw new Error(
       'Unsafe test database name. The database name must contain ' +
@@ -80,8 +78,7 @@ const pool = new pg.Pool({
 });
 
 pool.on('error', (err) => {
-  // Keep operational logs useful without dumping driver objects or connection
-  // metadata that could expose infrastructure details.
+  //  operational logs
   console.error('Unexpected error on idle PostgreSQL client', {
     code: err?.code || 'PG_CLIENT_ERROR',
     name: err?.name || 'Error'

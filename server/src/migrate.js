@@ -187,7 +187,6 @@ async function migrate() {
       )
     `);
 
-    // Migration history is exclusively controlled by the owner.
     await client.query(`
       REVOKE ALL ON TABLE public.schema_migrations
       FROM PUBLIC, schoolmis_dev_app

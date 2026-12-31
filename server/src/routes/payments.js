@@ -115,7 +115,6 @@ router.post(
         throw httpError('A school context is required to record a payment.', 403);
       }
 
-      // Explicit tenant condition in addition to database RLS.
       const { rows: studentRows } = await client.query(
         `SELECT s.id, s.school_id
            FROM students s
@@ -182,7 +181,6 @@ router.get(
         const linkedStudent = await getLinkedStudent(client, req.user);
 
         if (linkedStudent.id !== req.params.studentId) {
-          // Avoid confirming whether another student's record exists.
           throw httpError('Payment record not found.', 404);
         }
 
