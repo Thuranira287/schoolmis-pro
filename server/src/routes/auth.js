@@ -216,7 +216,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   const schoolMatches = user?.role === 'super_admin' ||
     user?.role === 'student' ||
     user?.school_id === (schoolId || '');
-  if (!user || !schoolMatches) {
+  if (!user || !schoolMatches || !studentLinked) {
     recordFailedLogin(normalizedEmail);
     return res.status(401).json({ error: 'Invalid email, password, or Admin Key.' });
   }
