@@ -70,6 +70,7 @@ function fixture(overrides = {}) {
     AWS_CALL_LOG: calls,
     AWS_CAPTURE_MANIFEST: capturedManifest,
     SCHOOLMIS_AWS_BIN: path.join(bin, "aws"),
+    SCHOOLMIS_AWS_TEST_MODE: "1",
     RUNNER_TEMP: dir,
     GITHUB_RUN_ID: "test-run-123",
     GITHUB_RUN_ATTEMPT: "1",
