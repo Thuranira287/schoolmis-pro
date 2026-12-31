@@ -252,8 +252,15 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
 
       // Check existing rows before INSERT: immutable fee-ledger BEFORE INSERT
       // triggers must not re-apply validation to rows that are already present.
+      // Immutable ledgers intentionally do not grant UPDATE to the API
+      // role. PostgreSQL requires UPDATE privilege for row-locking SELECTs,
+      // so their existence check remains a plain SELECT; unique constraints
+      // and ON CONFLICT DO NOTHING still make the restore insert race-safe.
+      const lockClause = ['payment_reversals', 'payment_reversal_actor_identity'].includes(table)
+        ? ''
+        : ' FOR KEY SHARE';
       const existing = await client.query(
-        `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere} FOR KEY SHARE`,
+        `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere}${lockClause}`,
         identityValues
       );
       if (existing.rows[0]) {
