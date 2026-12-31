@@ -6,7 +6,7 @@ const TABLES = [
   'users','students','teachers','guardians','archived_students','marks',
   'attendance','teacher_attendance','payments','payment_reversals','payment_reversal_actor_identity','school_settings',
   'subscription_payments','fee_assessments','fee_ledger_transactions','fee_ledger_allocations',
-  'admission_number_reservations','student_activation_codes','sync_conflicts',
+  'student_activation_codes','sync_conflicts',
   'staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'
 ];
 
