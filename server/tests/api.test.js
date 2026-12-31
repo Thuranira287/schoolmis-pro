@@ -1960,6 +1960,40 @@ describe('School MIS Pro API — end-to-end', () => {
         confirmPassword: 'Passw0rd1'
       });
     assert.equal(archivedReversal.status, 201);
+    const feeArchiveFixture = await withSuperAdminContext(async client => {
+      const { rows: actors } = await client.query(
+        'SELECT id FROM users WHERE email=$1 AND school_id=$2 LIMIT 1',
+        ['admina@api.test', SCHOOL_A]
+      );
+      assert.equal(actors.length, 1);
+      const { rows: assessments } = await client.query(
+        `INSERT INTO fee_assessments
+          (school_id,student_id,academic_year,term_code,term_name,student_level,grade_snapshot,amount,idempotency_key,assessed_by)
+         VALUES($1,$2,'2098/2099','term1','Archive Fixture Term','junior',8,5000,'archive-fixture-assessment',$3)
+         RETURNING id`,
+        [SCHOOL_A, studentAId, actors[0].id]
+      );
+      const { rows: transactions } = await client.query(
+        `INSERT INTO fee_ledger_transactions
+          (school_id,student_id,transaction_type,amount,method,idempotency_key,created_by)
+         VALUES($1,$2,'payment',1200,'cash','archive-fixture-ledger-payment',$3)
+         RETURNING id`,
+        [SCHOOL_A, studentAId, actors[0].id]
+      );
+      const { rows: allocations } = await client.query(
+        `INSERT INTO fee_ledger_allocations
+          (school_id,transaction_id,assessment_id,allocation_type,amount,idempotency_key,created_by)
+         VALUES($1,$2,$3,'apply',1200,'archive-fixture-allocation',$4)
+         RETURNING id`,
+        [SCHOOL_A, transactions[0].id, assessments[0].id, actors[0].id]
+      );
+      return {
+        assessmentId: assessments[0].id,
+        transactionId: transactions[0].id,
+        allocationId: allocations[0].id
+      };
+    });
+    assert.ok(feeArchiveFixture.assessmentId);
     const submitted = await request(app)
       .post('/school-deletion/request')
       .set('Authorization', `Bearer ${adminAToken}`)
@@ -2091,6 +2125,10 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(archived.body.archive.alreadyArchived, true);
     assert.ok(archived.body.archive.id);
     assert.ok(archived.body.archive.recordCounts.students >= 1);
+    assert.equal(archived.body.archive.recordCounts.fee_assessments, 1);
+    assert.ok(archived.body.archive.recordCounts.fee_ledger_transactions >= 1);
+    assert.ok(archived.body.archive.recordCounts.fee_ledger_allocations >= 1);
+    assert.ok(archived.body.archive.recordCounts.admission_number_reservations >= 1);
     assert.equal(
       archived.body.archive.recordCounts.payment_reversals,
       reversalCountBeforeArchive.rows[0].count
