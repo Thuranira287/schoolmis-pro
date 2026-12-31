@@ -56,13 +56,15 @@ function identifier(name) {
 
 export async function createSchoolArchive(client, requestId) {
   const { rows } = await client.query(
-    'SELECT id,school_id,status,access_blocked_at FROM school_deletion_requests WHERE id=$1 FOR UPDATE',
+    `SELECT id,school_id,status,access_blocked_at,
+            (access_blocked_at <= transaction_timestamp()) AS access_deadline_reached
+       FROM school_deletion_requests WHERE id=$1 FOR UPDATE`,
     [requestId]
   );
   const request = rows[0];
   if (!request) { const e = new Error('Deletion request not found.'); e.statusCode=404; throw e; }
   if (request.status !== 'blocked' || !request.access_blocked_at ||
-      new Date(request.access_blocked_at).getTime() > Date.now()) {
+      request.access_deadline_reached !== true) {
     const e = new Error('Archive creation is permitted only after the access-block deadline.'); e.statusCode=409; throw e;
   }
   const existing = await client.query('SELECT id,created_at,record_counts FROM school_deletion_archives WHERE request_id=$1',[requestId]);
@@ -152,7 +154,14 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
   if(!archive){const e=new Error('Encrypted school archive not found.');e.statusCode=404;throw e;}
   if(archive.restored_at)return {archiveId:archive.id,alreadyRestored:true};
   if(archive.request_status!=='blocked'){const e=new Error('Only a blocked deletion request can be restored.');e.statusCode=409;throw e;}
-  if(archive.recovery_expires_at&&new Date(archive.recovery_expires_at).getTime()<=Date.now()){
+  if(!archive.recovery_expires_at){
+    const e=new Error('Archive recovery deadline is missing.');e.statusCode=409;throw e;
+  }
+  const expiry = await client.query(
+    'SELECT ($1::timestamptz <= transaction_timestamp()) AS expired',
+    [archive.recovery_expires_at]
+  );
+  if(expiry.rows[0]?.expired === true){
     const e=new Error('Archive recovery period has expired.');e.statusCode=410;throw e;
   }
   if (archive.key_version !== 'archive-v1') {
