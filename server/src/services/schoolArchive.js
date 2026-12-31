@@ -213,25 +213,43 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
         throw new Error(`Archive identity columns missing for ${table}.`);
       }
       const conflictTarget = conflictColumns.map(identifier).join(',');
-      const result=await client.query(
-        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT (${conflictTarget}) DO NOTHING`,values);
-      restoredRows+=result.rowCount;
-      if (result.rowCount === 0 && table !== 'school_settings') {
-        const identityWhere = table === 'payment_reversal_actor_identity'
+      const identityWhere = table === 'school_settings'
+        ? 'school_id=$1'
+        : table === 'payment_reversal_actor_identity'
           ? 'school_id=$1 AND actor_ref=$2'
           : table === 'admission_number_reservations'
             ? 'school_id=$1 AND normalized_adm_no=$2'
             : 'id=$1';
-        const identityValues = table === 'payment_reversal_actor_identity'
+      const identityValues = table === 'school_settings'
+        ? [record.school_id]
+        : table === 'payment_reversal_actor_identity'
           ? [record.school_id, record.actor_ref]
           : table === 'admission_number_reservations'
             ? [record.school_id, record.normalized_adm_no]
             : [record.id];
-        const existing = await client.query(
+
+      // Check existing rows before INSERT: immutable fee-ledger BEFORE INSERT
+      // triggers must not re-apply validation to rows that are already present.
+      const existing = await client.query(
+        `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere} FOR KEY SHARE`,
+        identityValues
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].school_id !== archive.school_id) {
+          throw new Error(`Restore identity conflict detected in ${table}; cross-tenant data was not modified.`);
+        }
+        continue;
+      }
+
+      const result=await client.query(
+        `INSERT INTO ${identifier(table)}(${columns.map(identifier).join(',')}) VALUES(${placeholders}) ON CONFLICT (${conflictTarget}) DO NOTHING`,values);
+      restoredRows+=result.rowCount;
+      if (result.rowCount === 0) {
+        const raced = await client.query(
           `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere}`,
           identityValues
         );
-        if (existing.rows[0] && existing.rows[0].school_id !== archive.school_id) {
+        if (raced.rows[0] && raced.rows[0].school_id !== archive.school_id) {
           throw new Error(`Restore identity conflict detected in ${table}; cross-tenant data was not modified.`);
         }
       }
