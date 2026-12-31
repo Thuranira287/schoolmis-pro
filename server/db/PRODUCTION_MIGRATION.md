@@ -108,7 +108,7 @@ The `sync_conflicts` queue and the newer feature tables use explicit least-privi
 | `school_deletion_audit` | INSERT | Append audit events only |
 | `school_deletion_archives` | SELECT, INSERT, UPDATE | Create/read archives and mark restoration; no deletion |
 | `payment_reversals` | SELECT, INSERT | Append-only financial reversal ledger |
-| `payment_reversal_actor_identity` | SELECT, INSERT | Read/record encrypted actor mapping; no update or deletion |
+| `payment_reversal_actor_identity` | SELECT, INSERT, DELETE | Read/record encrypted actor mapping; deletion is restricted by the super-admin plus transaction-local erasure guard RLS policy; no update |
 
 The migration `20270101_application_table_privileges.sql` applies these grants explicitly. The runner verifies each exact privilege set, including the absence of forbidden UPDATE/DELETE privileges, separately from the CRUD check for ordinary application tables. Row-level security remains an independent row boundary. Do not restore broad global default table/function grants merely to make future migrations convenient. The runner checks the expected application role on every run, but only requires the default-ACL discovery grants while the existing ACL-hardening migration is still pending. It also verifies USAGE/SELECT on public sequences, confirms that the application role cannot access the admission reservation registry, execute its trigger function, or read/write migration history, and checks forced RLS on core tenant tables. It does not modify RLS policies or settings.
 
