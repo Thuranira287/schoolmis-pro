@@ -86,7 +86,7 @@ test('new feature tables receive only their explicitly required application priv
     ['school_deletion_audit', 'INSERT'],
     ['school_deletion_archives', 'SELECT, INSERT, UPDATE'],
     ['payment_reversals', 'SELECT, INSERT'],
-    ['payment_reversal_actor_identity', 'SELECT, INSERT']
+    ['payment_reversal_actor_identity', 'SELECT, INSERT, DELETE']
   ];
 
   for (const [table, privileges] of expectations) {
