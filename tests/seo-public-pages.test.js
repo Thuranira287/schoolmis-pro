@@ -65,15 +65,14 @@ test('application login uses the shared product logo', async () => {
 
 test('public brand and legal pages use the application logo asset', async () => {
   await readFile(new URL('../www/assets/logo.png', import.meta.url));
-  assert.match(landing, /src="\\/assets\\/logo\\.png"/);
-  assert.match(landing, /href="\\/assets\\/logo\\.png" type="image\\/png"/);
-  assert.match(appShell, /href="assets\\/logo\\.png" type="image\\/png"/);
+  assert.ok(landing.includes('src="/assets/logo.png"'));
+  assert.ok(landing.includes('href="/assets/logo.png" type="image/png"'));
+  assert.ok(appShell.includes('href="assets/logo.png" type="image/png"'));
   for (const page of legalPages) {
-    assert.match(page, /src="\\/assets\\/logo\\.png"/);
-    assert.match(page, /href="\\/assets\\/logo\\.png" type="image\\/png"/);
+    assert.ok(page.includes('src="/assets/logo.png"'));
+    assert.ok(page.includes('href="/assets/logo.png" type="image/png"'));
   }
 });
-
 test('about page identifies Almark Tech Solutions and its published service areas', async () => {
   const about = await readFile(new URL('../www/legal/about.html', import.meta.url), 'utf8');
   assert.match(about, /Almark Tech Solutions/);
