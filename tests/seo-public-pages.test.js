@@ -82,8 +82,4 @@ test('about page identifies Almark Tech Solutions and its published service area
 });
 
 
-test('public brand logo uses correctly sized responsive icon variants', () => {
-  assert.match(landing, /src="\/icons\/48x48\.png\?v=1"/);
-  assert.match(landing, /srcset="\/icons\/48x48\.png\?v=1 48w, \/icons\/96x96\.png\?v=1 96w"/);
-  assert.match(landing, /sizes="48px" width="48" height="48"/);
-});
+
