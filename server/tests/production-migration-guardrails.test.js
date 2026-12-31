@@ -112,3 +112,11 @@ test('CI bootstrap reapplies and verifies restricted production-style applicatio
   assert.match(bootstrap, /can_references/);
   assert.match(bootstrap, /can_trigger/);
 });
+
+
+test('archive restore does not require UPDATE privileges on immutable payment ledgers', () => {
+  const archiveService = read('../src/services/schoolArchive.js');
+  assert.match(archiveService, /\['payment_reversals', 'payment_reversal_actor_identity'\]/);
+  assert.match(archiveService, /immutable ledgers intentionally do not grant UPDATE/);
+  assert.match(archiveService, /WHERE \$\{identityWhere\}\$\{lockClause\}/);
+});
