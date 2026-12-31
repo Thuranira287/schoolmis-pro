@@ -76,7 +76,7 @@ Candidate PostgreSQL tests cover the nullable FK and RESTRICT action, anonymisat
 
 ## Reversal-ledger retention dependency
 
-The archive allowlist now includes `payment_reversals`, and restore inserts those rows after their referenced `payments` rows. This is necessary because reversal entries are part of the retained accounting history and reference their original payment through a restrictive same-school foreign key. Archive metadata records the reversal row count.
+The encrypted archive allowlist includes `payment_reversals` and `payment_reversal_actor_identity`; restore inserts them after their referenced `payments` rows. The allowlist also covers `fee_assessments`, `fee_ledger_transactions`, and `fee_ledger_allocations`, with original transactions before reversals and applied allocations before release allocations so the immutable ledger validation triggers remain active. It preserves `admission_number_reservations`, `student_activation_codes`, and `sync_conflicts` alongside the core school records. The composite key on admission reservations is handled explicitly during insert-only restore. These are recovery-snapshot inclusions only; no source rows are purged by this workflow.
 
 ### Payment reversal actor attribution
 
