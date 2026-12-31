@@ -1,0 +1,31 @@
+name: Offline Payments CI
+
+on:
+  pull_request:
+    paths:
+      - "www/modules/payments.js"
+      - "www/ui/pages/payments.js"
+      - "www/security/tenant-encryption.js"
+      - "tests/payments-retention.test.js"
+      - "tests/setup.js"
+      - "www/core/db.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-payments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci
+      - name: Check offline payment module syntax
+        run: node --check www/modules/payments.js && node --check www/modules/report-fees.js && node --check www/modules/dashboard.js && node --check www/ui/pages/payments.js
+      - name: Test offline payment retention
+        run: node --test tests/payments-retention.test.js tests/payment-reversal-reporting.test.js
