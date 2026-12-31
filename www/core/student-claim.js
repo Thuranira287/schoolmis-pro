@@ -20,13 +20,17 @@ async function studentRequest(path, payload) {
   return body;
 }
 
-export async function claimStudentIdentity({ fullName, studentCode, schoolName }) {
-  const input = { fullName: sanitize(fullName), studentCode: sanitize(studentCode), schoolName: sanitize(schoolName) };
+export async function claimStudentIdentity({ fullName, studentCode, schoolName, activationCode }) {
+  const input = {
+    fullName: sanitize(fullName),
+    studentCode: sanitize(studentCode),
+    schoolName: sanitize(schoolName),
+    activationCode: sanitize(activationCode).toUpperCase()
+  };
   if (!input.fullName || input.fullName.trim().split(/\s+/).length < 2) throw new Error('Enter your full name (first and last name).');
-  if (!input.studentCode || !input.schoolName) throw new Error('Enter your admission number and school name.');
-  const result = await studentRequest('/auth/student-verify', input);
-  if (!result.verified || !result.student) throw new Error('Your learner details could not be verified.');
-  const claim = { ...input, fullName: result.student.fullName, schoolName: result.student.schoolName, admNo: result.student.admNo || '', expiresAt: Date.now() + 30 * 60 * 1000 };
+  if (!input.studentCode || !input.schoolName || !input.activationCode) throw new Error('Enter your learner details and the activation code issued by your school.');
+  if (!/^[A-Z0-9-]{20,80}$/.test(input.activationCode)) throw new Error('The activation code format is invalid.');
+  const claim = { ...input, expiresAt: Date.now() + 30 * 60 * 1000 };
   sessionStorage.setItem(CLAIM_KEY, JSON.stringify(claim));
   return claim;
 }
@@ -34,7 +38,7 @@ export async function claimStudentIdentity({ fullName, studentCode, schoolName }
 export function getActiveClaim() {
   try {
     const claim = JSON.parse(sessionStorage.getItem(CLAIM_KEY) || 'null');
-    if (!claim?.studentCode || !claim?.expiresAt || Date.now() > claim.expiresAt) { sessionStorage.removeItem(CLAIM_KEY); return null; }
+    if (!claim?.studentCode || !claim?.activationCode || !claim?.expiresAt || Date.now() > claim.expiresAt) { sessionStorage.removeItem(CLAIM_KEY); return null; }
     return claim;
   } catch { return null; }
 }
@@ -46,7 +50,10 @@ export async function completeStudentRegistration({ email, password }) {
   if (!claim) throw new Error('Your verification expired. Start again from Student portal.');
   email = sanitize(email).toLowerCase();
   validatePasswordStrength(password);
-  const result = await studentRequest('/auth/student-register', { email, password, fullName: claim.fullName, studentCode: claim.studentCode, schoolName: claim.schoolName });
+  const result = await studentRequest('/auth/student-register', {
+    email, password, fullName: claim.fullName, studentCode: claim.studentCode,
+    schoolName: claim.schoolName, activationCode: claim.activationCode
+  });
   if (!result.user?.id || result.user.role !== 'student') throw new Error('Cloud API did not return the created student account.');
   clearClaim();
   return result.user;
