@@ -1,5 +1,6 @@
 
 import { Router } from 'express';
+import { randomBytes, createHash } from 'node:crypto';
 import { withTenantContext } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { applyTenant } from '../middleware/tenant.js';
@@ -56,6 +57,35 @@ async function getLinkedStudent(client, user) {
 
   return rows[0];
 }
+
+// Issue a single-use student activation code. The plaintext is returned only once.
+router.post('/:id/activation-code', requirePermission('students', 'edit'), asyncHandler(async (req, res) => {
+  const expiresInHours = Math.min(72, Math.max(1, Number(req.body?.expiresInHours) || 24));
+  const issued = await withTenantContext(req.tenant, async client => {
+    const { rows } = await client.query(
+      'SELECT id, school_id FROM students WHERE id = $1 AND school_id = $2',
+      [req.params.id, req.tenant.schoolId]
+    );
+    if (!rows.length) throw httpError('Student record not found.', 404);
+    const student = rows[0];
+    const code = randomBytes(24).toString('base64url').toUpperCase();
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    const { rows: saved } = await client.query(
+      `INSERT INTO student_activation_codes (school_id, student_id, code_hash, expires_at, issued_by_user_id)
+       VALUES ($1, $2, $3, now() + ($4::int * interval '1 hour'), $5)
+       RETURNING id, expires_at`,
+      [student.school_id, student.id, codeHash, expiresInHours, req.user.id]
+    );
+    await client.query(
+      'INSERT INTO audit_logs (school_id, user_id, action, meta) VALUES ($1,$2,$3,$4)',
+      [student.school_id, req.user.id, 'student_activation_code_issued',
+       JSON.stringify({ studentId: student.id, activationCodeId: saved[0].id, expiresAt: saved[0].expires_at })]
+    );
+    return { code, expiresAt: saved[0].expires_at };
+  });
+  res.set('Cache-Control', 'no-store');
+  res.status(201).json(issued);
+}));
 
 function isStudent(user) {
   return user.role === 'student';
