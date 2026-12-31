@@ -5,7 +5,7 @@ import { writeAuditLog } from './audit.js';
 import { requirePermission } from './rbac.js';
 import { assertSameSchool } from './tenant.js';
 import { setCookie, getCookie, deleteCookie } from '../security/cookies.js';
-import { getToken, getTokenIdentity, clearConnection, apiFetch } from '../sync/postgres-client.js';
+import { getToken, getTokenIdentity, clearConnection, apiFetch, resolveApiUrl, isApiReachable } from '../sync/postgres-client.js';
 
 const SESSION_COOKIE = 'mis_session';
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60; 
@@ -85,9 +85,49 @@ export async function registerUser(actingUser, { email, password, schoolId, role
   email = sanitize(email).toLowerCase();
   validatePasswordStrength(password);
   const cleanName = sanitize(name);
+  const apiUrl = resolveApiUrl();
+  const cloudAvailable = !!(apiUrl && await isApiReachable(apiUrl));
+
+  if (!cloudAvailable) {
+    const existing = await dbQueryByIndex('users', 'email', email);
+    if (existing.length) throw new Error('An account with this email already exists.');
+
+    const salt = generateSalt();
+    const passwordHash = await hashPassword(password, salt);
+    const localUser = await dbPut('users', {
+      email,
+      passwordHash,
+      passwordSalt: salt,
+      schoolId,
+      role,
+      name: cleanName,
+      active: true,
+      source: 'local'
+    });
+
+    if (['principal', 'deputy_principal'].includes(role) && schoolId) {
+      const parts = cleanName.split(/\\s+/).filter(Boolean);
+      const existingProfile = (await dbQueryByIndex('teachers', 'email', email)).find(t => t.schoolId === schoolId);
+      if (!existingProfile) {
+        await dbPut('teachers', {
+          schoolId,
+          email,
+          firstName: parts[0] || cleanName,
+          lastName: parts.slice(1).join(' '),
+          subjects: [],
+          classesTaught: [],
+          position: role
+        });
+      }
+    }
+
+    await writeAuditLog(actingUser.id, 'user_created', { targetEmail: email, role, schoolId });
+    const { passwordHash: _, passwordSalt: __, ...safeLocalUser } = localUser;
+    return safeLocalUser;
+  }
 
   if (!getToken()) {
-    throw new Error('Connect this school to the Cloud API and sign in again before creating staff accounts.');
+    throw new Error('Sign in to the Cloud API before creating staff accounts.');
   }
 
   const cloudUser = await apiFetch('/auth/register', {
