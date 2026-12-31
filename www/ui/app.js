@@ -286,6 +286,7 @@ function renderStudentSetupAccount(claim) {
     if (fd.get('password') !== fd.get('confirm')) return showToast('Passwords do not match', 'danger');
     try {
       await completeStudentRegistration({ email: fd.get('email'), password: fd.get('password') });
+      await dualLogin(fd.get('email'), fd.get('password'), '');
       showToast('Account created. Welcome!', 'success');
       location.hash = 'my_progress';
       boot();
