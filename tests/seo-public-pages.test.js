@@ -63,6 +63,18 @@ test('application login uses the shared product logo', async () => {
 });
 
 
+test('public brand and legal pages use the application logo asset', async () => {
+  await readFile(new URL('../www/assets/logo.png', import.meta.url));
+  assert.ok(landing.includes('src="/icons/48x48.png?v=1"'));
+  assert.ok(landing.includes('srcset="/icons/48x48.png?v=1 48w, /icons/96x96.png?v=1 96w"'));
+  assert.ok(landing.includes('sizes="48px" width="48" height="48"'));
+  assert.ok(landing.includes('href="/assets/logo.png" type="image/png"'));
+  assert.ok(appShell.includes('href="assets/logo.png" type="image/png"'));
+  for (const page of legalPages) {
+    assert.ok(page.includes('src="/assets/logo.png"'));
+    assert.ok(page.includes('href="/assets/logo.png" type="image/png"'));
+  }
+});
 test('about page identifies Almark Tech Solutions and its published service areas', async () => {
   const about = await readFile(new URL('../www/legal/about.html', import.meta.url), 'utf8');
   assert.match(about, /Almark Tech Solutions/);
@@ -72,8 +84,4 @@ test('about page identifies Almark Tech Solutions and its published service area
 });
 
 
-test('public brand logo uses correctly sized responsive icon variants', () => {
-  assert.match(landing, /src="\/icons\/48x48\.png\?v=1"/);
-  assert.match(landing, /srcset="\/icons\/48x48\.png\?v=1 48w, \/icons\/96x96\.png\?v=1 96w"/);
-  assert.match(landing, /sizes="48px" width="48" height="48"/);
-});
+
