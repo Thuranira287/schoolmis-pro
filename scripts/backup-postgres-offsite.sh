@@ -80,7 +80,7 @@ pg_restore --list "$PLAIN_DUMP" >/dev/null
 echo "Encrypting backup with the configured post-quantum age recipient"
 age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$ENCRYPTED_DUMP" "$PLAIN_DUMP"
 test -s "$ENCRYPTED_DUMP"
-ENCRYPTED_SHA256="$(sha256sum "$ENCRYPTED_DUMP" | awk '{print $1}')"
+ENCRYPTED_SHA256="$(sha256sum < "$ENCRYPTED_DUMP" | awk '{print $1}')"
 ENCRYPTED_BYTES="$(wc -c < "$ENCRYPTED_DUMP" | tr -d ' ')"
 PG_DUMP_VERSION="$(pg_dump --version)"
 CREATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
