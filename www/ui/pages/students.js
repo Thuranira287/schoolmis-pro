@@ -7,6 +7,46 @@ import { showToast, renderTable, openModal } from '../components.js';
 import { iconHTML } from '../icons.js';
 import { sanitize } from '../../security/sanitize.js';
 import { addStudentFilters } from '../filter-utils.js';
+import { apiFetch } from '../../sync/postgres-client.js';
+
+async function issueStudentActivationCode(user, student) {
+  const schoolId = student.schoolId || student.school_id || user.schoolId;
+  if (!schoolId) throw new Error('The learner school could not be determined.');
+  const result = await apiFetch(`/students/${encodeURIComponent(student.id)}/activation-code`, {
+    method: 'POST',
+    body: JSON.stringify({ schoolId, expiresInHours: 24 })
+  });
+  if (!result.code) throw new Error('The server did not return an activation code.');
+  const body = document.createElement('div');
+  body.className = 'activation-code-panel';
+  const description = document.createElement('p');
+  description.textContent = 'Give this code securely to the learner or guardian. It can be redeemed once and expires at ' + new Date(result.expiresAt).toLocaleString() + '. It will not be shown again.';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.readOnly = true;
+  input.value = result.code;
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', 'Student activation code');
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn-secondary';
+  copy.textContent = 'Copy activation code';
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(result.code);
+      showToast('Activation code copied. Store and share it securely.', 'success');
+    } catch {
+      input.focus();
+      input.select();
+      showToast('Select and copy the activation code manually.', 'info');
+    }
+  };
+  body.append(description, input, copy);
+  openModal({
+    title: 'Student activation code',
+    bodyEl: body
+  });
+}
 
 function studentFormFields(student = null) {
   const pathwayOptions = Object.entries(SENIOR_SCHOOL_PATHWAYS)
@@ -196,6 +236,22 @@ export async function renderStudentsPage(user) {
             btn.textContent = 'Edit';
             btn.onclick = () => openEditModal(row);
             wrap.appendChild(btn);
+
+            const activationBtn = document.createElement('button');
+            activationBtn.type = 'button';
+            activationBtn.className = 'btn-secondary';
+            activationBtn.textContent = 'Issue activation code';
+            activationBtn.onclick = async () => {
+              activationBtn.disabled = true;
+              try {
+                await issueStudentActivationCode(user, row);
+              } catch (error) {
+                showToast(error.message, 'danger');
+              } finally {
+                activationBtn.disabled = false;
+              }
+            };
+            wrap.appendChild(activationBtn);
           }
           if (canDelete && inScope) {
             const del = document.createElement('button');
