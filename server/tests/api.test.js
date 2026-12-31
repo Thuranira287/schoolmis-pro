@@ -214,6 +214,24 @@ describe('School MIS Pro API — end-to-end', () => {
       client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', ['student@api.test'])
     );
     if (!existingStudent.rows.length) {
+      const issuedCode = await request(app)
+        .post(`/students/${studentAId}/activation-code`)
+        .set('Authorization', `Bearer ${adminAToken}`)
+        .send({ expiresInHours: 24 });
+      assert.equal(issuedCode.status, 201, JSON.stringify(issuedCode.body));
+      assert.match(issuedCode.body.code, /^[A-F0-9]{48}$/);
+
+      const missingCode = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student-no-code@api.test',
+          password: 'Passw0rd1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
+          schoolName: schoolAName
+        });
+      assert.equal(missingCode.status, 400);
+
       const createdStudent = await request(app)
         .post('/auth/student-register')
         .send({
@@ -221,9 +239,21 @@ describe('School MIS Pro API — end-to-end', () => {
           password: 'Passw0rd1',
           fullName: studentAFullName,
           studentCode: studentAAdmissionNo,
-          schoolName: schoolAName
+          schoolName: schoolAName,
+          activationCode: issuedCode.body.code
         });
       assert.equal(createdStudent.status, 201, JSON.stringify(createdStudent.body));
+      const reusedCode = await request(app)
+        .post('/auth/student-register')
+        .send({
+          email: 'student-reuse@api.test',
+          password: 'Passw0rd1',
+          fullName: studentAFullName,
+          studentCode: studentAAdmissionNo,
+          schoolName: schoolAName,
+          activationCode: issuedCode.body.code
+        });
+      assert.equal(reusedCode.status, 400, 'activation code must be single-use');
     } else {
       await withSuperAdminContext(client => client.query(
         "UPDATE users SET role = 'student', school_id = $1, student_id = $2 WHERE email = $3",
