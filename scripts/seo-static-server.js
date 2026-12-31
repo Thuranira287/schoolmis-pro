@@ -46,7 +46,7 @@ const server = createServer(async (req, res) => {
     const contentType = mime[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
     const headers = {
       'Content-Type': contentType,
-      'Cache-Control': contentType.startsWith('text/html') ? 'public, max-age=0, must-revalidate' : (pathname.startsWith('/icons/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
+      'Cache-Control': contentType.startsWith('text/html') ? 'public, max-age=0, must-revalidate' : ((pathname.startsWith('/icons/') || pathname.startsWith('/assets/os/')) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       Vary: 'Accept-Encoding'
