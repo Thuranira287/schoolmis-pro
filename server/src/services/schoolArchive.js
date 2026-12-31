@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
 const TABLES = [
   'users','students','teachers','guardians','archived_students','marks',
   'attendance','teacher_attendance','payments','payment_reversals','payment_reversal_actor_identity','school_settings',
-  'subscription_payments','staff_notices','revision_materials','quizzes',
-  'quiz_attempts','audit_logs'
+  'subscription_payments','fee_assessments','fee_ledger_transactions','fee_ledger_allocations',
+  'admission_number_reservations','student_activation_codes','sync_conflicts',
+  'staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'
 ];
 
 function archiveKey() {
@@ -100,7 +101,15 @@ export async function createSchoolArchive(client, requestId) {
   const snapshot={formatVersion:1,schoolId:request.school_id,requestId,tables:{}};
   const counts={};
   for (const table of TABLES) {
-    const result=await client.query(`SELECT * FROM ${identifier(table)} WHERE school_id=$1 ORDER BY 1`,[request.school_id]);
+    const orderBy = table === 'fee_ledger_transactions'
+      ? '(reversal_of_id IS NOT NULL), created_at, id'
+      : table === 'fee_ledger_allocations'
+        ? "(allocation_type = 'release'), created_at, id"
+        : '1';
+    const result=await client.query(
+      `SELECT * FROM ${identifier(table)} WHERE school_id=$1 ORDER BY ${orderBy}`,
+      [request.school_id]
+    );
     snapshot.tables[table]=result.rows;
     counts[table]=result.rowCount;
   }
@@ -182,8 +191,10 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
 
   // Parent-first, INSERT-only recovery. Existing rows are never overwritten.
   const order=['users','students','teachers','guardians','archived_students','school_settings',
-    'subscription_payments','marks','attendance','teacher_attendance','payments',
-    'payment_reversals','payment_reversal_actor_identity','staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
+    'subscription_payments','fee_assessments','fee_ledger_transactions','marks','attendance',
+    'teacher_attendance','payments','payment_reversals','payment_reversal_actor_identity',
+    'fee_ledger_allocations','admission_number_reservations','student_activation_codes',
+    'sync_conflicts','staff_notices','revision_materials','quizzes','quiz_attempts','audit_logs'];
   let restoredRows=0;
   for(const table of order){
     for(const record of snapshot.tables[table]||[]){
@@ -195,7 +206,9 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
         ? ['school_id']
         : table === 'payment_reversal_actor_identity'
           ? ['school_id', 'actor_ref']
-          : ['id'];
+          : table === 'admission_number_reservations'
+            ? ['school_id', 'normalized_adm_no']
+            : ['id'];
       if (!conflictColumns.every(column => columns.includes(column))) {
         throw new Error(`Archive identity columns missing for ${table}.`);
       }
@@ -206,10 +219,14 @@ export async function restoreSchoolArchive(client,requestId,actorUserId) {
       if (result.rowCount === 0 && table !== 'school_settings') {
         const identityWhere = table === 'payment_reversal_actor_identity'
           ? 'school_id=$1 AND actor_ref=$2'
-          : 'id=$1';
+          : table === 'admission_number_reservations'
+            ? 'school_id=$1 AND normalized_adm_no=$2'
+            : 'id=$1';
         const identityValues = table === 'payment_reversal_actor_identity'
           ? [record.school_id, record.actor_ref]
-          : [record.id];
+          : table === 'admission_number_reservations'
+            ? [record.school_id, record.normalized_adm_no]
+            : [record.id];
         const existing = await client.query(
           `SELECT school_id FROM ${identifier(table)} WHERE ${identityWhere}`,
           identityValues
