@@ -86,7 +86,7 @@ export async function renderSchoolSettingsPage(user) {
     deletionCard.className = 'settings-card';
     deletionCard.innerHTML = `
       <h3>Request School Data Deletion</h3>
-      <p class="hint">Submit a formal request to close this school's School MIS Pro account and begin the data deletion process. This request is reviewed by the platform administrator within 30 days. No data is deleted when the request is submitted.</p>
+      <p class="hint">Submit a formal request to close this school's School MIS Pro account. After platform review, a three-day final notice is issued, access is blocked, and an encrypted recovery archive is retained for one year. This workflow does not permanently erase records; permanent disposal requires a separate approved process.</p>
       <label>
         <span class="field-label">Reason (optional)</span>
         <textarea data-deletion-reason rows="3" maxlength="2000" placeholder="Tell us why the school is requesting deletion."></textarea>
@@ -117,7 +117,7 @@ export async function renderSchoolSettingsPage(user) {
       submit.disabled = true;
     }
     submit.addEventListener('click', async () => {
-      if (!confirm('Submit a formal request to delete this school account? The request will be reviewed by the platform administrator.')) return;
+      if (!confirm('Submit a formal account-closure request? This starts a review and notice process; it does not immediately or permanently erase school records.')) return;
       submit.disabled = true;
       try {
         const result = await submitSchoolDeletionRequest(reason.value.trim());
