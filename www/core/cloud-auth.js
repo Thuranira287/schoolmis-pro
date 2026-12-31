@@ -1,4 +1,4 @@
-import { dbPut, dbQueryByIndex } from './db.js';
+import { dbPut, dbDelete, dbQueryByIndex } from './db.js';
 import {
   login as localLogin,
   hashPassword,
@@ -47,6 +47,7 @@ async function mirrorCloudUserLocally(cloudUser, password) {
   const salt = generateSalt();
   const passwordHash = await hashPassword(password, salt);
   const existing = (await dbQueryByIndex('users', 'email', local.email))[0];
+  if (existing && existing.id !== local.id) await dbDelete('users', existing.id);
 
   const record = {
     ...(existing || {}),
