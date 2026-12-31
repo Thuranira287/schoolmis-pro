@@ -1,14 +1,37 @@
-name: Deploy Web
+name: Deploy Web (Development Preview)
+
 on:
   push:
-    branches: [main]
+    branches:
+      - v2-19-development
+    paths:
+      - "www/**"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schoolmis-pro-development-web-preview
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Deploy to Netlify
+      - name: Check out development branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy a non-production Netlify preview
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-        run: npx netlify-cli deploy --dir=www --prod --auth="$NETLIFY_AUTH_TOKEN" --site="$NETLIFY_SITE_ID"
+        run: |
+          test -n "$NETLIFY_AUTH_TOKEN"
+          test -n "$NETLIFY_SITE_ID"
+          npx --yes netlify-cli deploy --dir=www --alias=development --message="Development preview ${GITHUB_SHA}" --auth="$NETLIFY_AUTH_TOKEN" --site="$NETLIFY_SITE_ID"
