@@ -230,10 +230,11 @@ function renderStudentClaim() {
   form.innerHTML = `
     <div class="login-brand"><img class="login-logo" src="assets/logo.png" alt="School MIS Pro logo" width="48" height="48"><span>Student <strong>verify</strong></span></div>
     <h1>Verify learner</h1>
-    <p class="login-subtitle">Use the same full name and numbers as on the school register.</p>
+    <p class="login-subtitle">Enter your learner details and the single-use activation code provided by your school.</p>
     <label>Full name<input name="fullName" required placeholder="e.g. Susan Mwende" autocomplete="name"></label>
     <label>Admission or assessment (KNEC) no.<input name="studentCode" required placeholder="Admission no. or KNEC no."></label>
     <label>School name<input name="schoolName" required placeholder="As registered (e.g. DEB Kiguma Senior School)"></label>
+    <label>School activation code<input name="activationCode" required autocomplete="one-time-code" autocapitalize="characters" placeholder="Enter your one-time code"></label>
     <button type="submit">Continue</button>
     <button type="button" class="btn-secondary" id="stu-back2">Back</button>
   `;
@@ -244,9 +245,10 @@ function renderStudentClaim() {
       const claim = await claimStudentIdentity({
         fullName: fd.get('fullName'),
         studentCode: fd.get('studentCode'),
-        schoolName: fd.get('schoolName')
+        schoolName: fd.get('schoolName'),
+        activationCode: fd.get('activationCode')
       });
-      showToast('Verified: ' + claim.fullName + ' · ' + claim.schoolName, 'success');
+      showToast('Details entered. Complete account setup to redeem your school activation code.', 'info');
       renderStudentSetupAccount(claim);
     } catch (err) { showToast(err.message, 'danger'); }
   };
