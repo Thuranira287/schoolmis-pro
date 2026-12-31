@@ -570,7 +570,7 @@ export async function renderAdminSettingsPage(user) {
   deletionCard.className = 'settings-card';
   deletionCard.innerHTML = `
     <h3>School Data Deletion Requests</h3>
-    <p class="hint">Review requests, issue the mandatory three-day final notice, and restore schools during the recovery period.</p>
+    <p class="hint">Review account-closure requests, issue the three-day final notice, and restore schools during the one-year encrypted recovery period. This workflow does not permanently purge school records; permanent disposal requires a separate approved process.</p>
     <div data-deletion-requests><p class="hint">Loading deletion requests...</p></div>
   `;
   page.appendChild(deletionCard);
