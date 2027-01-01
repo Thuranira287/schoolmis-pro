@@ -38,13 +38,11 @@ router.get('/diagnostics/database', asyncHandler(async (req, res) => {
         to_regclass('public.school_deletion_archives') IS NOT NULL AS public_deletion_archives_exists,
         to_regclass('school_deletion_requests') IS NOT NULL AS visible_deletion_requests_exists,
         to_regclass('school_deletion_archives') IS NOT NULL AS visible_deletion_archives_exists,
-        CASE WHEN to_regclass('public.schema_migrations') IS NULL
-          THEN NULL ELSE (SELECT count(*)::int FROM public.schema_migrations)
-        END AS migration_count
+        to_regclass('public.schema_migrations') IS NOT NULL AS migration_ledger_exists
     `);
     return res.json({
       databaseHost: url.hostname,
-      configuredDatabase: decodeURIComponent(url.pathname.replace(/^\\/+/, '')),
+      configuredDatabase: decodeURIComponent(url.pathname.slice(1)),
       ...rows[0]
     });
   } catch (error) {
