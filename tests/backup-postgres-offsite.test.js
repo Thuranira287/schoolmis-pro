@@ -10,20 +10,6 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const script = path.join(root, "scripts", "backup-postgres-offsite.sh");
 
-function wslPath(windowsPath) {
-  const result = spawnSync(
-    "wsl.exe",
-    ["-e", "wslpath", "-u", windowsPath],
-    { encoding: "utf8" }
-  );
-
-  if (result.status !== 0) {
-    throw new Error(`Unable to convert path to WSL: ${result.stderr || result.error}`);
-  }
-
-  return result.stdout.trim();
-}
-
 function runBash(scriptPath, binPath, env, forwardedKeys, pathKeys = []) {
   if (process.platform !== "win32") {
     return spawnSync("bash", [scriptPath], {
@@ -33,40 +19,90 @@ function runBash(scriptPath, binPath, env, forwardedKeys, pathKeys = []) {
     });
   }
 
-  const linuxEnv = {};
-  for (const key of forwardedKeys) {
-    if (env[key] !== undefined && env[key] !== null) {
-      linuxEnv[key] = env[key];
+  const wslProbe = spawnSync(
+    "wsl.exe",
+    ["-e", "wslpath", "-u", scriptPath],
+    { encoding: "utf8" }
+  );
+
+  if (wslProbe.status === 0 && wslProbe.stdout.trim()) {
+    const wslPath = (windowsPath) => {
+      const result = spawnSync(
+        "wsl.exe",
+        ["-e", "wslpath", "-u", windowsPath],
+        { encoding: "utf8" }
+      );
+      if (result.status !== 0 || !result.stdout.trim()) {
+        throw new Error(`Unable to convert path to WSL: ${result.stderr || result.error || windowsPath}`);
+      }
+      return result.stdout.trim();
+    };
+
+    const linuxEnv = {};
+    for (const key of forwardedKeys) {
+      if (env[key] !== undefined && env[key] !== null) {
+        linuxEnv[key] = env[key];
+      }
     }
+    for (const key of pathKeys) {
+      if (linuxEnv[key]) linuxEnv[key] = wslPath(linuxEnv[key]);
+    }
+    linuxEnv.PATH = [
+      wslPath(binPath),
+      "/usr/local/sbin",
+      "/usr/local/bin",
+      "/usr/sbin",
+      "/usr/bin",
+      "/sbin",
+      "/bin",
+    ].join(":");
+
+    const envArgs = Object.entries(linuxEnv).map(
+      ([key, value]) => `${key}=${value}`
+    );
+    return spawnSync(
+      "wsl.exe",
+      ["-e", "env", ...envArgs, "bash", wslPath(scriptPath)],
+      { encoding: "utf8" }
+    );
   }
 
+  // GitHub-hosted Windows runners do not include a WSL distribution.
+  // Fall back to the Git for Windows Bash installation.
+  const gitRoot = path.join(process.env.ProgramFiles || "C:\\Program Files", "Git");
+  const bashPath = path.join(gitRoot, "bin", "bash.exe");
+  const cygpathPath = path.join(gitRoot, "usr", "bin", "cygpath.exe");
+  if (!fs.existsSync(bashPath) || !fs.existsSync(cygpathPath)) {
+    throw new Error("Neither a usable WSL distribution nor Git for Windows Bash is available.");
+  }
+
+  const gitPath = (windowsPath) => {
+    const result = spawnSync(cygpathPath, ["-u", windowsPath], {
+      encoding: "utf8",
+    });
+    if (result.status !== 0 || !result.stdout.trim()) {
+      throw new Error(`Unable to convert path for Git Bash: ${result.stderr || result.error || windowsPath}`);
+    }
+    return result.stdout.trim();
+  };
+
+  const bashEnv = { ...env };
   for (const key of pathKeys) {
-    if (linuxEnv[key]) linuxEnv[key] = wslPath(linuxEnv[key]);
+    if (bashEnv[key]) bashEnv[key] = gitPath(bashEnv[key]);
   }
-
-  linuxEnv.PATH = [
-    wslPath(binPath),
-    "/usr/local/sbin",
-    "/usr/local/bin",
-    "/usr/sbin",
+  bashEnv.PATH = [
+    gitPath(binPath),
+    gitPath(path.join(gitRoot, "usr", "bin")),
     "/usr/bin",
-    "/sbin",
     "/bin",
   ].join(":");
 
-  const envArgs = Object.entries(linuxEnv).map(
-    ([key, value]) => `${key}=${value}`
-  );
-
-  return spawnSync(
-    "wsl.exe",
-    ["-e", "env", ...envArgs, "bash", wslPath(scriptPath)],
-    { encoding: "utf8" }
-  );
-}
-
-
-function fixture(overrides = {}) {
+  return spawnSync(bashPath, [gitPath(scriptPath)], {
+    cwd: root,
+    env: bashEnv,
+    encoding: "utf8",
+  });
+}function fixture(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schoolmis-backup-test-"));
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
