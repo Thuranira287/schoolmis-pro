@@ -60,6 +60,40 @@ describe('School MIS Pro API — end-to-end', () => {
     assert.equal(authorized.status, 409);
   });
 
+  test('temporary database diagnostic requires the bootstrap secret and returns sanitized connection metadata', async () => {
+    const previousSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
+    const diagnosticSecret = 'test-only-database-diagnostic-secret-2027';
+    process.env.SUPER_ADMIN_BOOTSTRAP_SECRET = diagnosticSecret;
+    try {
+      const denied = await request(app).get('/auth/diagnostics/database');
+      assert.equal(denied.status, 403);
+
+      const response = await request(app)
+        .get('/auth/diagnostics/database')
+        .set('x-bootstrap-secret', diagnosticSecret);
+
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.ok(response.body.databaseHost);
+      assert.ok(response.body.configuredDatabase);
+      assert.ok(response.body.database_name);
+      assert.ok(response.body.database_role);
+      assert.ok(response.body.search_path);
+      assert.equal(typeof response.body.public_deletion_requests_exists, 'boolean');
+      assert.equal(typeof response.body.public_deletion_archives_exists, 'boolean');
+      assert.equal(typeof response.body.visible_deletion_requests_exists, 'boolean');
+      assert.equal(typeof response.body.visible_deletion_archives_exists, 'boolean');
+      assert.equal(typeof response.body.migration_count, 'number');
+      assert.equal(response.headers['cache-control'], 'no-store');
+      const serialized = JSON.stringify(response.body);
+      assert.equal(serialized.includes(diagnosticSecret), false);
+      assert.equal(serialized.includes(process.env.DATABASE_URL), false);
+      assert.equal(Object.hasOwn(response.body, 'password'), false);
+    } finally {
+      if (previousSecret === undefined) delete process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
+      else process.env.SUPER_ADMIN_BOOTSTRAP_SECRET = previousSecret;
+    }
+  });
+
   test('existing super_admin logs in', async () => {
     const res = await request(app)
       .post('/auth/login')
