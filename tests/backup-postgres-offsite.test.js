@@ -102,7 +102,9 @@ function runBash(scriptPath, binPath, env, forwardedKeys, pathKeys = []) {
     env: bashEnv,
     encoding: "utf8",
   });
-}function fixture(overrides = {}) {
+}
+
+function fixture(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schoolmis-backup-test-"));
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
