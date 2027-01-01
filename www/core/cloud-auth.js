@@ -18,6 +18,7 @@ import {
   ensureApiUrl
 } from '../sync/postgres-client.js';
 import { saveLicence, refreshLicenceFromServer } from './licence.js';
+import { createCloudLoginHttpError } from './cloud-login-errors.js';
 
 const SESSION_COOKIE = 'mis_session';
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
@@ -74,73 +75,52 @@ export async function dualLogin(email, password, schoolId) {
   await ensureApiUrl();
   const apiUrl = resolveApiUrl();
 
-  if (apiUrl) {
+  if (apiUrl && await isApiReachable(apiUrl)) {
+    let res;
     try {
-      if (await isApiReachable(apiUrl)) {
-        const res = await fetch(`${apiUrl}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email,
-            password,
-            schoolId: key || undefined
-          })
+      res = await fetch(`${apiUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, schoolId: key || undefined })
+      });
+    } catch (error) {
+      // A transport failure may use the existing offline-first local login.
+      console.warn('Cloud login unavailable, trying local login:', error.message);
+    }
+
+    if (res) {
+      const body = await res.json().catch(() => ({}));
+      // Never turn an authoritative HTTP rejection into a local-login attempt.
+      if (!res.ok) throw createCloudLoginHttpError(res.status, body);
+      if (!body.user) {
+        throw createCloudLoginHttpError(502, {
+          error: 'Cloud API did not return an authenticated user.',
+          code: 'INVALID_LOGIN_RESPONSE'
         });
-
-        const body = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) {
-            throw new Error(body.error || 'Invalid email, password, or Admin Key.');
-          }
-          throw new Error(body.error || `Cloud login failed (${res.status}).`);
-        }
-
-        if (!body.user) {
-          throw new Error('Cloud API did not return an authenticated user.');
-        }
-
-        if (body.token) setToken(body.token, body.user);
-        setApiUrl(apiUrl);
-
-        const mirrored = await mirrorCloudUserLocally(body.user, password);
-        const { passwordHash, passwordSalt, ...safeUser } = mirrored;
-
-        establishLocalSession(safeUser);
-        await writeAuditLog(safeUser.id, 'login_cloud');
-        if (safeUser.role !== 'super_admin' && safeUser.schoolId) {
-          try {
-            await refreshLicenceFromServer(safeUser.schoolId);
-          } catch (error) {
-            if (/licence|signature|school|tampered/i.test(error.message)) {
-              throw error;
-            }
-            console.warn('Licence refresh failed:', error.message);
-          }
-        }
-
-        return {
-          user: safeUser,
-          mode: 'cloud',
-          billingOnly: !!body.billingOnly,
-          token: body.token
-        };
-      }
-    } catch (err) {
-      if (
-        /Invalid email|deactivated|suspended|Cloud login failed|licence|signature|school|tampered/i
-          .test(err.message)
-      ) {
-        throw err;
       }
 
-      console.warn('Cloud login unavailable, trying local login:', err.message);
+      if (body.token) setToken(body.token, body.user);
+      setApiUrl(apiUrl);
+      const mirrored = await mirrorCloudUserLocally(body.user, password);
+      const { passwordHash, passwordSalt, ...safeUser } = mirrored;
+      establishLocalSession(safeUser);
+      await writeAuditLog(safeUser.id, 'login_cloud');
+      if (safeUser.role !== 'super_admin' && safeUser.schoolId) {
+        try {
+          await refreshLicenceFromServer(safeUser.schoolId);
+        } catch (error) {
+          if (/licence|signature|school|tampered/i.test(error.message)) throw error;
+          console.warn('Licence refresh failed:', error.message);
+        }
+      }
+      return { user: safeUser, mode: 'cloud', billingOnly: !!body.billingOnly, token: body.token };
     }
   }
+
+  // Local authentication remains available only when the cloud API cannot be reached.
   const user = await localLogin(email, password, key);
   return { user, mode: 'local', billingOnly: false };
 }
-
 export async function dualRegisterSchool({
   schoolName,
   adminKey,
