@@ -19,6 +19,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run electron:build:win
+      - name: Verify packaged Windows application assets
+        run: node scripts/verify-electron-package.cjs dist-electron/win-unpacked/resources/app.asar
       - uses: actions/upload-artifact@v4
         with:
           name: schoolmis-pro-windows
@@ -35,6 +37,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run electron:build:linux
+      - name: Verify packaged Linux application assets
+        run: node scripts/verify-electron-package.cjs dist-electron/linux-unpacked/resources/app.asar
       - uses: actions/upload-artifact@v4
         with:
           name: schoolmis-pro-linux
