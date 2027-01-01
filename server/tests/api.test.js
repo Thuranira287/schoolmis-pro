@@ -82,7 +82,7 @@ describe('School MIS Pro API — end-to-end', () => {
       assert.equal(typeof response.body.public_deletion_archives_exists, 'boolean');
       assert.equal(typeof response.body.visible_deletion_requests_exists, 'boolean');
       assert.equal(typeof response.body.visible_deletion_archives_exists, 'boolean');
-      assert.equal(typeof response.body.migration_count, 'number');
+      assert.equal(typeof response.body.migration_ledger_exists, 'boolean');
       assert.equal(response.headers['cache-control'], 'no-store');
       const serialized = JSON.stringify(response.body);
       assert.equal(serialized.includes(diagnosticSecret), false);
