@@ -6,17 +6,23 @@ function main() {
   const archive = process.argv[2];
   if (!archive) throw new Error('Usage: node scripts/verify-electron-package.cjs <app.asar>');
   const archivePath = path.resolve(archive);
-  if (!fs.existsSync(archivePath)) throw new Error(\`Electron archive not found: \${archivePath}\`);
+  if (!fs.existsSync(archivePath)) throw new Error(`Electron archive not found: ${archivePath}`);
 
-  const files = new Set(asar.listPackage(archivePath).map(file => file.replace(/\\/g, '/').replace(/^\/+/, '')));
-  for (const file of ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png']) {
-    if (!files.has(file)) throw new Error(\`Packaged application is missing \${file}\`);
+  // Normalize lookup keys, but preserve the exact archive path for extractFile.
+  const entries = asar.listPackage(archivePath);
+  const entryByName = new Map(entries.map(entry => [
+    entry.replace(/\\/g, '/').replace(/^\/+/, ''),
+    entry
+  ]));
+  const required = ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png'];
+  for (const file of required) {
+    if (!entryByName.has(file)) throw new Error(`Packaged application is missing ${file}`);
   }
+  const extract = file => asar.extractFile(archivePath, entryByName.get(file));
+  const appSource = extract('www/ui/app.js').toString('utf8');
+  const htmlSource = extract('www/index.html').toString('utf8');
+  const logo = extract('www/assets/logo.png');
 
-  // @electron/asar expects platform-native path separators for extractFile.
-  const appSource = asar.extractFile(archivePath, path.join('www', 'ui', 'app.js')).toString('utf8');
-  const htmlSource = asar.extractFile(archivePath, path.join('www', 'index.html')).toString('utf8');
-  const logo = asar.extractFile(archivePath, path.join('www', 'assets', 'logo.png'));
   if (!appSource.includes('src="assets/logo.png"')) {
     throw new Error('Packaged authentication screens do not reference the relative logo asset.');
   }
@@ -30,10 +36,10 @@ function main() {
   if (logo.length < 8 || !logo.subarray(0, 8).equals(signature)) {
     throw new Error('Packaged logo is not a valid PNG asset.');
   }
-  process.stdout.write(\`Verified packaged Electron assets in \${archivePath}\n\`);
+  process.stdout.write(`Verified packaged Electron assets in ${archivePath}\n`);
 }
 
 try { main(); } catch (error) {
-  process.stderr.write(\`\${error.stack || error.message}\n\`);
+  process.stderr.write(`${error.stack || error.message}\n`);
   process.exitCode = 1;
 }
