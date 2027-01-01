@@ -1,8 +1,17 @@
 import { Router } from 'express';
 import { timingSafeEqual } from 'node:crypto';
+import { rateLimit } from 'express-rate-limit';
 import pool from '../db.js';
 
 const router = Router();
+
+router.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many diagnostic attempts. Try again later.' }
+}));
 
 // TEMPORARY DEPLOYMENT DIAGNOSTIC — remove after the Render database target is verified.
 // Uses the one-time bootstrap secret because no Super Admin exists yet. Never returns credentials.
