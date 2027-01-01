@@ -8,14 +8,15 @@ function main() {
   const archivePath = path.resolve(archive);
   if (!fs.existsSync(archivePath)) throw new Error(`Electron archive not found: ${archivePath}`);
 
-  const files = new Set(asar.listPackage(archivePath).map(file => { const normalized = file.split(path.sep).join('/'); return normalized.startsWith('/') ? normalized.slice(1) : normalized; }));
+  const files = new Set(asar.listPackage(archivePath).map(file => file.replace(/\\\\/g, '/').replace(/^\\/+/, '')));
   for (const file of ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png']) {
     if (!files.has(file)) throw new Error(`Packaged application is missing ${file}`);
   }
 
-  const appSource = asar.extractFile(archivePath, 'www/ui/app.js').toString('utf8');
-  const htmlSource = asar.extractFile(archivePath, 'www/index.html').toString('utf8');
-  const logo = asar.extractFile(archivePath, 'www/assets/logo.png');
+  // @electron/asar expects platform-native path separators for extractFile.
+  const appSource = asar.extractFile(archivePath, path.join('www', 'ui', 'app.js')).toString('utf8');
+  const htmlSource = asar.extractFile(archivePath, path.join('www', 'index.html')).toString('utf8');
+  const logo = asar.extractFile(archivePath, path.join('www', 'assets', 'logo.png'));
   if (!appSource.includes('src="assets/logo.png"')) {
     throw new Error('Packaged authentication screens do not reference the relative logo asset.');
   }
@@ -29,10 +30,10 @@ function main() {
   if (logo.length < 8 || !logo.subarray(0, 8).equals(signature)) {
     throw new Error('Packaged logo is not a valid PNG asset.');
   }
-  process.stdout.write(`Verified packaged Electron assets in ${archivePath}\n`);
+  process.stdout.write(`Verified packaged Electron assets in ${archivePath}\\n`);
 }
 
 try { main(); } catch (error) {
-  process.stderr.write(`${error.stack || error.message}\n`);
+  process.stderr.write(`${error.stack || error.message}\\n`);
   process.exitCode = 1;
 }
