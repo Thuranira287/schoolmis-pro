@@ -62,14 +62,16 @@ describe('School MIS Pro API — end-to-end', () => {
 
   test('temporary database diagnostic requires the bootstrap secret and returns sanitized connection metadata', async () => {
     const previousSecret = process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
+    const previousDatabaseUrl = process.env.DATABASE_URL;
     const diagnosticSecret = 'test-only-database-diagnostic-secret-2027';
     process.env.SUPER_ADMIN_BOOTSTRAP_SECRET = diagnosticSecret;
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
     try {
-      const denied = await request(app).get('/auth/diagnostics/database');
+      const denied = await request(app).get('/diagnostics/database');
       assert.equal(denied.status, 403);
 
       const response = await request(app)
-        .get('/auth/diagnostics/database')
+        .get('/diagnostics/database')
         .set('x-bootstrap-secret', diagnosticSecret);
 
       assert.equal(response.status, 200, JSON.stringify(response.body));
@@ -91,6 +93,8 @@ describe('School MIS Pro API — end-to-end', () => {
     } finally {
       if (previousSecret === undefined) delete process.env.SUPER_ADMIN_BOOTSTRAP_SECRET;
       else process.env.SUPER_ADMIN_BOOTSTRAP_SECRET = previousSecret;
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
     }
   });
 
