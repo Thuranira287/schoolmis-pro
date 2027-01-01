@@ -154,7 +154,11 @@ router.get('/events', asyncHandler(async (req, res) => {
 
 router.get('/plans', asyncHandler(async (req, res) => {
   const rows = await withSuperAdminContext(client => client.query('SELECT plan, monthly_price_kes, updated_at FROM subscription_plan_prices ORDER BY plan').then(r => r.rows));
-  res.json(rows);
+  res.json(rows.map(row => ({
+    ...row,
+    id: row.plan,
+    name: row.plan === 'basic' ? 'Basic' : 'Premium'
+  })));
 }));
 
 router.get('/me', asyncHandler(async (req, res) => {
