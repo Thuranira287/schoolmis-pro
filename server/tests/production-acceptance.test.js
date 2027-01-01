@@ -60,7 +60,7 @@ test('acceptance: modified licence payload fails signature verification', () => 
     plan: 'premium',
     status: 'active',
     active: true,
-    subscription_expires_at: '2027-01-01T00:00:00.000Z'
+    subscription_expires_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
   });
   const tampered = { ...licence, plan: 'basic', expiresAt: '2099-01-01T00:00:00.000Z' };
   assert.equal(verifyLicenceSignature(tampered, DEV_PUBLIC), false);
@@ -72,7 +72,7 @@ test('acceptance: suspended school blocked; super-admin path is separate', () =>
       active: true,
       status: 'suspended',
       plan: 'premium',
-      subscription_expires_at: '2027-01-01T00:00:00.000Z'
+      subscription_expires_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
     }, now).allowed,
     false
   );
@@ -81,7 +81,7 @@ test('acceptance: suspended school blocked; super-admin path is separate', () =>
     plan: 'premium',
     status: 'suspended',
     active: true,
-    subscription_expires_at: '2027-01-01T00:00:00.000Z'
+    subscription_expires_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
   });
   assert.equal(claims.status, 'suspended');
 });

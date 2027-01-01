@@ -10,6 +10,109 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const script = path.join(root, "scripts", "backup-postgres-offsite.sh");
 
+function runBash(scriptPath, binPath, env, forwardedKeys, pathKeys = []) {
+  if (process.platform !== "win32") {
+    return spawnSync("bash", [scriptPath], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+  }
+
+  const wslProbe = spawnSync(
+    "wsl.exe",
+    ["-e", "wslpath", "-u", scriptPath],
+    { encoding: "utf8" }
+  );
+
+  if (wslProbe.status === 0 && wslProbe.stdout.trim()) {
+    const wslPath = (windowsPath) => {
+      const result = spawnSync(
+        "wsl.exe",
+        ["-e", "wslpath", "-u", windowsPath],
+        { encoding: "utf8" }
+      );
+      if (result.status !== 0 || !result.stdout.trim()) {
+        throw new Error(`Unable to convert path to WSL: ${result.stderr || result.error || windowsPath}`);
+      }
+      return result.stdout.trim();
+    };
+
+    const linuxEnv = {};
+    for (const key of forwardedKeys) {
+      if (env[key] !== undefined && env[key] !== null) {
+        linuxEnv[key] = env[key];
+      }
+    }
+    for (const key of pathKeys) {
+      if (linuxEnv[key]) linuxEnv[key] = wslPath(linuxEnv[key]);
+    }
+    linuxEnv.PATH = [
+      wslPath(binPath),
+      "/usr/local/sbin",
+      "/usr/local/bin",
+      "/usr/sbin",
+      "/usr/bin",
+      "/sbin",
+      "/bin",
+    ].join(":");
+
+    const envArgs = Object.entries(linuxEnv).map(
+      ([key, value]) => `${key}=${value}`
+    );
+    return spawnSync(
+      "wsl.exe",
+      ["-e", "env", ...envArgs, "bash", wslPath(scriptPath)],
+      { encoding: "utf8" }
+    );
+  }
+
+  // GitHub-hosted Windows runners do not include a WSL distribution.
+  // Fall back to the Git for Windows Bash installation.
+  const gitRoot = path.join(process.env.ProgramFiles || "C:\\Program Files", "Git");
+  const bashPath = path.join(gitRoot, "bin", "bash.exe");
+  const cygpathPath = path.join(gitRoot, "usr", "bin", "cygpath.exe");
+  if (!fs.existsSync(bashPath) || !fs.existsSync(cygpathPath)) {
+    throw new Error("Neither a usable WSL distribution nor Git for Windows Bash is available.");
+  }
+
+  const gitPath = (windowsPath) => {
+    const result = spawnSync(cygpathPath, ["-u", windowsPath], {
+      encoding: "utf8",
+    });
+    if (result.status !== 0 || !result.stdout.trim()) {
+      throw new Error(`Unable to convert path for Git Bash: ${result.stderr || result.error || windowsPath}`);
+    }
+    return result.stdout.trim();
+  };
+
+  const bashEnv = { ...env };
+  for (const key of pathKeys) {
+    if (bashEnv[key]) bashEnv[key] = gitPath(bashEnv[key]);
+  }
+  // Keep the Windows runner's toolchain (notably Python installed by
+  // the hosted image) visible to Git Bash after converting its PATH list.
+  const inheritedPath = spawnSync(cygpathPath, ["-u", "-p", process.env.PATH || ""], {
+    encoding: "utf8",
+  });
+  if (inheritedPath.status !== 0 || !inheritedPath.stdout.trim()) {
+    throw new Error("Unable to convert the Windows runner PATH for Git Bash.");
+  }
+  bashEnv.PATH = [
+    gitPath(binPath),
+    gitPath(path.join(gitRoot, "usr", "bin")),
+    "/usr/bin",
+    "/bin",
+    inheritedPath.stdout.trim(),
+  ].join(":");
+
+  return spawnSync(bashPath, [gitPath(scriptPath)], {
+    cwd: root,
+    env: bashEnv,
+    encoding: "utf8",
+  });
+}
+
 function fixture(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schoolmis-backup-test-"));
   const bin = path.join(dir, "bin");
@@ -78,7 +181,14 @@ function fixture(overrides = {}) {
   };
   return {
     dir, calls, capturedManifest,
-    run() { return spawnSync("bash", [script], { cwd: root, env, encoding: "utf8" }); },
+    run() {
+      return runBash(script, bin, env, ["BACKUP_DATABASE_URL","BACKUP_EXPECTED_HOST","BACKUP_EXPECTED_DATABASE","BACKUP_AGE_RECIPIENT","BACKUP_S3_ENDPOINT","BACKUP_S3_BUCKET","BACKUP_S3_REGION","BACKUP_S3_PREFIX","BACKUP_S3_MULTIPART_THRESHOLD_BYTES","BACKUP_S3_MULTIPART_PART_SIZE_BYTES","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY","AWS_CALL_LOG","AWS_CAPTURE_MANIFEST","SCHOOLMIS_AWS_BIN","SCHOOLMIS_AWS_TEST_MODE","RUNNER_TEMP","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","FAKE_AGE_PAYLOAD_BYTES"], [
+        "AWS_CALL_LOG",
+        "AWS_CAPTURE_MANIFEST",
+        "SCHOOLMIS_AWS_BIN",
+        "RUNNER_TEMP",
+      ]);
+    },
     cleanup() { fs.rmSync(dir, { recursive: true, force: true }); },
   };
 }
