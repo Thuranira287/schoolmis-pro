@@ -8,7 +8,6 @@ import { applyTenant } from '../middleware/tenant.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
-
 const router = Router();
 
 function toSafeUser(row) {
