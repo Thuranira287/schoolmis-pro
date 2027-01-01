@@ -90,11 +90,20 @@ function runBash(scriptPath, binPath, env, forwardedKeys, pathKeys = []) {
   for (const key of pathKeys) {
     if (bashEnv[key]) bashEnv[key] = gitPath(bashEnv[key]);
   }
+  // Keep the Windows runner's toolchain (notably Python installed by
+  // the hosted image) visible to Git Bash after converting its PATH list.
+  const inheritedPath = spawnSync(cygpathPath, ["-u", "-p", process.env.PATH || ""], {
+    encoding: "utf8",
+  });
+  if (inheritedPath.status !== 0 || !inheritedPath.stdout.trim()) {
+    throw new Error("Unable to convert the Windows runner PATH for Git Bash.");
+  }
   bashEnv.PATH = [
     gitPath(binPath),
     gitPath(path.join(gitRoot, "usr", "bin")),
     "/usr/bin",
     "/bin",
+    inheritedPath.stdout.trim(),
   ].join(":");
 
   return spawnSync(bashPath, [gitPath(scriptPath)], {
