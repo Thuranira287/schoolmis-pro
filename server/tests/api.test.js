@@ -157,6 +157,84 @@ describe('School MIS Pro API — end-to-end', () => {
     adminBToken = loginB.body.token;
   });
 
+  test('Super Admin owns plan pricing and the configured price governs school payment activation', async () => {
+    const forbiddenUpdate = await request(app)
+      .put('/subscriptions/plans/basic')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ monthlyPriceKes: 1234 });
+    assert.equal(forbiddenUpdate.status, 403);
+
+    const basicUpdate = await request(app)
+      .put('/subscriptions/plans/basic')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ monthlyPriceKes: 1234 });
+    assert.equal(basicUpdate.status, 200, JSON.stringify(basicUpdate.body));
+    assert.equal(basicUpdate.body.plan, 'basic');
+    assert.equal(basicUpdate.body.monthly_price_kes, 1234);
+
+    const premiumUpdate = await request(app)
+      .put('/subscriptions/plans/premium')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ monthlyPriceKes: 2345 });
+    assert.equal(premiumUpdate.status, 200, JSON.stringify(premiumUpdate.body));
+    assert.equal(premiumUpdate.body.monthly_price_kes, 2345);
+
+    const catalog = await request(app)
+      .get('/subscriptions/plans')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(catalog.status, 200, JSON.stringify(catalog.body));
+    assert.deepEqual(
+      catalog.body.map(({ id, plan, name, monthly_price_kes }) => ({
+        id, plan, name, monthly_price_kes
+      })),
+      [
+        { id: 'basic', plan: 'basic', name: 'Basic', monthly_price_kes: 1234 },
+        { id: 'premium', plan: 'premium', name: 'Premium', monthly_price_kes: 2345 }
+      ]
+    );
+
+    const submitted = await request(app)
+      .post('/subscriptions/payments')
+      .set('Authorization', `Bearer ${adminBToken}`)
+      .send({ plan: 'basic', transactionCode: 'PRICETEST123' });
+    assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
+
+    const pending = await request(app)
+      .get('/subscriptions/payments/pending')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(pending.status, 200, JSON.stringify(pending.body));
+    const payment = pending.body.find(item => item.id === submitted.body.id);
+    assert.ok(payment, 'new payment should appear in the Super Admin review queue');
+    assert.equal(payment.expected_amount_kes, 1234);
+
+    const reviewed = await request(app)
+      .patch(`/subscriptions/payments/${submitted.body.id}/review`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        decision: 'approve',
+        confirmedAmountKes: 1234,
+        note: 'Verified against the test M-Pesa statement.'
+      });
+    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+    assert.equal(reviewed.body.status, 'verified');
+
+    const schoolSubscription = await request(app)
+      .get('/subscriptions/me')
+      .set('Authorization', `Bearer ${adminBToken}`);
+    assert.equal(schoolSubscription.status, 200, JSON.stringify(schoolSubscription.body));
+    assert.equal(schoolSubscription.body.school.plan, 'basic');
+
+    const events = await request(app)
+      .get('/subscriptions/events')
+      .set('Authorization', `Bearer ${superToken}`);
+    assert.equal(events.status, 200, JSON.stringify(events.body));
+    assert.ok(events.body.some(event => event.event_type === 'plan_price_changed'));
+    assert.ok(events.body.some(event =>
+      event.event_type === 'payment_manually_approved' &&
+      event.event_data?.amountKes === 1234
+    ));
+  });
+
   test('different accounts remain independently authenticated on separate devices', async () => {
     const [meA, meB] = await Promise.all([
       request(app).get('/users/me').set('Authorization', `Bearer ${adminAToken}`),
