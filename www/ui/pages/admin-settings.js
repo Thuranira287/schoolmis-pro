@@ -8,6 +8,8 @@ import {
 
 import {
   getSubscriptionPlans,
+  getMySubscription,
+  normalizeSubscriptionPlan,
   updatePlanPrice,
   getPendingSubscriptionPayments,
   reviewSubscriptionPayment,
@@ -367,7 +369,18 @@ export async function renderAdminSettingsPage(user) {
         <p class="hint">Set the monthly price charged for each subscription plan.</p>
       `;
 
-      for (const plan of plans || []) {
+      const normalizedPlans = (plans || [])
+        .map(normalizeSubscriptionPlan)
+        .filter(Boolean);
+
+      if (!normalizedPlans.length) {
+        priceSection.insertAdjacentHTML(
+          'beforeend',
+          '<p class="hint">No configurable subscription plans were returned by the platform.</p>'
+        );
+      }
+
+      for (const plan of normalizedPlans) {
         const form = document.createElement('form');
         form.className = 'settings-fields';
         form.style.marginBottom = '12px';
@@ -402,8 +415,10 @@ export async function renderAdminSettingsPage(user) {
           }
 
           try {
-            await updatePlanPrice(plan.id, price);
-            showToast(`${plan.name || plan.id} price updated.`, 'success');
+            const updated = await updatePlanPrice(plan.id, price);
+            plan.monthly_price_kes = Number(updated?.monthly_price_kes ?? price);
+            input.value = String(plan.monthly_price_kes);
+            showToast(`${plan.name} price updated.`, 'success');
           } catch (error) {
             showToast(error?.message || 'Unable to update plan price.', 'danger');
           }
