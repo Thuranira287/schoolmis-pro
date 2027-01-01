@@ -6,11 +6,11 @@ function main() {
   const archive = process.argv[2];
   if (!archive) throw new Error('Usage: node scripts/verify-electron-package.cjs <app.asar>');
   const archivePath = path.resolve(archive);
-  if (!fs.existsSync(archivePath)) throw new Error(`Electron archive not found: ${archivePath}`);
+  if (!fs.existsSync(archivePath)) throw new Error(\`Electron archive not found: \${archivePath}\`);
 
-  const files = new Set(asar.listPackage(archivePath).map(file => file.replace(/\\\\/g, '/').replace(/^\\/+/, '')));
+  const files = new Set(asar.listPackage(archivePath).map(file => file.replace(/\\/g, '/').replace(/^\/+/, '')));
   for (const file of ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png']) {
-    if (!files.has(file)) throw new Error(`Packaged application is missing ${file}`);
+    if (!files.has(file)) throw new Error(\`Packaged application is missing \${file}\`);
   }
 
   // @electron/asar expects platform-native path separators for extractFile.
@@ -30,10 +30,10 @@ function main() {
   if (logo.length < 8 || !logo.subarray(0, 8).equals(signature)) {
     throw new Error('Packaged logo is not a valid PNG asset.');
   }
-  process.stdout.write(`Verified packaged Electron assets in ${archivePath}\\n`);
+  process.stdout.write(\`Verified packaged Electron assets in \${archivePath}\n\`);
 }
 
 try { main(); } catch (error) {
-  process.stderr.write(`${error.stack || error.message}\\n`);
+  process.stderr.write(\`\${error.stack || error.message}\n\`);
   process.exitCode = 1;
 }
