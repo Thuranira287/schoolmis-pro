@@ -7,6 +7,7 @@ import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
 
 import authRoutes from './routes/auth.js';
+import diagnosticsRoutes from './routes/diagnostics.js';
 import schoolsRoutes from './routes/schools.js';
 import schoolDeletionRoutes from './routes/schoolDeletion.js';
 import usersRoutes from './routes/users.js';
@@ -131,6 +132,7 @@ app.get('/health/details', async (req, res) => {
 });
 
 app.use('/auth', authLimiter, authRoutes);
+app.use('/diagnostics', diagnosticsRoutes);
 app.use('/onboarding', onboardingLimiter, onboardingRoutes);
 app.use('/subscriptions', darajaCallbackRoutes);
 app.use('/subscriptions', subscriptionsRoutes);
