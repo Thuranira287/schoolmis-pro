@@ -1,6 +1,6 @@
 {
   "name": "school-mis-pro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "CBC School MIS - Kenya",
   "author": "Almark Tech Solutions",
   "scripts": {
@@ -26,6 +26,7 @@
     "jspdf": "^4.2.1"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
     "@capacitor/cli": "^6.0.0",
     "electron": "^31.0.0",
     "electron-builder": "^24.0.0",

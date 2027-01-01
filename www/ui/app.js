@@ -102,12 +102,24 @@ function renderLogin() {
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (submitButton?.disabled) return;
+    const originalLabel = submitButton?.textContent || 'Sign in securely →';
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = 'Signing in securely…';
+    }
     const fd = new FormData(form);
     try {
       await dualLogin(fd.get('email'), fd.get('password'), fd.get('schoolId'));
       boot();
     } catch (err) {
       showToast(err.message, 'danger');
+    } finally {
+      if (submitButton?.isConnected) {
+        submitButton.disabled = false;
+        submitButton.textContent = originalLabel;
+      }
     }
   };
   wrapper.appendChild(form);
