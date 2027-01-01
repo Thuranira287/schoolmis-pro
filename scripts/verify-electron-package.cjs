@@ -8,12 +8,13 @@ function main() {
   const archivePath = path.resolve(archive);
   if (!fs.existsSync(archivePath)) throw new Error(`Electron archive not found: ${archivePath}`);
 
-  // Normalize lookup keys, but preserve the exact archive path for extractFile.
+  // ASAR's Windows listing prefixes entries with a root separator; extractFile expects it removed.
   const entries = asar.listPackage(archivePath);
-  const entryByName = new Map(entries.map(entry => [
-    entry.replace(/\\/g, '/').replace(/^\/+/, ''),
-    entry
-  ]));
+  const entryByName = new Map(entries.map(entry => {
+    const relativeEntry = entry.replace(/^[/\\]+/, '');
+    const lookupName = relativeEntry.replace(/\\/g, '/');
+    return [lookupName, relativeEntry];
+  }));
   const required = ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png'];
   for (const file of required) {
     if (!entryByName.has(file)) throw new Error(`Packaged application is missing ${file}`);
