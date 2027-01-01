@@ -8,7 +8,7 @@ function main() {
   const archivePath = path.resolve(archive);
   if (!fs.existsSync(archivePath)) throw new Error(`Electron archive not found: ${archivePath}`);
 
-  const files = new Set(asar.listPackage(archivePath).map(file => file.replace(/^\\/+/, '')));
+  const files = new Set(asar.listPackage(archivePath).map(file => file.startsWith('/') ? file.slice(1) : file));
   for (const file of ['www/index.html', 'www/ui/app.js', 'www/assets/logo.png']) {
     if (!files.has(file)) throw new Error(`Packaged application is missing ${file}`);
   }
