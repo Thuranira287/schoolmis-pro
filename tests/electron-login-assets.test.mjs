@@ -21,3 +21,12 @@ test('all seven public authentication logo references resolve consistently', () 
   const references = appSource.match(/src="assets\/logo\.png"/g) || [];
   assert.equal(references.length, 7);
 });
+
+
+test('Electron loads the same index document that anchors the relative logo path', () => {
+  const mainSource = readFileSync(path.join(root, 'electron/main.js'), 'utf8');
+  assert.match(mainSource, /mainWindow\.loadFile\(APP_ENTRY\)/);
+  assert.match(mainSource, /const APP_ENTRY = path\.join\(APP_ROOT, 'index\.html'\)/);
+  const logoBytes = readFileSync(path.join(root, 'www/assets/logo.png'));
+  assert.deepEqual([...logoBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+});
