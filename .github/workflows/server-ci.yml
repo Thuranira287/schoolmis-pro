@@ -1,7 +1,7 @@
 name: Server CI
 on:
   push:
-    branches: [main]
+    branches: [main, v2-19-development]
     paths: ['server/**', 'www/core/**']
   pull_request:
     paths: ['server/**', 'www/core/**']
