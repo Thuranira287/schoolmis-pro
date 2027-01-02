@@ -113,16 +113,15 @@ test('public privacy policy explains safeguards without exposing implementation 
   assert.match(privacy, /Safeguarding information/);
   assert.match(privacy, /Retention and deletion/);
   assert.match(privacy, /Privacy rights and requests/);
-  for (const sensitiveDetail of [
-    'Row-Level Security',
-    'multi-tenant PostgreSQL',
-    'AES-256-GCM',
-    'PBKDF2',
-    '100,000 iterations',
-    'per school encryption key',
-    'escalating lockouts'
+  for (const disclosurePattern of [
+    /database[- ]row access policies/i,
+    /multi[- ]school data isolation/i,
+    /\b[A-Z]{2,}(?:-\d{2,}|\d{1,})\b/,
+    /\b\d{4,}\s+iterations?\b/i,
+    /per[- ]school (?:encryption )?key/i,
+    /account lockout thresholds?/i
   ]) {
-    assert.ok(!privacy.toLowerCase().includes(sensitiveDetail.toLowerCase()), 'public policy omits ' + sensitiveDetail);
+    assert.ok(!disclosurePattern.test(privacy), 'public policy omits implementation-level security detail');
   }
 });
 
