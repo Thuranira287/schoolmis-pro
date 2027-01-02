@@ -1,33 +1,24 @@
 # Contact Almark Tech Solutions
 
-## General inquiries & sales
+For School MIS Pro enquiries, sales information or general assistance, contact Almark Tech Solutions using the details below.
 
-Website: [https://almarktechsolutions.co.ke](https://almarktechsolutions.co.ke)
-Email: [almarktechs@gmail.com]
-Phone: [+254716227616]
+## General enquiries and sales
 
-## Support
+- Website: [almarktechsolutions.co.ke](https://almarktechsolutions.co.ke)
+- Email: [almarktechs@gmail.com](mailto:almarktechs@gmail.com)
+- Telephone: [+254 716 227 616](tel:+254716227616)
 
-For technical support with School MIS Pro:
+## Product support
 
-Email: [SUPPORT EMAIL]
-Support hours: [SUPPORT HOURS, e.g. Mon–Fri, 8:00–17:00 EAT]
+For assistance with School MIS Pro, please use the contact details above and include a brief description of the issue. Do not include passwords, authentication tokens, student records or other confidential information in your message.
 
-Before reaching out, it may be faster to check the in-app Getting
-Started guide for setup and first-run questions, or your school's own
-`super_admin`/`admin`, who can create accounts and reset passwords
-directly from **User Accounts** — most day-to-day account issues don't
-need to come to us at all.
+For account administration matters, contact your school's authorised administrator first. School administrators can manage user access within the application.
 
-## Data protection & privacy requests
+## Privacy enquiries
 
-Email: [almarktechs@gmail.com]
+For questions about personal information processed through School MIS Pro, contact Almark Tech Solutions using the email address above. Where the request concerns records held by a school, the school remains the first point of contact because it determines the purposes and means of processing those records.
 
-## Business address
+## Business information
 
-[P.O Box Private Bag, Meru]
+For current business information, please refer to the [Almark Tech Solutions website](https://almarktechsolutions.co.ke).
 
-## Company registration
-
-Almark Tech Solutions, registered in the Republic of Kenya.
-Registration number: [COMPANY REGISTRATION NUMBER]
