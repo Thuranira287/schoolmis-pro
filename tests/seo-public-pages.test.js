@@ -97,3 +97,23 @@ test('login and public product pages use consistent developer footer attribution
     assert.ok(app.includes(path), 'login footer includes ' + path);
   }
 });
+
+test('public privacy policy explains safeguards without exposing implementation details', () => {
+  const privacy = legalPages[publicPages.indexOf('privacy-policy')];
+  assert.match(privacy, /Who is responsible for personal information/);
+  assert.match(privacy, /Information the Service may handle/);
+  assert.match(privacy, /Safeguarding information/);
+  assert.match(privacy, /Retention and deletion/);
+  assert.match(privacy, /Privacy rights and requests/);
+  for (const sensitiveDetail of [
+    'Row-Level Security',
+    'multi-tenant PostgreSQL',
+    'AES-256-GCM',
+    'PBKDF2',
+    '100,000 iterations',
+    'per school encryption key',
+    'escalating lockouts'
+  ]) {
+    assert.ok(!privacy.toLowerCase().includes(sensitiveDetail.toLowerCase()), 'public policy omits ' + sensitiveDetail);
+  }
+});
