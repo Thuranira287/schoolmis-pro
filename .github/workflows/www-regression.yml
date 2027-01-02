@@ -1,6 +1,14 @@
 name: WWW Regression
 
 on:
+  push:
+    branches: [v2-19-development]
+    paths:
+      - "www/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/www-regression.yml"
   pull_request:
     paths:
       - "www/**"
