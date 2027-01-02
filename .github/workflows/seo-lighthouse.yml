@@ -1,6 +1,14 @@
 name: SEO and Lighthouse
 
 on:
+  push:
+    branches: [v2-19-development]
+    paths:
+      - "www/**"
+      - "scripts/**"
+      - "tests/seo-public-pages.test.js"
+      - ".lighthouserc.json"
+      - ".github/workflows/seo-lighthouse.yml"
   pull_request:
     paths:
       - "www/**"
