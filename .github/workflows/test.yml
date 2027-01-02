@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [v2-19-development]
   push:
-    branches: [feat/sba-student-portal-results]
+    branches: [feat/sba-student-portal-results, v2-19-development]
 
 permissions:
   contents: read
