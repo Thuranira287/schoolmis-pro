@@ -117,3 +117,27 @@ test('public privacy policy explains safeguards without exposing implementation 
     assert.ok(!privacy.toLowerCase().includes(sensitiveDetail.toLowerCase()), 'public policy omits ' + sensitiveDetail);
   }
 });
+
+test('public company and legal pages are complete and consistent', async () => {
+  const about = legalPages[publicPages.indexOf('about')];
+  const privacy = legalPages[publicPages.indexOf('privacy-policy')];
+  const terms = legalPages[publicPages.indexOf('terms-of-service')];
+  const contact = legalPages[publicPages.indexOf('contact')];
+  const termsSource = await readFile(new URL('../docs/legal/TERMS-OF-SERVICE.md', import.meta.url), 'utf8');
+  const aboutSource = await readFile(new URL('../docs/legal/ABOUT.md', import.meta.url), 'utf8');
+  const contactSource = await readFile(new URL('../docs/legal/CONTACT.md', import.meta.url), 'utf8');
+
+  assert.match(about, /Built for Kenyan schools/);
+  assert.match(about, /offline-first approach/);
+  assert.match(contact, /support@almarktechsolutions\.co\.ke/);
+  assert.match(contact, /almarktechs@gmail\.com/);
+  assert.match(privacy, /support@almarktechsolutions\.co\.ke/);
+  assert.match(terms, /support@almarktechsolutions\.co\.ke/);
+  assert.match(terms, /Last updated: 2 January 2027/);
+  assert.match(termsSource, /Last updated:\*\* 2 January 2027/);
+  assert.match(aboutSource, /Your Tech Partner/);
+  assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
+  for (const page of [terms, termsSource]) {
+    assert.doesNotMatch(page, /\[[A-Z][^\]]*\]|internal review draft|business registration pending/i);
+  }
+});
