@@ -1,6 +1,6 @@
 # Contact Almark Tech Solutions
 
-For School MIS Pro enquiries, sales information or general assistance, contact Almark Tech Solutions using the details below.
+For School MIS Pro product, sales, support or privacy enquiries, contact Almark Tech Solutions.
 
 ## General enquiries and sales
 
@@ -8,17 +8,10 @@ For School MIS Pro enquiries, sales information or general assistance, contact A
 - Email: [almarktechs@gmail.com](mailto:almarktechs@gmail.com)
 - Telephone: [+254 716 227 616](tel:+254716227616)
 
-## Product support
+## Product support and privacy enquiries
 
-For assistance with School MIS Pro, please use the contact details above and include a brief description of the issue. Do not include passwords, authentication tokens, student records or other confidential information in your message.
+- Email: [support@almarktechsolutions.co.ke](mailto:support@almarktechsolutions.co.ke)
 
-For account administration matters, contact your school's authorised administrator first. School administrators can manage user access within the application.
+For technical assistance, include a brief description of the issue and the steps needed to reproduce it. Do not send passwords, authentication tokens, student records or other confidential information by email.
 
-## Privacy enquiries
-
-For questions about personal information processed through School MIS Pro, contact Almark Tech Solutions using the email address above. Where the request concerns records held by a school, the school remains the first point of contact because it determines the purposes and means of processing those records.
-
-## Business information
-
-For current business information, please refer to the [Almark Tech Solutions website](https://almarktechsolutions.co.ke).
-
+For routine account administration, contact your school's authorised administrator first. Requests concerning student, guardian or staff records should also be directed to the relevant school.
