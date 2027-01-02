@@ -138,6 +138,7 @@ test('public company and legal pages are complete and consistent', async () => {
   assert.match(aboutSource, /Your Tech Partner/);
   assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
   for (const page of [terms, termsSource]) {
-    assert.doesNotMatch(page, /\[[A-Z][^\]]*\]|internal review draft|business registration pending/i);
+    assert.doesNotMatch(page, /\[[A-Z][^\]]*\]/);
+    assert.doesNotMatch(page, /internal review draft|business registration pending/i);
   }
 });
