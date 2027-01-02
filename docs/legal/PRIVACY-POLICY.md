@@ -58,7 +58,7 @@ Schools are responsible for setting and applying appropriate retention rules for
 
 ## 8. Privacy rights and requests
 
-Individuals may have rights under applicable data-protection law, including the right to request access to personal information, correction of inaccurate information, deletion where applicable, restriction or objection to certain processing, and to lodge a complaint with the Office of the Data Protection Commissioner in Kenya.
+Individuals may have rights under applicable data-protection law, including the right to be informed about the use of their personal information, request access, object to processing, request correction of false or misleading information, and request deletion where provided by law. Individuals may also lodge a complaint with the Office of the Data Protection Commissioner in Kenya.
 
 Requests concerning student, guardian or staff records should normally be directed to the relevant school first, as the party responsible for those records. Almark Tech Solutions will provide reasonable assistance to a school where it processes the information on the school's behalf. Requests concerning Almark Tech Solutions' own customer, account or service-administration information may be sent to the contact below.
 
