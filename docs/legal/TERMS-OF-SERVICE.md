@@ -20,7 +20,7 @@ The Customer is responsible for the accuracy and lawful use of information enter
 | Basic | Core school administration features | KES 1,000 per month |
 | Premium | Expanded reporting and analytics features | KES 2,000 per month |
 
-Current plan features and any changes are confirmed in the Service or the applicable order or subscription confirmation.
+The listed prices are the standard launch rates; the applicable price is the amount displayed in the Service when the subscription is purchased or renewed, or stated in an agreed order. Current plan features are confirmed in the Service or the applicable subscription confirmation.
 
 Access may be restricted when a trial expires or a subscription payment is overdue. Where reasonably practicable, the Customer will be notified before a restriction takes effect. Access may be restored after the applicable payment or account issue is resolved.
 
