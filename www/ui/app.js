@@ -128,13 +128,12 @@ function renderLogin() {
   footer.className = 'login-footer';
   const year = new Date().getFullYear();
   footer.innerHTML = `
-    <p>&copy; ${year} <a href="https://almarktechsolutions.co.ke" target="_blank" rel="noopener">Almark Tech Solutions</a>. All rights reserved.</p>
-    <nav>
-      <a href="/schools/">Product overview</a>
-      <a href="legal/about.html">About</a>
-      <a href="legal/privacy-policy.html">Privacy Policy</a>
-      <a href="legal/terms-of-service.html">Terms of Service</a>
-      <a href="legal/contact.html">Contact</a>
+    <p>&copy; ${year} School MIS Pro · Developed by <a href="https://almarktechsolutions.co.ke/" target="_blank" rel="noopener">Almark Tech Solutions</a>.</p>
+    <nav aria-label="Footer navigation">
+      <a href="/legal/about.html">About</a>
+      <a href="/legal/privacy-policy.html">Privacy</a>
+      <a href="/legal/terms-of-service.html">Terms</a>
+      <a href="/legal/contact.html">Contact</a>
     </nav>
   `;
   wrapper.appendChild(footer);
