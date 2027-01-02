@@ -65,9 +65,9 @@ test('application login uses the shared product logo', async () => {
 
 test('public brand and legal pages use the application logo asset', async () => {
   await readFile(new URL('../www/assets/logo.png', import.meta.url));
-  assert.ok(landing.includes('src="/icons/48x48.png?v=1"'));
-  assert.ok(landing.includes('srcset="/icons/48x48.png?v=1 48w, /icons/96x96.png?v=1 96w"'));
-  assert.ok(landing.includes('sizes="48px" width="48" height="48"'));
+  assert.ok(landing.includes('src="/assets/logo.png"'));
+  assert.ok(!landing.includes('/icons/48x48.png?v=1'));
+  assert.ok(landing.includes('width="48" height="48"'));
   assert.ok(landing.includes('href="/assets/logo.png" type="image/png"'));
   assert.ok(appShell.includes('href="assets/logo.png" type="image/png"'));
   for (const page of legalPages) {
@@ -85,3 +85,15 @@ test('about page identifies Almark Tech Solutions and its published service area
 
 
 
+
+
+test('login and public product pages use consistent developer footer attribution', async () => {
+  const app = await readFile(new URL('../www/ui/app.js', import.meta.url), 'utf8');
+  assert.ok(landing.includes('School MIS Pro · Developed by <a href="https://almarktechsolutions.co.ke/"'));
+  assert.ok(app.includes('School MIS Pro · Developed by <a href="https://almarktechsolutions.co.ke/"'));
+  assert.ok(!app.includes('All rights reserved.'));
+  for (const path of ['/legal/about.html', '/legal/privacy-policy.html', '/legal/terms-of-service.html', '/legal/contact.html']) {
+    assert.ok(landing.includes(path), 'public footer includes ' + path);
+    assert.ok(app.includes(path), 'login footer includes ' + path);
+  }
+});
