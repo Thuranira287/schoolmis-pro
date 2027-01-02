@@ -130,9 +130,13 @@ test('public company and legal pages are complete and consistent', async () => {
   const privacy = legalPages[publicPages.indexOf('privacy-policy')];
   const terms = legalPages[publicPages.indexOf('terms-of-service')];
   const contact = legalPages[publicPages.indexOf('contact')];
-  const termsSource = await readFile(new URL('../docs/legal/TERMS-OF-SERVICE.md', import.meta.url), 'utf8');
-  const aboutSource = await readFile(new URL('../docs/legal/ABOUT.md', import.meta.url), 'utf8');
-  const contactSource = await readFile(new URL('../docs/legal/CONTACT.md', import.meta.url), 'utf8');
+  for (const markdownPath of ['ABOUT.md', 'CONTACT.md', 'PRIVACY-POLICY.md', 'TERMS-OF-SERVICE.md']) {
+    await assert.rejects(
+      readFile(new URL('../docs/legal/' + markdownPath, import.meta.url)),
+      { code: 'ENOENT' },
+      markdownPath + ' is not maintained as a duplicate Markdown legal document'
+    );
+  }
 
   assert.match(about, /Built for Kenyan schools/);
   assert.match(about, /offline-first approach/);
@@ -144,12 +148,6 @@ test('public company and legal pages are complete and consistent', async () => {
   assert.match(terms, /current prices are displayed in the Service/);
   assert.match(terms, /refund or billing adjustment will be handled in accordance with the applicable agreement and Kenyan law/);
   assert.doesNotMatch(terms, /KES 1,000 per month|KES 2,000 per month|12 months preceding the claim|30 days' written notice|fees are non-refundable/i);
-  assert.doesNotMatch(termsSource, /KES 1,000 per month|KES 2,000 per month|12 months preceding the claim|30 days' written notice|fees are non-refundable/i);
-  assert.match(termsSource, /Last updated:\*\* 2 January 2027/);
-  assert.match(aboutSource, /Your Tech Partner/);
-  assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
-  for (const page of [terms, termsSource]) {
-    assert.doesNotMatch(page, /\[[A-Z][^\]]*\]/);
-    assert.doesNotMatch(page, /internal review draft|business registration pending/i);
-  }
+  assert.doesNotMatch(terms, /\[[A-Z][^\]]*\]/);
+  assert.doesNotMatch(terms, /internal review draft|business registration pending/i);
 });
