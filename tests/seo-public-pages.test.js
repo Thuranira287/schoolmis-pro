@@ -134,7 +134,10 @@ test('public company and legal pages are complete and consistent', async () => {
   assert.match(privacy, /support@almarktechsolutions\.co\.ke/);
   assert.match(terms, /support@almarktechsolutions\.co\.ke/);
   assert.match(terms, /Last updated: 2 January 2027/);
-  assert.match(terms, /applicable price is the amount displayed in the Service/);
+  assert.match(terms, /current prices are displayed in the Service/);
+  assert.match(terms, /refund or billing adjustment will be handled in accordance with the applicable agreement and Kenyan law/);
+  assert.doesNotMatch(terms, /KES 1,000 per month|KES 2,000 per month|12 months preceding the claim|30 days' written notice|fees are non-refundable/i);
+  assert.doesNotMatch(termsSource, /KES 1,000 per month|KES 2,000 per month|12 months preceding the claim|30 days' written notice|fees are non-refundable/i);
   assert.match(termsSource, /Last updated:\*\* 2 January 2027/);
   assert.match(aboutSource, /Your Tech Partner/);
   assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
