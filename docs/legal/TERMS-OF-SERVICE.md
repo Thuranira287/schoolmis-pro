@@ -46,7 +46,7 @@ The applicable order or written service agreement sets out the subscription term
 
 ## 10. Governing law
 
-These Terms are governed by the laws of the Republic of Kenya. Disputes are subject to the jurisdiction of the courts of Nairobi, Kenya.
+These Terms are governed by the laws of the Republic of Kenya. Disputes are subject to the jurisdiction of the courts of Kenya.
 
 ## 11. Changes to these Terms
 
