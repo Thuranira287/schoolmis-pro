@@ -14,15 +14,9 @@ The Customer is responsible for the accuracy and lawful use of information enter
 
 ## 3. Subscription plans
 
-| Plan | Summary | Price |
-|---|---|---:|
-| Trial | Evaluation access for eligible new schools | 14 days |
-| Basic | Core school administration features | KES 1,000 per month |
-| Premium | Expanded reporting and analytics features | KES 2,000 per month |
+School MIS Pro may be offered through trial and paid subscription plans. Available plans, included features, billing periods and current prices are displayed in the Service or confirmed in the applicable order or subscription agreement. The price confirmed at the time of purchase or renewal applies to that billing period. The Provider may update plan options and prices prospectively, subject to applicable law and any agreed notice requirements.
 
-The listed prices are the standard launch rates; the applicable price is the amount displayed in the Service when the subscription is purchased or renewed, or stated in an agreed order. Current plan features are confirmed in the Service or the applicable subscription confirmation.
-
-Access may be restricted when a trial expires or a subscription payment is overdue. Where reasonably practicable, the Customer will be notified before a restriction takes effect. Access may be restored after the applicable payment or account issue is resolved.
+Trial eligibility and duration are confirmed during onboarding. Access may be restricted when a trial expires or a subscription payment is overdue. Where reasonably practicable, the Customer will be notified before a restriction takes effect. Access may be restored after the applicable payment or account issue is resolved.
 
 ## 4. Customer data
 
@@ -36,22 +30,19 @@ The Customer and its users must not use the Service to process information they 
 
 ## 6. Fees and payment
 
-Subscriptions are billed monthly in Kenya Shillings and paid through M-Pesa. Eligible new schools receive a 14-day trial. Paid access begins after payment is confirmed. Expired subscriptions may be restricted until payment is verified. Fees are non-refundable for a commenced billing period except where required by applicable law. Where a school requests deletion and the deletion process is initiated, no subscription refund is due except where required by law.
+Subscription fees, billing periods and available payment methods are displayed in the Service or confirmed in the applicable order or subscription agreement. The Customer is responsible for paying the amount due by the stated due date. Payment is treated as received when it has been confirmed through the applicable payment process. Any refund or billing adjustment will be handled in accordance with the applicable agreement and Kenyan law.
 
 ## 7. Availability and service information
 
-The Service is provided subject to applicable law. Availability may be affected by maintenance, connectivity, third-party services or circumstances beyond the Provider's reasonable control.
+The Provider will take reasonable steps to maintain the Service. Availability may be affected by maintenance, internet connectivity, device limitations, third-party services or circumstances beyond the Provider's reasonable control. Product information and automated calculations are provided to support school administration and do not replace official guidance or decisions from the relevant education authorities. Customers remain responsible for verifying information used for formal reporting and decisions.
 
-- The university or tertiary placement predictor is indicative only and is not an official KUCCPS placement calculation.
-- KICD curriculum designs and KNEC grading boundaries are kept reasonably current but may lag official updates. Schools remain responsible for verifying grading against the official KNEC framework for formal reporting.
+## 8. Liability
 
-## 8. Limitation of liability
-
-To the maximum extent permitted by Kenyan law, the Provider's total liability arising from use of the Service is limited to the fees paid by the Customer in the 12 months preceding the claim. The Provider is not liable for indirect, incidental or consequential damages, including loss of data that the Customer failed to back up, except where such limitation is not permitted by applicable law.
+Each party remains responsible for its obligations under these Terms and applicable law. The Provider does not exclude or limit liability where doing so would be unlawful. Any additional allocation of liability, service credits or remedies must be set out in a written service agreement accepted by both parties.
 
 ## 9. Suspension and termination
 
-Either party may terminate the service arrangement by giving 30 days' written notice. The Provider may suspend access immediately for non-payment, breach of these Terms or unlawful use. Any suspension or termination remains subject to applicable law and the relevant data-retention and deletion requirements.
+The applicable order or written service agreement sets out the subscription term and any ordinary termination notice requirements. The Provider may suspend access where reasonably necessary for non-payment, a material breach of these Terms, unlawful use or a security risk. Where practicable, the Customer will be notified and given an opportunity to address the issue. On termination, data export, retention and deletion are handled in accordance with the Privacy Policy, the applicable service agreement and legal requirements.
 
 ## 10. Governing law
 
