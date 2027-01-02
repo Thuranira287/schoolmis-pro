@@ -2,24 +2,22 @@
 
 **School MIS Pro** is a school management information system developed by **Almark Tech Solutions**, a Kenyan technology solutions provider.
 
-## A practical system for Kenyan schools
+## Built for Kenyan schools
 
-School MIS Pro brings key school administration activities into one organised workspace. It supports learner records, staff management, attendance, CBC assessment, fee records, reporting and School-Based Assessment (SBA) workflows.
+School MIS Pro brings essential school administration activities into one organised workspace. It supports learner and staff records, attendance, CBC assessment, fee management, reporting and School-Based Assessment workflows.
 
-The application is designed around the Kenyan Competency-Based Curriculum, including grade-aware learning areas and Senior School pathway and elective structures.
+The system is designed around Kenya's Competency-Based Curriculum, including grade-aware learning areas and Senior School pathway and elective structures.
 
 ## Designed for varying connectivity
 
-School MIS Pro follows an offline-first approach. Core school workflows can be used on a device without a continuous internet connection. Schools may configure supported cloud services when they require synchronisation or hosted, multi-school administration.
+School MIS Pro follows an offline-first approach. Core workflows can continue on a device without a continuous internet connection. Schools can enable supported cloud services when they need synchronised access or hosted administration.
 
 ## About Almark Tech Solutions
 
-Almark Tech Solutions provides technology services and digital solutions for businesses, schools and organisations. Its services include website and application development, custom software, database solutions, IT support, networking, cybersecurity, ICT consultancy, digital marketing and graphic design.
+Almark Tech Solutions provides digital products and technology services for businesses, schools and organisations. Its service areas include website and mobile application development, custom software, database solutions, IT support, networking, cybersecurity, ICT consultancy, digital marketing and graphic design.
 
-The company also supports computer training, youth coding programmes and selected online government-service processes.
-
-**Brand tagline:** Your Tech Partner.
+**Your Tech Partner.**
 
 Website: [almarktechsolutions.co.ke](https://almarktechsolutions.co.ke)
 
-For enquiries, please visit the Contact page. Information about personal data and service conditions is available in the Privacy Policy and Terms of Service.
+For product, sales or support enquiries, visit the Contact page. For information about personal data and use of the Service, see the Privacy Policy and Terms of Service.
