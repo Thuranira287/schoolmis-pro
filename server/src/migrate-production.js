@@ -208,7 +208,7 @@ async function assertApplicationRole(client, config, aclMigrationPending) {
     appRoles[0] !== config.expectedApplicationRole
   ) {
     throw new Error(
-      'Before the ACL-hardening migration, configure default privileges for exactly the expected application role on public tables and functions. See server/db/PRODUCTION_MIGRATION.md.'
+      'Before the ACL-hardening migration, configure default privileges for exactly the expected application role on public tables and functions using the approved internal migration procedure.'
     );
   }
 }

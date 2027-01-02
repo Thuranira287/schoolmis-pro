@@ -59,10 +59,9 @@ test('baseline defines audit_logs.user_id before its index and upgrade stays ide
 });
 
 test('backup-reader table-only defaults are not mistaken for the application role', () => {
-  const runbook = read('../db/PRODUCTION_MIGRATION.md');
   assert.ok(runner.includes("HAVING bool_or(d.defaclobjtype = 'r')") && runner.includes("AND bool_or(d.defaclobjtype = 'f')"));
   assert.match(aclMigration, /backup role.*table-only SELECT/s);
-  assert.match(runbook, /schoolmis_backup_reader/);
+  assert.match(runner, /expected application role on public tables and functions using the approved internal migration procedure/);
 });
 
 test('sync conflict queue grants only SELECT, INSERT and UPDATE after ACL hardening', () => {

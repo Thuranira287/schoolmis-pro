@@ -97,3 +97,49 @@ test('login and public product pages use consistent developer footer attribution
     assert.ok(app.includes(path), 'login footer includes ' + path);
   }
 });
+
+test('public privacy policy explains safeguards without exposing implementation details', () => {
+  const privacy = legalPages[publicPages.indexOf('privacy-policy')];
+  assert.match(privacy, /Who is responsible for personal information/);
+  assert.match(privacy, /Information the Service may handle/);
+  assert.match(privacy, /Safeguarding information/);
+  assert.match(privacy, /Retention and deletion/);
+  assert.match(privacy, /Privacy rights and requests/);
+  for (const sensitiveDetail of [
+    'Row-Level Security',
+    'multi-tenant PostgreSQL',
+    'AES-256-GCM',
+    'PBKDF2',
+    '100,000 iterations',
+    'per school encryption key',
+    'escalating lockouts'
+  ]) {
+    assert.ok(!privacy.toLowerCase().includes(sensitiveDetail.toLowerCase()), 'public policy omits ' + sensitiveDetail);
+  }
+});
+
+test('public company and legal pages are complete and consistent', async () => {
+  const about = legalPages[publicPages.indexOf('about')];
+  const privacy = legalPages[publicPages.indexOf('privacy-policy')];
+  const terms = legalPages[publicPages.indexOf('terms-of-service')];
+  const contact = legalPages[publicPages.indexOf('contact')];
+  const termsSource = await readFile(new URL('../docs/legal/TERMS-OF-SERVICE.md', import.meta.url), 'utf8');
+  const aboutSource = await readFile(new URL('../docs/legal/ABOUT.md', import.meta.url), 'utf8');
+  const contactSource = await readFile(new URL('../docs/legal/CONTACT.md', import.meta.url), 'utf8');
+
+  assert.match(about, /Built for Kenyan schools/);
+  assert.match(about, /offline-first approach/);
+  assert.match(contact, /support@almarktechsolutions\.co\.ke/);
+  assert.match(contact, /almarktechs@gmail\.com/);
+  assert.match(privacy, /support@almarktechsolutions\.co\.ke/);
+  assert.match(terms, /support@almarktechsolutions\.co\.ke/);
+  assert.match(terms, /Last updated: 2 January 2027/);
+  assert.match(terms, /applicable price is the amount displayed in the Service/);
+  assert.match(termsSource, /Last updated:\*\* 2 January 2027/);
+  assert.match(aboutSource, /Your Tech Partner/);
+  assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
+  for (const page of [terms, termsSource]) {
+    assert.doesNotMatch(page, /\[[A-Z][^\]]*\]/);
+    assert.doesNotMatch(page, /internal review draft|business registration pending/i);
+  }
+});
