@@ -26,9 +26,9 @@ Access may be restricted when a trial expires or a subscription payment is overd
 
 ## 4. Customer data
 
-The Customer retains its rights in the information it enters into the Service. The Provider does not claim ownership of school records and uses them only as necessary to provide and support the Service, in accordance with the applicable service arrangement and Privacy Policy.
+The Customer retains ownership of the school data it enters into the Service. The Provider does not claim ownership of that data and uses it only as necessary to provide and support the Service. Information stored only on a school-controlled device is not transmitted to the Provider unless the school enables cloud synchronisation or another connected service.
 
-Information stored only on a school-controlled device is not transmitted to the Provider unless the school enables a feature that sends it to a configured service. On termination or an approved deletion request, data export, retention and deletion are handled under the applicable account-closure and data-deletion procedures and legal requirements.
+On termination, data export and deletion are handled in accordance with the applicable account-closure and data-deletion procedures. Where a verified deletion request is submitted, the school will be informed of the applicable review, notice and retention stages before permanent deletion from Provider-hosted infrastructure.
 
 ## 5. Acceptable use
 
@@ -36,23 +36,26 @@ The Customer and its users must not use the Service to process information they 
 
 ## 6. Fees and payment
 
-Subscriptions are billed monthly in Kenya Shillings and are payable through the payment methods presented by the Service. The current payment method is M-Pesa. Eligible new schools may receive a 14-day trial. Paid access begins after payment is confirmed. An expired or unpaid subscription may be restricted until payment is verified. Fees for a commenced billing period are non-refundable except where required by applicable law or expressly agreed in writing.
+Subscriptions are billed monthly in Kenya Shillings and paid through M-Pesa. Eligible new schools receive a 14-day trial. Paid access begins after payment is confirmed. Expired subscriptions may be restricted until payment is verified. Fees are non-refundable for a commenced billing period except where required by applicable law. Where a school requests deletion and the deletion process is initiated, no subscription refund is due except where required by law.
 
 ## 7. Availability and service information
 
-The Provider will take reasonable steps to maintain the Service. Availability may be affected by maintenance, internet connectivity, device limitations, third-party services or events outside the Provider's reasonable control. The Service and its information are not a substitute for official school, KICD, KNEC or KUCCPS publications. Customers remain responsible for checking official requirements and verifying information used for formal decisions and reporting.
+The Service is provided subject to applicable law. Availability may be affected by maintenance, connectivity, third-party services or circumstances beyond the Provider's reasonable control.
+
+- The university or tertiary placement predictor is indicative only and is not an official KUCCPS placement calculation.
+- KICD curriculum designs and KNEC grading boundaries are kept reasonably current but may lag official updates. Schools remain responsible for verifying grading against the official KNEC framework for formal reporting.
 
 ## 8. Limitation of liability
 
-To the maximum extent permitted by Kenyan law, the Provider's total liability arising from the Service is limited to the fees paid by the Customer for the Service in the 12 months preceding the event giving rise to the claim. The Provider is not liable for indirect or consequential loss, except to the extent such limitation is not permitted by applicable law. Nothing in these Terms limits liability that cannot lawfully be limited.
+To the maximum extent permitted by Kenyan law, the Provider's total liability arising from use of the Service is limited to the fees paid by the Customer in the 12 months preceding the claim. The Provider is not liable for indirect, incidental or consequential damages, including loss of data that the Customer failed to back up, except where such limitation is not permitted by applicable law.
 
 ## 9. Suspension and termination
 
-Either party may terminate the service arrangement by giving 30 days' written notice, unless the applicable order or law provides otherwise. The Provider may suspend access where reasonably necessary for non-payment, a material breach of these Terms, unlawful use or a security risk. Where practicable, the Customer will be notified and given an opportunity to address the issue. Termination does not remove obligations that by their nature continue after termination, including payment obligations and lawful data-retention requirements.
+Either party may terminate the service arrangement by giving 30 days' written notice. The Provider may suspend access immediately for non-payment, breach of these Terms or unlawful use. Any suspension or termination remains subject to applicable law and the relevant data-retention and deletion requirements.
 
 ## 10. Governing law
 
-These Terms are governed by the laws of the Republic of Kenya. Disputes are subject to the jurisdiction of the courts of Kenya.
+These Terms are governed by the laws of the Republic of Kenya. Disputes are subject to the jurisdiction of the courts of Nairobi, Kenya.
 
 ## 11. Changes to these Terms
 
