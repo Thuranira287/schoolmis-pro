@@ -36,7 +36,7 @@
   <p><strong>School MIS Pro</strong> is developed and provided by
   <strong>Almark Tech Solutions</strong>
   (<a href="https://almarktechsolutions.co.ke" target="_blank" rel="noopener">almarktechsolutions.co.ke</a>).
-  This policy explains what data School MIS Pro handles, how it's protected, and who is responsible for it.</p>
+  This policy describes the information School MIS Pro processes, the purposes for which it is used, and the responsibilities of the parties involved.</p>
 
   <h2>1. Who controls this data</h2>
   <p>School MIS Pro is offline-first by design: student records, marks, attendance, and payment data are
@@ -51,8 +51,7 @@
       <ul>
         <li><strong>Almark-hosted cloud sync (the standard SaaS option):</strong> Almark Tech Solutions
         operates a single, shared, multi-tenant PostgreSQL database that many customer schools'
-        cloud-synced data lives in side by side — this is the intended architecture, not a workaround: it's
-        how the Service scales to serve many schools. <strong>Almark Tech Solutions is the Data Processor
+        cloud-synced data lives in side by side — this shared service supports the operation of the platform for multiple schools. <strong>Almark Tech Solutions is the Data Processor
         for this infrastructure.</strong> Tenant isolation between schools is enforced by the database
         itself, not only application code — Row-Level Security policies mean a query made on behalf of
         one school can never return another school's rows, even though the data resides in the same
@@ -88,7 +87,7 @@
   with them.</p>
 
   <h2>4. How data is protected</h2>
-  <p>These are real, implemented protections, not aspirational claims:</p>
+  <p>The service uses the following security measures:</p>
   <ul>
     <li>Financial data is encrypted at rest, keyed separately per school</li>
     <li>Passwords are hashed with PBKDF2 (100,000 iterations)</li>

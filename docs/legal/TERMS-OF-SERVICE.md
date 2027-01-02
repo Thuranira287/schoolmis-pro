@@ -1,3 +1,5 @@
+**Internal review draft — not approved for publication.** Confirm all commercial terms, plan entitlements, fees, refunds, suspension procedures, data export and retention periods, provider details and legal provisions before publication.
+
 # Terms of Service
 
 **Last updated:** [DATE THIS POLICY IS PUBLISHED]
@@ -84,8 +86,7 @@ payment consequences, refund policy]
 ## 7. Warranties and disclaimers
 
 The Service is provided "as is." Almark Tech Solutions does not warrant
-that the Service will be uninterrupted or error-free. Specific
-disclaimers worth calling out directly:
+that the Service will be uninterrupted or error-free. The following limitations should be considered when using the Service:
 
 - The university/tertiary placement predictor is explicitly indicative
   only and is **not** an official KUCCPS placement calculation — actual
