@@ -65,9 +65,9 @@ test('application login uses the shared product logo', async () => {
 
 test('public brand and legal pages use the application logo asset', async () => {
   await readFile(new URL('../www/assets/logo.png', import.meta.url));
-  assert.ok(landing.includes('src="/assets/logo.png"'));
-  assert.ok(!landing.includes('/icons/48x48.png?v=1'));
-  assert.ok(landing.includes('width="48" height="48"'));
+  assert.match(landing, /src="\/assets\/logo\.png(?:\?[^"]*)?"/);
+  assert.match(landing, /srcset="\/icons\/48x48\.png 48w, \/icons\/96x96\.png 96w"/);
+  assert.ok(landing.includes('sizes="44px" width="48" height="48"'));
   assert.ok(landing.includes('href="/assets/logo.png" type="image/png"'));
   assert.ok(appShell.includes('href="assets/logo.png" type="image/png"'));
   for (const page of legalPages) {
