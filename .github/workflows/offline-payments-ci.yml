@@ -14,7 +14,6 @@ on:
       - "www/modules/dashboard.js"
       - "tests/payment-reversal-reporting.test.js"
       - ".github/workflows/offline-payments-ci.yml"
-      - ".github/workflows/offline-payments-ci.yml"
   pull_request:
     paths:
       - "www/modules/payments.js"
@@ -23,6 +22,9 @@ on:
       - "tests/payments-retention.test.js"
       - "tests/setup.js"
       - "www/core/db.js"
+      - "www/modules/report-fees.js"
+      - "www/modules/dashboard.js"
+      - "tests/payment-reversal-reporting.test.js"
       - ".github/workflows/offline-payments-ci.yml"
   workflow_dispatch:
 
