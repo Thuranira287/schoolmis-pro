@@ -2,7 +2,7 @@ name: Server CI
 on:
   push:
     branches: [main, v2-19-development]
-    paths: ['server/**', 'www/core/**']
+    paths: ['server/**', 'www/core/**', '.github/workflows/server-ci.yml']
   pull_request:
     paths: ['server/**', 'www/core/**']
 
