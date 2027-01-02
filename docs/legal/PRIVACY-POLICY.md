@@ -1,9 +1,10 @@
+**Internal review draft — not approved for publication.** Confirm the service data flows, processor relationships, security controls, retention schedule, privacy contact and statutory requirements before publishing this notice.
+
 # Privacy Policy
 
 **School MIS Pro** is developed and provided by **Almark Tech Solutions**
 ([https://almarktechsolutions.co.ke](https://almarktechsolutions.co.ke)).
-This policy explains what data School MIS Pro handles, how it's
-protected, and who is responsible for it.
+This policy describes the information School MIS Pro processes, the purposes for which it is used, and the responsibilities of the parties involved.
 
 **Last updated:** [DATE THIS POLICY IS PUBLISHED]
 
@@ -69,7 +70,7 @@ school as our customer.
 
 ## 4. How data is protected
 
-These are real, implemented protections, not aspirational claims:
+The service uses the following security measures:
 
 - Financial data (payment amounts and references) is encrypted at rest,
   keyed separately per school
@@ -84,12 +85,7 @@ These are real, implemented protections, not aspirational claims:
   require re-entering your password, even mid-session
 - Every significant action is written to an audit log
 
-No system is perfectly secure, and this is a genuine limitation worth
-stating plainly: the offline app's authorization checks run in the
-same device the user controls, so a technically sophisticated user with
-access to their own device has more room to bypass app-layer checks than
-they would with a server enforcing everything. The optional cloud
-backend closes much of that gap for schools that use it.
+No software can guarantee absolute security. In offline deployments, access controls operate on the device on which the application is installed. Schools should therefore protect devices, restrict access to authorised users and maintain appropriate backups. Cloud deployments add server-side access controls and tenant protections.
 
 ## 5. Where data is stored
 
