@@ -134,6 +134,7 @@ test('public company and legal pages are complete and consistent', async () => {
   assert.match(privacy, /support@almarktechsolutions\.co\.ke/);
   assert.match(terms, /support@almarktechsolutions\.co\.ke/);
   assert.match(terms, /Last updated: 2 January 2027/);
+  assert.match(terms, /applicable price is the amount displayed in the Service/);
   assert.match(termsSource, /Last updated:\*\* 2 January 2027/);
   assert.match(aboutSource, /Your Tech Partner/);
   assert.match(contactSource, /support@almarktechsolutions\.co\.ke/);
