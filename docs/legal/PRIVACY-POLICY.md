@@ -40,7 +40,7 @@ School MIS Pro may contain information about children because schools use it to 
 
 School MIS Pro supports different deployment and data-management arrangements. Depending on the product edition and configuration selected by a school, information may be stored on school-controlled devices or infrastructure, or processed by a cloud service provider used by the school or by Almark Tech Solutions. Features such as cloud synchronisation and hosted services may transmit information to the configured service so that authorised users can access it across supported devices.
 
-Where third-party infrastructure or service providers are used, access to information is limited to what is needed to provide, secure, maintain or support the relevant service. International processing or transfers, if applicable to a school's chosen hosting arrangement, should be addressed in the relevant service terms and assessed in accordance with applicable data-protection requirements.
+Where third-party infrastructure or service providers are used, access to information is limited to what is needed to provide, secure, maintain or support the relevant service. Any transfer of personal information outside Kenya will be undertaken only where permitted by applicable data-protection law and with the required safeguards or another valid transfer basis.
 
 ## 6. Safeguarding information
 
