@@ -44,6 +44,14 @@ test('private application shell is not the SEO landing page', () => {
   assert.match(appShell, /<title>School MIS Pro application sign in<\/title>/);
 });
 
+test('public repository overview contains no stale internal documentation links', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /School MIS Pro/);
+  assert.match(readme, /Privacy Policy/);
+  assert.doesNotMatch(readme, /docs\/SEO-AEO-OPERATIONS|docs\/deployment\/cloudflare-pages|server\/README|PRODUCTION_MIGRATION/i);
+  await assert.rejects(readFile(new URL('../server/db/migrations/README-20261129.txt', import.meta.url)));
+});
+
 test('public legal pages are crawlable and use the shared product logo', () => {
   for (const page of legalPages) {
     assert.ok(page.includes('<meta name="robots" content="index,follow">'));
